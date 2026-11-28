@@ -67,7 +67,7 @@ def test_dry_run_builds_the_move_and_lists_its_tiers(mtree, monkeypatch, capsys)
     assert (mtree / "build" / "frodhes-0.9.3-move.tar.gz").read_bytes() == b"tar"
     assert f"build/frodhes-0.9.3-move.tar.gz 3 B sha256 {TAR}" in o
     assert "the Move: tiers needed none (no Move device run: no Move-only code and no engine / DSP change" in o
-    assert "the Move: NOT tested (--no-device without --device-done): this release ships no Move package" in o
+    assert "the Move: NOT cleared (--no-device without --device-done): step 5 stops" in o
     assert not [c for c in calls if " push" in c or "tag -a" in c or "gh release" in c]
 
 
@@ -116,6 +116,8 @@ def test_device_done_forms(mtree, monkeypatch, tmp_path):
 
 
 def test_release_commit_records_the_move_only_when_tested(mtree, monkeypatch, tmp_path):
+    """the release commit records the tested Move package; a Move not cleared stops step 5 (every release ships
+    every firmware, 2026-11-29: never a release without the Move package)"""
     for passed in (True, False):
         commits = []
         monkeypatch.setattr(rel, "sh", move_shell(str(mtree), [], changed=["move/move_bridge.h"], commits=commits))
@@ -124,16 +126,20 @@ def test_release_commit_records_the_move_only_when_tested(mtree, monkeypatch, tm
                                         "--plugin-tested", " ".join(rel.PLUGIN_PLATFORMS)]))
         r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
         r.frags = rel.changes.load(str(mtree))
+        if not passed:
+            with pytest.raises(rel.Stop, match="every release ships every firmware"):
+                r.s_docs()
+            assert not commits
+            continue
         r.s_docs()
         msg = commits[-1]
-        assert (f"{rel.MOVE_RECORD} {TAR} (tested on this exact tarball" in msg) == passed
-        assert ("the Move: NOT tested (no Move package in this release)" in msg) != passed
+        assert f"{rel.MOVE_RECORD} {TAR} (tested on this exact tarball" in msg
         for f in ("a-other.md", "b-thing.md"):                        # (put back for the next round)
             (mtree / "docs" / "changes" / f).write_text("## Changes\n- x.\n")
         (mtree / "docs" / "releases" / "v0.9.3.md").unlink()
 
 
-def test_verify_expects_the_move_only_when_recorded(monkeypatch):
+def test_verify_expects_the_move_always(monkeypatch):
     good = f"[`frodhes.fwsc`]({rel.LATEST_DL})"
     base = ["frodhes-0.9.3.fwsc", "frodhes.fwsc", "frodhes-c1.fwsc", "frodhes-0.9.3-c1.fwsc", *rel.SMK_ASSETS, *[rel.smk_versioned(n, "0.9.3") for n in rel.SMK_ASSETS],
             rel.LICENCE_ASSET, *rel.PLUGIN_ASSETS, *(n.format(v="0.9.3") for n in rel.MPC_ASSETS)]
@@ -146,12 +152,10 @@ def test_verify_expects_the_move_only_when_recorded(monkeypatch):
         r.ver, r.sha, r.move_recorded = "0.9.3", None if verify_only else "a" * 64, recorded
         monkeypatch.setattr(rel, "sh", trt.verify_shell(assets, good))
         return r.s_verify()
-    assert "the Move package: not in this release (not tested)" in verify(base, None)
     assert "frodhes-0.9.3-move.tar.gz" in verify(base + mv, TAR)
-    with pytest.raises(rel.Stop, match=r"missing \['frodhes-0.9.3-move.tar.gz', 'frodhes-module.tar.gz'\]"):
-        verify(base, TAR)
-    with pytest.raises(rel.Stop, match="attached although not recorded as tested"):
-        verify(base + mv, None)
+    for rec in (TAR, None):                            # (every release ships the Move: never optional)
+        with pytest.raises(rel.Stop, match=r"missing \['frodhes-0.9.3-move.tar.gz', 'frodhes-module.tar.gz'\]"):
+            verify(base, rec)
     with pytest.raises(rel.Stop, match=r"missing \['frodhes-module.tar.gz'\]"):
         verify(base + mv[:1], None, verify_only=True)
     assert "frodhes-module.tar.gz" in verify(base + mv, None, verify_only=True)
