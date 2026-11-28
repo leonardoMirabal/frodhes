@@ -1708,6 +1708,7 @@ FR_COLD static void app_main(void)
 #endif
     if (set.leds > 4u) set.leds = 0;                /* (ui.c LEDS_N: 0 ROOTS 1 OFF 2 PLAYED 3 ALL 4 SCALE) */
     if (set.play_off > 1u) set.play_off = 0;        /* (DISPLAY PLAY LED: 0 BEAT 1 OFF) */
+    if (set.pad_still > 1u) set.pad_still = 0;      /* (the SMK-37's PAD GLOW: 0 ON 1 OFF) */
     usb_pre_master = set.usb_fixed;
     uart_midi_on = !set.trs_off;
 #if !FR_OWN_HAL

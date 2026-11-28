@@ -278,7 +278,7 @@ def _peak(x):
 
 
 def det_repeat(q, slope=8, gain=10.0, ctx=256, half=4, pred=12.0, floor=256, agree=4.0, mono_db=18.0, long_db=8.0,
-               long_mono_db=10.0, turn_db=26.0, like_db=20.0, fs=None, burst_db=10.0):
+               long_mono_db=10.0, turn_db=26.0, like_db=20.0, fs=None, burst_db=10.0, stair=3):
     """frames that repeat the frame before where the wave runs on: [(frame, detail)]; q (n, 2) int. A candidate is a
     run of equal stereo frames (a USB copy repeats the whole frame) where the wave is above floor LSB (-42 dBFS, its
     peak within 32 frames). The evidence, per channel: the AR interpolation residual over the run with the copies and
@@ -295,6 +295,8 @@ def det_repeat(q, slope=8, gain=10.0, ctx=256, half=4, pred=12.0, floor=256, agr
       (down to 0.15; under 0.15 when every channel is >= like_db smoother); one channel's evidence alone (mono, or
       the other channel at its turn) >= mono_db.
     - 2 or 3 frames at a turn (no channel on a slope; stereo only): every channel predictable and >= turn_db smoother.
+    - A staircase is the music's own: 2 or 3 equal frames with another run of equal frames within stair frames before
+      or after (655, 655, 665, 665): one underrun inserts its copies in one run, never two runs a frame or two apart.
     - At 48 kHz (fs: the stream through usb.c's 44.1 -> 48 kHz FIR, band-limited to ~20 kHz), 2 frames with both
       channels on a slope also need a burst above the FIR's band (>= burst_db, _band_burst). A copy is made after the
       FIR (the ring, the packets: the resampler's phase always advances, so it never makes two equal frames itself) and
@@ -317,14 +319,18 @@ def det_repeat(q, slope=8, gain=10.0, ctx=256, half=4, pred=12.0, floor=256, agr
     plateaus burst 0 dB (median), 10.2 dB (99th percentile); of 14185 2-3-frame copies injected into them, 10563 found
     before and 10561 now (2-frame copies burst 18.5 dB at the 1st percentile). In the FM-1's take 3128 itself,
     2-frame copies at its level (both channels on a slope 8 .. 24 LSB, peak 256 .. 1000): 396 of 2595 found before,
-    392 now (at that level the AR evidence finds few of them either way)"""
+    392 now (at that level the AR evidence finds few of them either way). 2026-11-28 (issue #58, the arpeggiator's
+    notes at their own velocities): host seed 3061 at lead 501 ms (no USB) now plays 655, 655, 665, 665 on a slope in
+    both channels, 15 and 13 dB smoother: two 2-frame runs back to back. Hence the staircase rule"""
     q = np.asarray(q, np.int64)
     eq = np.all(q[1:] == q[:-1], axis=1)                  # eq[i]: frame i + 1 == frame i
     s, e = _runs(eq)                                       # run i..j-1 of eq: plateau frames i..j
     out = []
-    for p0, p1 in zip(s, e):
+    for k, (p0, p1) in enumerate(zip(s, e)):
         if p0 < ctx or p1 + ctx >= len(q):
             continue
+        if p1 - p0 + 1 <= 3 and ((k > 0 and p0 - e[k - 1] <= stair) or (k + 1 < len(s) and s[k + 1] - p1 <= stair)):
+            continue                                       # (a staircase: the music's own, not one underrun's copies)
         if np.abs(q[p0 - 32:p1 + 33]).max() < floor:
             continue
         d0, d1 = q[p0] - q[p0 - 1], q[p1 + 1] - q[p1]

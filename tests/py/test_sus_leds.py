@@ -32,6 +32,8 @@ def test_layout():
     assert o == {"vel_resp": 236, "sus_leds": 237, "size": 256}, o
     o = offsets(["-DBOARD_SMK37=1", "-DFR_VOICES=7u"], ["play_off", "vel_resp", "sus_leds"])
     assert o == {"play_off": 237, "vel_resp": 238, "sus_leds": 239, "size": 256}, o
+    o = offsets(["-DBOARD_SMK37=1", "-DFR_VOICES=7u"], ["sus_leds", "pad_still"])     # PAD GLOW (issue #59) after it
+    assert o == {"sus_leds": 239, "pad_still": 240, "size": 256}, o
 
 
 def with_byte(tag, leds, byte):

@@ -346,7 +346,10 @@ FR_COLD static void smk_buttons(uint32_t *pressed, uint32_t *released)
 }
 
 /* ---- the lights: the pads, the SMK's own buttons (ui_leds sets the LEDs from smk_btn_leds) */
-FR_COLD static int smk_sounding(void) { return (eng_cur == ENG_BARS ? bar_active_bits : rh_active_bits) != 0u; }
+FR_COLD static int smk_sounding(void)            /* the lit pads brighten while notes sound; DISPLAY PAD GLOW OFF: never */
+{
+    return !set.pad_still && (eng_cur == ENG_BARS ? bar_active_bits : rh_active_bits) != 0u;
+}
 FR_COLD static void smk_pad_rgb(uint32_t p, int on, int act)
 {
     const uint8_t *c = !on ? SMK_OFF : act ? SMK_ACT : SMK_ON;

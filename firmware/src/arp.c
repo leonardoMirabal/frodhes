@@ -79,19 +79,20 @@ FR_COLD static void arp_in_off(uint32_t n)                 /* HOLD: the note sta
 }
 FR_COLD static void arp_clear(void) { arp_n = 0; arp_stop_note(); }
 
-/* the k-th note of the pattern (before octaves), the notes sorted low to high or as played */
+/* the k-th note of the pattern (before octaves), the notes sorted low to high or as played: its index in arp_note */
 FR_COLD static uint32_t arp_pick(uint32_t k, int sorted)
 {
     uint8_t s[ARP_MAX];
     uint32_t i, j;
-    for (i = 0; i < arp_n; i++) s[i] = arp_note[i];
+    for (i = 0; i < arp_n; i++) s[i] = (uint8_t)i;
     if (sorted)
         for (i = 1; i < arp_n; i++)
-            for (j = i; j > 0u && s[j - 1u] > s[j]; j--) { uint8_t t = s[j]; s[j] = s[j - 1u]; s[j - 1u] = t; }
+            for (j = i; j > 0u && arp_note[s[j - 1u]] > arp_note[s[j]]; j--) { uint8_t t = s[j]; s[j] = s[j - 1u]; s[j - 1u] = t; }
     return s[k];
 }
-/* the next note: a walk over len = notes x octaves positions */
-FR_COLD static uint32_t arp_next(void)
+/* the next note: a walk over len = notes x octaves positions; *vel: its key's velocity (issue #58: each note as it
+ * was played, not the first note's for all) */
+FR_COLD static uint32_t arp_next(uint32_t *vel)
 {
     uint32_t len = arp_n * (ARP_OCT + 1u), k, base;
     if (arp_pos >= len) arp_pos = 0;
@@ -111,7 +112,8 @@ FR_COLD static uint32_t arp_next(void)
     }
     if (k >= len) k = 0;
     base = arp_pick(k % arp_n, ARP_MODE != ARP_ORDER);
-    base += 12u * (k / arp_n);
+    *vel = arp_vel[base];
+    base = arp_note[base] + 12u * (k / arp_n);
     return base > 127u ? 127u : base;
 }
 
@@ -133,7 +135,7 @@ FR_COLD static void arp_poll(void)
                                                                       * goes: counted anew, no extra note */
     if (arp_playing < 128u && (int32_t)(now - arp_off_t) >= 0) arp_stop_note();
     if (step != arp_step_no) {
-        uint32_t n = arp_next(), v = arp_vel[0];                       /* one velocity: the first note's */
+        uint32_t v, n = arp_next(&v);                                  /* each note at its own key's velocity */
         arp_step_no = step;
         arp_stop_note();
         eng_q(EV_NOTE_ON, n, v); midi_send(0x90 | MIDI_OUT_CH, n, v);

@@ -1,0 +1,29 @@
+# SMK-37 build only (make test-smk): DISPLAY PAD GLOW (K7, issue #59). ON (every record before): the lit pads brighten
+# while notes sound ("pad.N" 2); OFF: they stay at their plain colour (1) while notes sound; the setting is kept in the
+# settings record (saved 2 s after the turn, in silence)
+0 ids smk
+100 expect state pad.0 1
+200 keys 0x80
+300 expect state pad.0 2
+400 keys 0
+# GLO (10) x 4: DISPLAY; K7 down: PAD GLOW OFF
+2000 btn 10
+2050 btn 10
+2100 btn 10
+2150 btn 10
+2200 expect state page DISPLAY
+2300 turn 6 -1
+2400 expect state label2 PAD_GLOW
+2400 expect state card2 OFF
+2500 keys 0x80
+2600 expect state pad.0 1
+2700 expect state pad.8 0
+2800 keys 0
+2900 shot
+# K7 up: ON again
+4000 turn 6 1
+4100 expect state card2 ON
+4200 keys 0x80
+4300 expect state pad.0 2
+4400 keys 0
+5000 end
