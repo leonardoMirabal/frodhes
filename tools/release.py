@@ -284,6 +284,9 @@ def parse_args(argv):
     ap.add_argument("--dry-run", action="store_true", help="every local check; no commit, push, tag or publish")
     ap.add_argument("--no-device", action="store_true", help="skip the FM-1 tests (printed loudly)")
     ap.add_argument("--full", action="store_true", help="the FM-1 stage runs T2 (the full scans) whatever changed")
+    ap.add_argument("--host-ci", action="store_true",
+                    help="step 3 runs gate_r and the builds only: make test, make pytest and ci_move.sh are the "
+                         "release PR's GitHub CI (green before the merge)")
     ap.add_argument("--device-done", metavar="JSON",
                     help="with --no-device: the FM-1 tests already ran on this exact build: {\"sha256\": the tested "
                          ".fwsc's, \"tiers\": [\"T1\", ...], \"runs\": [what ran]}; refused unless the sha256 "
@@ -474,7 +477,11 @@ class Release:
                   f"{', '.join(cache['changed'])}")
             ev.append(f"step 3's record {cache['file']} (--no-step3-cache runs everything): passed on {on} with a clean "
                       f"tree: {', '.join(passed) or 'nothing'}" + ("".join("\n  " + t for t in cache["tests"])))
-        tests = [(n, c) for n, c in step3_cmds() if n not in passed and n != "ci_move"]
+        tests = [(n, c) for n, c in step3_cmds() if n not in passed and n != "ci_move"
+                 and not (self.a.host_ci and n != "gate_r")]   # (--host-ci: the release PR's CI runs the rest)
+        if self.a.host_ci:
+            ev.append("--host-ci: make test, make pytest and ci_move.sh by GitHub CI on the release PR (every job green "
+                      "before the merge); gate_r (not in CI) and the builds here")
         if cache and cache.get("rerun"):    # the tests of what changed since the ancestor's run
             tests = [("pytest-changed", [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", *cache["rerun"]])] + tests
         for name, cmd in tests + [("build", ["./build.sh", "--c1", "--release", self.ver])]:
@@ -491,7 +498,7 @@ class Release:
         self.sha = sha256(fw)
         ev.append(f"build/frodhes-{self.ver}-c1.fwsc {os.path.getsize(fw)} B sha256 {self.sha}")
         if self.has_move():
-            if "ci_move" not in passed:
+            if "ci_move" not in passed and not self.a.host_ci:
                 t0 = time.time()
                 _, o = sh(["env", "PY=" + PY, "sh", "tools/ci_move.sh"], timeout=3600)
                 line = f"tools/ci_move.sh (the Move's MT0): exit 0 in {time.time() - t0:.0f} s ({tail(o, 1)[:100]})"
@@ -693,7 +700,8 @@ class Release:
         if self.has_move():                        # (always recorded: release.yml attaches exactly this tarball)
             dev += f"; the Move: {MOVE_RECORD} {self.move_sha} ({self.move_line or 'host: make move, ci_move.sh'})"
         msg = (f"Release {self.ver}: the notes {notes}, assembled from {changes.DIR}/ (the fragments removed)"
-               f"\n\nTested by tools/release.py: host (make test, make pytest, gate_r, the release build sha256 "
+               f"\n\nTested by tools/release.py: host ({'GitHub CI on the release PR: make test, make pytest, '
+               f'ci_move; here: ' if self.a.host_ci else 'make test, make pytest, '}gate_r, the release build sha256 "
                f"{self.sha}); {dev}.\n{body}\n")
         msg += f"{PLUGIN_RECORD} {' '.join(self.plugin_list())}\n"
         msg = scrub_paths(msg)                          # (public: no /Users/... from the evidence lines)
