@@ -40,8 +40,9 @@ tools/doc_links.py), and the notes are assembled from the fragments each change 
                  needed ones (checked here, as soon as the build's sha256 is known). A section per target:
                  {"fm1": {...}, "move": {"sha256": the tested tarball's, "tiers": [...], "runs": [...]}} (the old
                  flat form is the FM-1's). The Move's tiers (move_tiers): MIN (private plan 05 section 6.6, the
-                 release minimum) on every release, MT1 too when Move-only code changed. No "move" section: the
-                 Move is not tested and the release ships no Move package; a wrong sha256 or tiers short stop it
+                 release minimum) when an engine / the DSP changed, MT1 too when Move-only code changed, none for
+                 shared app code alone (the package ships). Needed and no "move" section: the Move is not tested
+                 and the release ships no Move package; a wrong sha256 or tiers short stop it
  5 docs          tools/doc_links.py's check (each picture's ?v= = its file's hash, no version named in README /
                  MANUAL / the device manuals), tests/py/test_docs_vs_code.py, test_doc_links.py, test_changes.py, test_manual_shots.py
                  (the screenshots = what the code draws); the fragments assembled into docs/releases/vX.Y.Z.md (shown in
@@ -118,7 +119,8 @@ MOVE_STABLE = "frodhes-module.tar.gz"
 PLUGIN_PLATFORMS = ("macos", "windows", "linux-x86_64", "linux-aarch64")   # tools/plugin_asset.sh's names
 PLUGIN_RECORD = "Plugin tested:"                # the release commit's line (tools/plugin_asset.sh reads it)
 MOVE_RECORD = "Move package sha256"            # the release commit's line (tools/move_asset.sh reads it)
-# the Move's device tiers (private plan 05 section 6.6): MIN on every release, MT1 when Move-only code changed
+# the Move's device tiers (private plan 05 section 6.6): MIN when an engine / the DSP changed, MT1 when Move-only code
+# changed, none for shared app code alone (2026-11-29: the FM-1 run and the host's Move tests check it)
 MOVE_ONLY = ("move/", "firmware/src/hq/")
 # and the Apache-2.0 text that goes with the 3 JieLi SDK files inside every .fwsc (Apache-2.0 section 4)
 LICENCE_ASSET = "Apache-2.0.txt"
@@ -979,7 +981,8 @@ class Release:
                 f"(needed {'+'.join(need)}): " + "; ".join(d.get("runs", [])))
 
     def move_tiers(self):
-        """the Move's tiers this release needs: MIN every release, MT1 too when Move-only code changed since the
+        """the Move's tiers this release needs: MIN when an engine / the DSP changed (T2), MIN + MT1 when Move-only code
+        changed, none for shared app code alone (the package ships; the FM-1 run and the host check it); since the
         last tag (MOVE_ONLY); (need, why)"""
         files = []
         if self.prev:
@@ -988,12 +991,21 @@ class Release:
         own = [f for f in files if f.startswith(MOVE_ONLY)] if self.prev else ["(no previous tag)"]
         if own:
             return ["MIN", "MT1"], f"MT1: Move-only code changed ({', '.join(own[:4])}{' ...' if len(own) > 4 else ''})"
-        return ["MIN"], "MT1: no Move-only code changed"
+        if "T2" in self.tiers()["need"]:
+            return ["MIN"], f"MIN: {self.tiers()['why_t2']}; MT1: no Move-only code changed"
+        return [], ("no Move device run: no Move-only code and no engine / DSP change (the shared code: the FM-1 run "
+                    "and the host's Move tests)")
 
     def move_device_done(self, m):
         """the --device-done record's "move" section against the Move package built in step 3; sets move_ok and
         move_line. None: the Move not tested (no Move package); a wrong sha256 or tiers short: Stop"""
         need, why = self.move_tiers()
+        if not need:                                   # (no device run needed: the package ships, the host tested it)
+            if m is not None and m.get("sha256") not in (None, self.move_sha):
+                raise Stop(f"--device-done {self.a.device_done}: the Move's sha256 {m.get('sha256')} is not the "
+                           f"release's Move package's {self.move_sha}")
+            self.move_ok, self.move_line = True, why
+            return
         if m is None:
             self.move_ok, self.move_line = False, "no \"move\" section in --device-done"
             return
@@ -1014,7 +1026,7 @@ class Release:
         if not self.has_move():
             return []
         need, why = self.move_tiers()
-        lines = [f"the Move: tiers needed {' + '.join(need)} (MIN on every release; {why})"]
+        lines = [f"the Move: tiers needed {' + '.join(need) or 'none'} ({why})"]
         if self.move_ok:
             lines.append("the Move: " + self.move_line)
         elif self.move_ok is False:

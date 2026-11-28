@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """M7-02 (private plan 05): the Move package in the release, without network or device. tools/release.py builds it
 in step 3 (make move MOVE_VER=X.Y.Z, after the Move's MT0), checks the --device-done record's "move" section in step
-4 (its sha256 = the tarball's, its tiers MIN, + MT1 when Move-only code changed), records "Move package sha256" in
+4 (its sha256 = the tarball's, its tiers MIN when an engine / the DSP changed, + MT1 when Move-only code changed;
+no device run when neither did, 2026-11-29: the shared code is checked by the FM-1 run and the host), records "Move package sha256" in
 the release commit only when it passed, compares the published asset after the merge, and step 9 expects it only
 then. release.yml builds the tarball from the tag (the job move) and tools/move_asset.sh attaches it only when the
 release commit records that exact sha256; a different one stops the release."""
@@ -65,7 +66,7 @@ def test_dry_run_builds_the_move_and_lists_its_tiers(mtree, monkeypatch, capsys)
     assert calls.index("./build.sh --c1 --release 0.9.3") < calls.index("make -s move MOVE_VER=0.9.3")
     assert (mtree / "build" / "frodhes-0.9.3-move.tar.gz").read_bytes() == b"tar"
     assert f"build/frodhes-0.9.3-move.tar.gz 3 B sha256 {TAR}" in o
-    assert "the Move: tiers needed MIN (MIN on every release; MT1: no Move-only code changed)" in o
+    assert "the Move: tiers needed none (no Move device run: no Move-only code and no engine / DSP change" in o
     assert "the Move: NOT tested (--no-device without --device-done): this release ships no Move package" in o
     assert not [c for c in calls if " push" in c or "tag -a" in c or "gh release" in c]
 
@@ -75,7 +76,7 @@ def test_dry_run_checks_the_move_record(mtree, monkeypatch, capsys, tmp_path):
     assert rel.main(["patch", "--dry-run", "--no-device", "--no-emulator", "--device-done", done(tmp_path / "d.json")]) == 0
     o = capsys.readouterr().out
     assert " 4  FM-1           done" in o and "tiers T1 (needed T1)" in o
-    assert "the Move: tested on this exact tarball (sha256 equal), tiers MIN (needed MIN)" in o
+    assert "the Move: no Move device run: no Move-only code and no engine / DSP change" in o
     # a wrong sha256 stops it (step 4 FAILED, nothing after it)
     assert rel.main(["patch", "--dry-run", "--no-device", "--no-emulator", "--device-done",
                      done(tmp_path / "d.json", move="e" * 64)]) == 1
@@ -93,13 +94,20 @@ def test_dry_run_checks_the_move_record(mtree, monkeypatch, capsys, tmp_path):
 
 
 def test_device_done_forms(mtree, monkeypatch, tmp_path):
-    """the old flat record is the FM-1's (the Move then untested); a record without "move": the Move untested"""
+    """the old flat record is the FM-1's (the Move then untested); a record without "move": the Move untested when
+    it needs a device run (Move-only code changed), shipped when it needs none"""
     monkeypatch.setattr(rel, "sh", move_shell(str(mtree), []))
+    r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done", done(tmp_path / "d.json", nomove=True)]))
+    r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
+    r.device_done()
+    assert r.move_ok is True and "no Move device run" in r.move_line
+    monkeypatch.setattr(rel, "sh", move_shell(str(mtree), [], changed=["move/move_bridge.h"]))
     for kw in (dict(flat=True), dict(nomove=True)):
         r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done", done(tmp_path / "d.json", **kw)]))
         r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
         assert r.device_done().startswith("FM-1: tested before the release on this exact build")
         assert r.move_ok is False and "no \"move\" section" in r.move_line
+    monkeypatch.setattr(rel, "sh", move_shell(str(mtree), []))
     with pytest.raises(rel.Stop, match="sha256"):                      # the FM-1's section still checked
         r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done",
                                         done(tmp_path / "d.json", fm1="0" * 64)]))
@@ -110,9 +118,9 @@ def test_device_done_forms(mtree, monkeypatch, tmp_path):
 def test_release_commit_records_the_move_only_when_tested(mtree, monkeypatch, tmp_path):
     for passed in (True, False):
         commits = []
-        monkeypatch.setattr(rel, "sh", move_shell(str(mtree), [], commits=commits))
+        monkeypatch.setattr(rel, "sh", move_shell(str(mtree), [], changed=["move/move_bridge.h"], commits=commits))
         r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done",
-                                        done(tmp_path / "d.json", nomove=not passed),
+                                        done(tmp_path / "d.json", mtiers=("MIN", "MT1"), nomove=not passed),
                                         "--plugin-tested", " ".join(rel.PLUGIN_PLATFORMS)]))
         r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
         r.frags = rel.changes.load(str(mtree))
