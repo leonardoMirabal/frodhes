@@ -118,10 +118,12 @@ def test_bend_half_way():
 
 
 def test_hidden_cards_and_words():
-    """the SMK: no TRS IN (MIDI K2), no LEDS (DISPLAY K3), the hints in its printed names; the FM-1: as ever"""
+    """the SMK: no TRS IN (MIDI K2); DISPLAY K3 is PAD GLOW in place of LEDS (issue #59); the hints in its printed
+    names; the FM-1: as ever"""
     b = smk_build()
     s = run("smk-cards", ["300 dump"], 400, binary=b).state(300)
-    assert s["label.18.1"] == "" and s["label.21.2"] == "" and s["card.18.1"] == "" and s["card.21.2"] == ""
+    assert s["label.18.1"] == "" and s["card.18.1"] == ""
+    assert s["label.21.2"] == "PAD GLOW" and s["card.21.2"] == "ON"
     f = run("fm1-cards", ["300 dump"], 400, binary=build()).state(300)
     assert f["label.18.1"] == "TRS IN" and f["label.21.2"] == "LEDS" and f["card.18.1"] == "ON"
 

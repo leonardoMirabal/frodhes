@@ -173,6 +173,22 @@ def test_chord_arp_seq_get_the_velocity():
     assert v < 60
 
 
+def test_arp_each_note_its_own_velocity():
+    """the arpeggiator plays each note at the velocity of the key it comes from (issue #58; before: the first key's
+    for every note), in every mode that walks the held keys"""
+    lo, hi = round(curve(950, 450, MEDIUM, 96)), round(curve(500, 450, MEDIUM, 96))
+    assert hi - lo > 20
+    for mode in (1, 2, 4):                                                   # UP, DOWN, ORDER (CC 52)
+        r = run(f"keyvel-arp-each{mode}", [cc(100, 52, mode), "200 vkey 7 950", "210 vkey 11 500", "220 keys 0x880",
+                                           "2000 keys 0"], 2200)
+        on = note_ons(r, 230, 2000)
+        vel = {}
+        for _, n, v in on:
+            vel.setdefault(n % 12, set()).add(v)
+        assert len(on) >= 6 and set(vel) == {0, 4}, on                       # C and E, both keys
+        assert all(abs(v - lo) <= 1 for v in vel[0]) and all(abs(v - hi) <= 1 for v in vel[4]), (mode, vel)
+
+
 def test_short_press_plays():
     """a press of 1 ms with its reading plays once and stops; one without plays KEY VEL once and stops"""
     r = run("keyvel-short", ["200 vkey 3 600", "210 keys 0x8", "211 keys 0", "300 keys 0x10", "301 keys 0"], 400)

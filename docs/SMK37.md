@@ -137,8 +137,8 @@ keys: KEY VEL is the velocity of a medium press, and TOUCH works as on the FM-1 
 | | | 13 / 14 / 15 | PHASER / CHORUS / DELAY on / off |
 | | | 16 | SUSTAIN: held, or a tap latches; one latch with REC (a tap on either lets go, a hold on either releases it) |
 
-Pad colours: dark orange off, light blue on, brighter while notes sound. DISPLAY BRIGHTNESS dims the pads and the
-button LEDs too.
+Pad colours: dark orange off, light blue on, brighter while notes sound (DISPLAY **PAD GLOW**, K7: OFF keeps them
+steady). DISPLAY BRIGHTNESS dims the pads and the button LEDs too.
 
 ## What differs from the FM-1
 
@@ -150,7 +150,7 @@ Everything in the [manual](MANUAL.md) applies, with these differences:
 - 37 keys, C3..C6 at OCTAVE 0, each at its own velocity: KEY VEL is the velocity of a medium press.
 - The pads, the faders (soft takeover), the pitch and mod wheels and the pedal jack, as above.
 - No TRS MIDI input: MIDI is USB only, and the MIDI page has no TRS IN card.
-- No LEDs on the keys: the DISPLAY page has no LEDS card and there is no DISPLAY 2 page (SUSTAIN LEDS): DISPLAY is the last page; BRIGHTNESS dims the pads and the button LEDs.
+- No LEDs on the keys: the DISPLAY page has PAD GLOW (the pads brighten while notes sound: ON / OFF) where the FM-1 has LEDS, and there is no DISPLAY 2 page (SUSTAIN LEDS): DISPLAY is the last page; BRIGHTNESS dims the pads and the button LEDs.
 
 ## For developers
 

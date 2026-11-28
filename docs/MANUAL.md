@@ -677,7 +677,7 @@ too). Press **ARP** to come here, and **ARP** again to switch it on / off (the A
 | K3 | **OCTAVES** | 1 to 4: the pattern repeated octaves up |
 | K4 | **GATE** | How long each note sounds: 10 % short and plucked, 100 % legato, in 5 % steps (a value between steps, set over MIDI, moves to the next step in the direction you turn) |
 
-Up to 16 notes; every note of the arpeggio plays at the velocity of the first note you held.
+Up to 16 notes; each note of the arpeggio plays at the velocity of the key it comes from.
 
 It plays while you hold the keys. **SEL** switches **HOLD** (the latch) on / off: on this page, and on every page
 while the arpeggiator is on (the DELAY shortcut comes back when you switch it off; the DELAY page's hint says

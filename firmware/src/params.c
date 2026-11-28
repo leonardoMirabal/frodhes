@@ -230,14 +230,17 @@ typedef struct {
                                                 * rh_touch_mode): 0 = A (every record before) */
     uint8_t sus_leds;                          /* 0.9.10: SUSTAIN LEDS, a key the sustain rings on under LEDS ALL /
                                                 * SCALE: 0 DARK (every record before), 1 LIT (frodhes.c key LEDs) */
-    uint8_t reserved[16];
+    uint8_t pad_still;                         /* 0.9.16: the SMK-37's DISPLAY PAD GLOW: 0 ON, the lit pads brighten
+                                                * while notes sound (every record before), 1 OFF (issue #59) */
+    uint8_t reserved[15];
 #else
     uint8_t play_off;                          /* 0.9.9: DISPLAY PLAY LED: 0 BEAT (every record before), 1 OFF */
     uint8_t vel_resp;                          /* 0.9.10: MIDI RESPONSE, the velocity response (N_VRESP; rhodes.c
                                                 * rh_touch_mode): 0 = A (every record before) */
     uint8_t sus_leds;                          /* 0.9.10: SUSTAIN LEDS, a key the sustain rings on under LEDS ALL /
                                                 * SCALE: 0 DARK (every record before), 1 LIT (frodhes.c key LEDs) */
-    uint8_t reserved[18];
+    uint8_t pad_still;                         /* 0.9.16: the SMK-37's PAD GLOW (unused on the FM-1: no pads) */
+    uint8_t reserved[17];
 #endif
 } settings_t;
 _Static_assert(sizeof(settings_t) == 256, "settings record is 256 B");
