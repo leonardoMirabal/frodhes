@@ -41,8 +41,8 @@ tools/doc_links.py), and the notes are assembled from the fragments each change 
                  {"fm1": {...}, "move": {"sha256": the tested tarball's, "tiers": [...], "runs": [...]}} (the old
                  flat form is the FM-1's). The Move's tiers (move_tiers): MIN (private plan 05 section 6.6, the
                  release minimum) when an engine / the DSP changed, MT1 too when Move-only code changed, none for
-                 shared app code alone (the package ships). Needed and no "move" section: the Move is not tested
-                 and the release stops (every release ships every firmware); a wrong sha256 or tiers short stop it
+                 shared app code alone. Needed and no "move" section, a wrong sha256 or tiers short: the release stops.
+                 The Move package always ships (its sha256 always in the release commit), as every firmware
  5 docs          tools/doc_links.py's check (each picture's ?v= = its file's hash, no version named in README /
                  MANUAL / the device manuals), tests/py/test_docs_vs_code.py, test_doc_links.py, test_changes.py, test_manual_shots.py
                  (the screenshots = what the code draws); the fragments assembled into docs/releases/vX.Y.Z.md (shown in
@@ -602,9 +602,11 @@ class Release:
             tm = self.tiers()
             ev += tm["lines"]
             if self.has_move():
-                self.move_ok = False
-                ev.append("the Move: not run by this step (its record goes in with --no-device --device-done, "
-                          f"\"move\" section): without it step 5 stops ({EVERY_FW})")
+                need, why = self.move_tiers()
+                if need:                       # (this step runs the FM-1 only: a Move device run comes as a record)
+                    raise Stop(f"the Move's device tiers {need} are needed ({why}): run tools/release_devices.py, "
+                               "then --no-device --device-done JSON with its \"move\" section")
+                self.move_ok, self.move_line = True, why
             fw = f"build/frodhes-{self.ver}-c1.fwsc"   # the FM-1 package (two cores)
             _, o = sh(f"echo y | {PY} tools/fm1_install.py {fw}", timeout=600)
             ev.append(f"installed {fw}: {tail(o, 1)}")
@@ -651,10 +653,8 @@ class Release:
         frags, text = self.frags, None
         if frags:
             try:
-                # the Move's install route only when the release ships its package (step 4 decided; None: not yet)
-                # the plugin's routes always: release.yml fails without the plugin packages (tools/plugin_asset.sh)
-                text = changes.assemble(self.ver, frags, ROOT, move=self.has_move() and self.move_ok is not False,
-                                        plugin=True)
+                # the Move's and the plugin's install routes always: every release ships every firmware
+                text = changes.assemble(self.ver, frags, ROOT, move=self.has_move(), plugin=True)
             except changes.Bad as e:
                 problems.append(str(e))
         elif not os.path.exists(os.path.join(ROOT, notes)):
@@ -690,12 +690,8 @@ class Release:
                    + (", then hil_cpu, hil_scan, hil_jack, vib_sampleback)" if "T2" in need else "; T2 not needed)"))
         else:
             dev = self.device_done() or "FM-1: NOT tested (--no-device)"
-        if self.has_move():
-            if not self.move_ok and not self.a.dry_run:
-                raise Stop(f"the Move package is not cleared ({self.move_line or 'no record'}): {EVERY_FW}; run its "
-                           "device tiers (tools/release_devices.py) or fix the --device-done record")
-            dev += "; " + (f"the Move: {MOVE_RECORD} {self.move_sha} ({self.move_line})" if self.move_ok else
-                           "the Move: NOT cleared (a dry run; a real run stops here)")
+        if self.has_move():                        # (always recorded: release.yml attaches exactly this tarball)
+            dev += f"; the Move: {MOVE_RECORD} {self.move_sha} ({self.move_line or 'host: make move, ci_move.sh'})"
         msg = (f"Release {self.ver}: the notes {notes}, assembled from {changes.DIR}/ (the fragments removed)"
                f"\n\nTested by tools/release.py: host (make test, make pytest, gate_r, the release build sha256 "
                f"{self.sha}); {dev}.\n{body}\n")
@@ -965,8 +961,6 @@ class Release:
         d = rec.get("fm1", rec)                        # (a section per target; the old flat form is the FM-1's)
         pending = [f"{k}: verdict {sec.get('verdict')!r}" for k, sec in (("fm1", d), ("move", rec.get("move") or {}))
                    if "verdict" in sec and sec.get("verdict") != "PASS"]
-        if self.has_move():
-            self.move_device_done(rec.get("move"))
         if d.get("sha256") != self.sha:
             raise Stop(f"--device-done {self.a.device_done}: sha256 {d.get('sha256')} is not the release build's {self.sha}")
         need = [t for t in self.tiers()["need"] if t != "T0"]       # (T0: step 3, in this run)
@@ -975,6 +969,8 @@ class Release:
         if missing:
             raise Stop(f"--device-done {self.a.device_done}: tiers {done or '(none recorded)'} do not cover the needed "
                        f"{need} (missing {', '.join(missing)}); " + self.tiers()["lines"][0])
+        if self.has_move():                            # (after the FM-1's checks: its problems are named first)
+            self.move_device_done(rec.get("move"))
         if pending and not self.a.dry_run:             # a draft record (written before the runs end) never releases
             raise Stop(f"--device-done {self.a.device_done}: not passed ({'; '.join(pending)})")
         return ((f"DRY-RUN, a real run stops here: the record is not passed ({'; '.join(pending)}). " if pending else "")
@@ -1008,8 +1004,8 @@ class Release:
             self.move_ok, self.move_line = True, why
             return
         if m is None:
-            self.move_ok, self.move_line = False, "no \"move\" section in --device-done"
-            return
+            raise Stop(f"--device-done {self.a.device_done}: the Move's device tiers {need} are needed ({why}) and "
+                       "there is no \"move\" section")
         if m.get("sha256") != self.move_sha:
             raise Stop(f"--device-done {self.a.device_done}: the Move's sha256 {m.get('sha256')} is not the release's "
                        f"Move package's {self.move_sha}")
@@ -1031,7 +1027,7 @@ class Release:
         if self.move_ok:
             lines.append("the Move: " + self.move_line)
         elif self.move_ok is False:
-            lines.append(f"the Move: NOT cleared ({self.move_line}): step 5 stops ({EVERY_FW})")
+            lines.append(f"the Move: NOT cleared ({self.move_line})")
         return lines
 
     # ---- the driver ----

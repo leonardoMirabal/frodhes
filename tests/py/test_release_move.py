@@ -67,7 +67,7 @@ def test_dry_run_builds_the_move_and_lists_its_tiers(mtree, monkeypatch, capsys)
     assert (mtree / "build" / "frodhes-0.9.3-move.tar.gz").read_bytes() == b"tar"
     assert f"build/frodhes-0.9.3-move.tar.gz 3 B sha256 {TAR}" in o
     assert "the Move: tiers needed none (no Move device run: no Move-only code and no engine / DSP change" in o
-    assert "the Move: NOT cleared (--no-device without --device-done): step 5 stops" in o
+    assert "the Move: NOT cleared (--no-device without --device-done)" in o
     assert not [c for c in calls if " push" in c or "tag -a" in c or "gh release" in c]
 
 
@@ -94,19 +94,19 @@ def test_dry_run_checks_the_move_record(mtree, monkeypatch, capsys, tmp_path):
 
 
 def test_device_done_forms(mtree, monkeypatch, tmp_path):
-    """the old flat record is the FM-1's (the Move then untested); a record without "move": the Move untested when
-    it needs a device run (Move-only code changed), shipped when it needs none"""
+    """the old flat record is the FM-1's; a record without "move": fine when the Move needs no device run (the
+    package ships), a Stop when it needs one (Move-only code changed): never a release without the Move package"""
     monkeypatch.setattr(rel, "sh", move_shell(str(mtree), []))
     r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done", done(tmp_path / "d.json", nomove=True)]))
     r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
     r.device_done()
     assert r.move_ok is True and "no Move device run" in r.move_line
     monkeypatch.setattr(rel, "sh", move_shell(str(mtree), [], changed=["move/move_bridge.h"]))
-    for kw in (dict(flat=True), dict(nomove=True)):
+    for kw in (dict(flat=True), dict(nomove=True)):       # (a needed Move run missing stops, as the FM-1's would)
         r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done", done(tmp_path / "d.json", **kw)]))
         r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
-        assert r.device_done().startswith("FM-1: tested before the release on this exact build")
-        assert r.move_ok is False and "no \"move\" section" in r.move_line
+        with pytest.raises(rel.Stop, match="there is no \"move\" section"):
+            r.device_done()
     monkeypatch.setattr(rel, "sh", move_shell(str(mtree), []))
     with pytest.raises(rel.Stop, match="sha256"):                      # the FM-1's section still checked
         r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done",
@@ -116,7 +116,7 @@ def test_device_done_forms(mtree, monkeypatch, tmp_path):
 
 
 def test_release_commit_records_the_move_only_when_tested(mtree, monkeypatch, tmp_path):
-    """the release commit records the tested Move package; a Move not cleared stops step 5 (every release ships
+    """the release commit records the Move package; a needed Move run missing stops step 5 (every release ships
     every firmware, 2026-11-29: never a release without the Move package)"""
     for passed in (True, False):
         commits = []
@@ -127,7 +127,7 @@ def test_release_commit_records_the_move_only_when_tested(mtree, monkeypatch, tm
         r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
         r.frags = rel.changes.load(str(mtree))
         if not passed:
-            with pytest.raises(rel.Stop, match="every release ships every firmware"):
+            with pytest.raises(rel.Stop, match="there is no \"move\" section"):
                 r.s_docs()
             assert not commits
             continue
@@ -177,7 +177,7 @@ def asset(d, tarball):
 @pytest.mark.parametrize("recorded, built, code, attached", [
     (TAR, b"tar", 0, True),                        # recorded and this tarball: both names
     (TAR, b"other", 1, False),                     # recorded, another tarball: stop
-    (None, b"tar", 0, False)])                     # nothing recorded: no Move asset
+    (None, b"tar", 1, False)])                     # nothing recorded: stop (every release ships the Move)
 def test_move_asset_sh(tmp_path, recorded, built, code, attached):
     git(tmp_path, "init", "-q")
     (tmp_path / "docs" / "releases").mkdir(parents=True)
@@ -198,7 +198,7 @@ def test_move_asset_sh(tmp_path, recorded, built, code, attached):
     if attached:
         assert all((out / n).read_bytes() == b"tar" for n in names)
     if code:
-        assert "is not the tested Move package's" in p.stderr
+        assert ("is not the recorded Move package's" if recorded else "records no Move package: stop") in p.stderr
 
 
 def test_release_yml_builds_the_move_package():
