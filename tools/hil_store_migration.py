@@ -293,7 +293,7 @@ def main(argv=None):
     ap.add_argument("--fwsc", help="the candidate package")
     ap.add_argument("--old", default=OLD, help="0.9.5's package (its sha256 must be OLD_SHA256)")
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--fresh", action="store_true", help="after step 1, two 0.9.5 settings saves: both sectors "
                     "0.9.5's, no 0.9.6 record left (a unit that never ran 0.9.6)")
     ap.add_argument("--dry-run", action="store_true")

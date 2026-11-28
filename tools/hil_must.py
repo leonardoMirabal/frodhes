@@ -1152,7 +1152,7 @@ def parse_args(argv):
     ap.add_argument("--fwsc", help="S5: the package to install (the release build)")
     ap.add_argument("--prev", help="S5: install this package first (the previous release), then --fwsc over it")
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--cpu-runs", type=int, default=3)
     ap.add_argument("--s1-worst", type=float, default=40.0, help="S1: seconds of the worst case per engine and rate")
     ap.add_argument("--s1-recipe", type=float, default=20.0, help="S1: seconds of the recipe (dry + moderate fx)")

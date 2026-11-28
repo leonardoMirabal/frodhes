@@ -703,7 +703,7 @@ def main(argv=None):
     ap.add_argument("--inv-restore", type=int, default=0, choices=(0, 1, 2, 3))
     ap.add_argument("--source", default="both", choices=("both", "usb"))
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--no-self-test", action="store_true")

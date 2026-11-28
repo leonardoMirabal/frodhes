@@ -351,7 +351,7 @@ def dist(J, a, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dev", default="M6")
-    ap.add_argument("--ch", type=int, default=5)
+    ap.add_argument("--ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--engine", default="rhodes", choices=("rhodes", "vibes", "marimba"))
     ap.add_argument("--dist", choices=("all", "raw"), help="the dry distortion gate only (must-pass; see dist())")
     ap.add_argument("--dry-run", action="store_true", help="no device: the host build plays, the jack is simulated; "

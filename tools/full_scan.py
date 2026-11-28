@@ -382,7 +382,7 @@ def main():
     ap.add_argument("--root", help="the main repo holding build/hil/DEVICE.lockdir (default: this repo's main checkout)")
     ap.add_argument("--wait-lock", type=int, default=3600, help="seconds to wait for the device lock")
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--seq", action="store_true", help="also tools/hil_seq.py (clears the FM-1's pattern)")
     ap.add_argument("--skip", help="steps to leave out, comma-separated: info, cpu, cpu-vibes, classic, vibes, jack ...")
     ap.add_argument("--who", default=f"full_scan@{socket.gethostname()}", help="the lock owner's name")

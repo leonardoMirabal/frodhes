@@ -4997,7 +4997,7 @@ def main(argv=None):
     ap.add_argument("--marimba", action="store_true", help="every MARIMBA suite (not part of the default run; P5)")
     ap.add_argument("--source", default="both", choices=("usb", "jack", "both"), help="VIBES suites: what to record")
     ap.add_argument("--jack-dev", default="M6", help="VIBES suites: the interface recording the headphone jack")
-    ap.add_argument("--jack-ch", type=int, default=5, help="VIBES suites: its input (1-based)")
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")), help="VIBES suites: its input (1-based)")
     ap.add_argument("--dry-run", action="store_true", help="VIBES suites: print the planned events, open no MIDI / audio")
     ap.add_argument("--wav", action="store_true", help="VIBES suites: save every take to build/hil/vibes/")
     ap.add_argument("--repeats", type=int, help="takes per measure for every repeated one (default: REPEATS)")
