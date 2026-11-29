@@ -1971,7 +1971,7 @@ def parse_args(argv=None):
     ap.add_argument("--voices", type=int, default=None, choices=range(1, 17), metavar="N",
                     help="the chords' notes (default: the firmware's RH_VOICES / BAR_VOICES; 14 for a two-core FR_C1 build)")
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--host", action="store_true")
     ap.add_argument("--self-test", action="store_true")

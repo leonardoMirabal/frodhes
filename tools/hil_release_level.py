@@ -414,7 +414,7 @@ def parse_args(argv=None):
     ap.add_argument("--source", default="both", choices=("both", "usb"))
     ap.add_argument("--quick", action="store_true", help="v15 only")
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--lock-wait", type=float, default=600.0)
     ap.add_argument("--save-all", action="store_true", help="keep every take's recordings (else the failing ones)")
     ap.add_argument("--rejudge", metavar="DIR", help="judge the takes saved in DIR again (no device); the USB rows "

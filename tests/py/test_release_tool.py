@@ -269,7 +269,7 @@ def test_verify(monkeypatch, capsys):
     both = ["frodhes-0.9.3.fwsc", "frodhes.fwsc", "frodhes-c1.fwsc", "frodhes-0.9.3-c1.fwsc", *rel.SMK_ASSETS,
             rel.LICENCE_ASSET,
             *[rel.smk_versioned(n, "0.9.3") for n in rel.SMK_ASSETS],
-            *rel.PLUGIN_ASSETS, "Frodhes-0.9.3-mpc-armv7.zip", "Frodhes-0.9.3-mpc-aarch64.zip", "frodhes-mpc.zip",
+            *rel.PLUGIN_ASSETS, "frodhes-0.9.3-move.tar.gz", rel.MOVE_STABLE, "Frodhes-0.9.3-mpc-armv7.zip", "Frodhes-0.9.3-mpc-aarch64.zip", "frodhes-mpc.zip",
             "frodhes-0.9.3-mpc.zip"]
     tagged = "https://github.com/leonardoMirabal/frodhes/releases/download/v0.9.3/frodhes.fwsc"
     hits = []
@@ -292,6 +292,8 @@ def test_verify(monkeypatch, capsys):
                                       r"missing \['Frodhes-0.9.3-mpc-aarch64.zip'\]"),
                                      ([n for n in both if n != "frodhes-plugin-windows.zip"], good, "a" * 64,
                                       r"missing \['frodhes-plugin-windows.zip'\]"),
+                                     ([n for n in both if n != rel.MOVE_STABLE], good, "a" * 64,   # (every release
+                                      r"missing \['" + rel.MOVE_STABLE + r"'\]"),                  # ships the Move)
                                      (both, good, "b" * 64, "the build's bbbb"),
                                      (both, good.replace(rel.LATEST_DL, "frodhes-0.9.3.fwsc"), "a" * 64,
                                       "versions named")):
@@ -461,6 +463,7 @@ def test_device_done_needs_the_same_build(tmp_path, monkeypatch):
     that ran cover the ones the diff needs"""
     changed = ["firmware/src/ui.c"]
     monkeypatch.setattr(rel, "sh", lambda cmd, **kw: (0, "".join(f + "\n" for f in changed)))
+    monkeypatch.setattr(rel.Release, "has_move", lambda self: False)   # (the FM-1's section here: test_release_move)
     j = tmp_path / "done.json"
 
     def release(tiers, sha="ab" * 32, extra=()):

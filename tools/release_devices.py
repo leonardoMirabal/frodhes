@@ -128,9 +128,9 @@ class Step:
 
 def need_of(pt, files, full=False, null_proven=False):
     """the tiers each target needs, by tools/release.py's own rules (so its --device-done reader accepts the record):
-    the FM-1 T1 on every release, T2 when test_map's analysis of the whole diff has it or --full; the Move MIN on
-    every release, MT1 when a file under release.MOVE_ONLY changed (or the Move's own code by the closure, or --full);
-    the plan's extras MHQ (HQ changed) and MT2 (--full). pt (test_map.per_target) names the files per target.
+    the FM-1 T1 on every release, T2 when test_map's analysis of the whole diff has it or --full; the Move MIN when
+    an engine / the DSP changed (none for shared app code alone), MT1 when a file under release.MOVE_ONLY changed
+    (or the Move's own code by the closure, or --full); the plan's extras MHQ (HQ changed) and MT2 (--full). pt (test_map.per_target) names the files per target.
     {'fm1': {'tiers', 'null', 'why'}, 'move': {'tiers', 'why'}}"""
     import release as rl
     t2 = "T2" in test_map.analyze(files)["tiers"]
@@ -143,9 +143,11 @@ def need_of(pt, files, full=False, null_proven=False):
     mv_files = set(pt["move"]["files"]) | set(pt["hq"]["files"])
     own = sorted((mv_files - set(pt["shared"])) | {f for f in files if f.startswith(rl.MOVE_ONLY)})
     hq = any(f.startswith(("firmware/src/hq/", "firmware/gen/hq/")) for f in set(files) | mv_files)
-    tiers = ["MIN"] + (["MT1"] if own or full else []) + (["MHQ"] if hq else []) + (["MT2"] if full else [])
+    dev = bool(own or t2 or hq or full)            # (shared app code alone: the FM-1 run and the host's Move tests)
+    tiers = (["MIN"] if dev else []) + (["MT1"] if own or full else []) + (["MHQ"] if hq else []) + (["MT2"] if full else [])
     move = {"tiers": tiers, "why": (f"the Move's own code: {len(own)} file(s)" if own else
-                                    "shared code only" if mv_files else "no Move file changed")
+                                    "an engine / the DSP changed" if t2 else
+                                    "no device run: shared code only" if mv_files else "no device run: no Move file changed")
             + ("; HQ changed" if hq else "") + ("; --full" if full else "")}
     return {"fm1": fm1, "move": move}
 
@@ -232,8 +234,8 @@ def plan(ver, files, pkgs, records, full=False, null_proven=False, py=None, out_
         if not os.path.exists(p):
             raise ValueError(f"{NAMES[t]}: no package {p}")
         sha, nd = sha256(p), need[t]
-        path, sec = find_record(t, sha, nd["tiers"], records)
-        if path:
+        path, sec = find_record(t, sha, nd["tiers"], records) if nd["tiers"] else (None, None)
+        if path or not nd["tiers"]:
             steps = []
         elif t == "fm1":
             steps = fm1_steps(ver, rel(p), nd, py)
@@ -325,10 +327,12 @@ def run(pl, out_dir, runner, say=print, lock_root=None):
     os.makedirs(out_dir, exist_ok=True)
     rec = {"version": pl["version"], "when": time.strftime("%Y-%m-%d %H:%M:%S")}
     secs = {}
-    todo = [t for t, v in pl["targets"].items() if not v["reuse"]]
+    todo = [t for t, v in pl["targets"].items() if not v["reuse"] and v["tiers"]]
     for t, v in pl["targets"].items():
         if v["reuse"]:
             secs[t] = dict(v["reused"], verdict="REUSED", reused_from=v["reuse"])
+        elif not v["tiers"]:                      # (no device run needed: nothing to lock or run)
+            secs[t] = dict(sha256=v["sha256"], tiers=[], runs=[v["why"]], verdict="PASS", minutes=0)
     held = []
     try:
         for t in todo:
@@ -395,7 +399,7 @@ def main(argv=None):
     except ValueError as e:
         print(f"STOP: {e}")
         return 2
-    if not pl["targets"]["move"]["reuse"] and not a.move:
+    if not pl["targets"]["move"]["reuse"] and pl["targets"]["move"]["tiers"] and not a.move:
         ok, why = move_tar_matches(pkgs["move"], os.path.join(ROOT, MOVE_SRC))
         if not ok:
             print(f"STOP: the Move tarball is not what move_install.py installs: {why} (make move)")

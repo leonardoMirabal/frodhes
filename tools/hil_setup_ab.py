@@ -112,7 +112,7 @@ def main():
     ap.add_argument("--fwsc", required=True, help="the package on the FM-1 (reinstalled to restart it)")
     ap.add_argument("--rounds", type=int, default=4)
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     vals = [ON if k % 2 == 0 else OFF for k in range(a.rounds)]

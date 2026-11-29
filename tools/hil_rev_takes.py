@@ -122,7 +122,7 @@ def main(argv=None):
     ap.add_argument("--rate", type=int, default=48000, choices=(44100, 48000))
     ap.add_argument("--source", default="both", choices=("both", "usb"))
     ap.add_argument("--jack-dev", default="M6")
-    ap.add_argument("--jack-ch", type=int, default=5)
+    ap.add_argument("--jack-ch", type=int, default=int(os.environ.get("FM1_JACK_CH", "5")))
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--host", action="store_true")
     ap.add_argument("--list", action="store_true")

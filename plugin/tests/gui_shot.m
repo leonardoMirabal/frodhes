@@ -184,6 +184,21 @@ static const frui_model *snap(const char *name)
     char path[1024];
     FILE *f;
     if (!shot->grab(pl, !headless, &px, &w, &h, &model, &msz)) { CHECK(0, "%s: the window's picture", name); return 0; }
+    /* the UI at rest: the same picture and model twice, a pump apart (a tick between the last paint and the grab
+     * once gave a picture one step behind its model: a flaky test_plugin_gui on the CI) */
+    for (int k = 0; k < 20; k++) {
+        size_t n = (size_t)w * (size_t)h;
+        uint32_t *p0 = malloc(n * 4), msz0 = msz;
+        void *m0 = malloc(msz);
+        int w0 = w, h0 = h, same;
+        if (!p0 || !m0) { free(p0); free(m0); break; }
+        memcpy(p0, px, n * 4); memcpy(m0, model, msz);
+        pump(0.05);
+        if (!shot->grab(pl, !headless, &px, &w, &h, &model, &msz)) { free(p0); free(m0); CHECK(0, "%s: the window's picture", name); return 0; }
+        same = w == w0 && h == h0 && msz == msz0 && !memcmp(p0, px, n * 4) && !memcmp(m0, model, msz);
+        free(p0); free(m0);
+        if (same) break;
+    }
     snprintf(path, sizeof path, "%s/%s.png", outdir, name);
     write_png(path, px, w, h);
     snprintf(path, sizeof path, "%s/%s.model", outdir, name);
