@@ -699,9 +699,10 @@ class Release:
             dev = self.device_done() or "FM-1: NOT tested (--no-device)"
         if self.has_move():                        # (always recorded: release.yml attaches exactly this tarball)
             dev += f"; the Move: {MOVE_RECORD} {self.move_sha} ({self.move_line or 'host: make move, ci_move.sh'})"
+        host = ("GitHub CI on the release PR: make test, make pytest, ci_move; here: " if self.a.host_ci else
+                "make test, make pytest, ")      # (no line break inside an f-string's braces: Python 3.11, ci_move)
         msg = (f"Release {self.ver}: the notes {notes}, assembled from {changes.DIR}/ (the fragments removed)"
-               f"\n\nTested by tools/release.py: host ({'GitHub CI on the release PR: make test, make pytest, '
-               f'ci_move; here: ' if self.a.host_ci else 'make test, make pytest, '}gate_r, the release build sha256 "
+               f"\n\nTested by tools/release.py: host ({host}gate_r, the release build sha256 "
                f"{self.sha}); {dev}.\n{body}\n")
         msg += f"{PLUGIN_RECORD} {' '.join(self.plugin_list())}\n"
         msg = scrub_paths(msg)                          # (public: no /Users/... from the evidence lines)
