@@ -196,6 +196,7 @@ static struct {
     uint8_t vel[KV_NK];                 /* the velocity of each key kv_keys starts */
     uint32_t ctx_q8, ctx_t;             /* CONTEXT: the analog keys' recent velocity x 256, and when last */
     uint8_t ctx_have, last_vel, report, mode;   /* report: CC 41 8 / 9; mode: KV_DEV_* 0..4 */
+    uint8_t ext_raw;                    /* CC 41 10 / 11: external MIDI velocity raw (no TOUCH: the engine tests) */
     uint16_t n_notes, n_buttons;        /* developer, since the mode was set: key presses, button presses */
     uint16_t n_analog, n_fallback;      /* presses that got their reading, and the analog ones that did not */
 } kvm KV_BSS(kvm);
@@ -277,6 +278,24 @@ FR_COLD static uint32_t kv_curve(uint32_t d, uint32_t fl, uint32_t touch, uint32
         s = t >= 32768u ? 0u : 32768u - t;
     }
     return kv_vmap_top(kv_upow(s, touch), kvel, top, lo);
+}
+/* an external note (MIDI velocity v, 1..127) as a key press of that strength (0.9.17: one TOUCH and KEY VEL for the
+ * keys and external MIDI). s = (v - 1) / (KV_EXT_TOPV - 1) covers the keys' range up to their floor (lo .. KEY VEL ..
+ * top, kv_curve's), the last steps the firmer-than-the-floor head (top .. 127): 3 of 127, as about 2 % of the free
+ * playing in tests/baselines/keyvel_play_20261108.json landed firmer than the key's floor */
+#define KV_EXT_TOPV 124u
+FR_COLD static uint32_t kv_ext(uint32_t v)
+{
+    uint32_t t = kv_touch(), kvel = set.key_vel, lo = 1u, top;
+    if (kvel < 1u) kvel = 1u;
+    if (kvel > 127u) kvel = 127u;
+    if (t >= KV_FIXED) return kvel;
+    if (kvel > KV_MIDMAX) { lo = 1u + kvel - KV_MIDMAX; kvel = KV_MIDMAX; }   /* (as kv_curve) */
+    top = kvel + (((127u - kvel) * KV_TOPQ + 16384u) >> 15);
+    if (v < 1u) v = 1u;
+    if (v > 127u) v = 127u;
+    if (v > KV_EXT_TOPV) return top + ((127u - top) * (v - KV_EXT_TOPV) + 1u) / (127u - KV_EXT_TOPV);
+    return kv_vmap_top(kv_upow(((v - 1u) * 32768u + (KV_EXT_TOPV - 1u) / 2u) / (KV_EXT_TOPV - 1u), t), kvel, top, lo);
 }
 FR_COLD static uint32_t kv_ctx(void)            /* CONTEXT: the recent average of the analog keys, else KEY VEL */
 {
@@ -397,6 +416,7 @@ FR_COLD static void kv_dev_cc(uint32_t cc, uint32_t v)
     }
     if (cc != KV_CC_MODE) return;
     if (v == KV_DEV_REPORT_ON || v == KV_DEV_REPORT_OFF) { kvm.report = v == KV_DEV_REPORT_ON; return; }
+    if (v == KV_DEV_EXTRAW_ON || v == KV_DEV_EXTRAW_OFF) { kvm.ext_raw = v == KV_DEV_EXTRAW_ON; return; }
     if (v == KV_DEV_WAIT1 || v == KV_DEV_WAIT1 + 1u) { kv.wait = (uint8_t)(v - KV_DEV_WAIT1 + 1u); return; }
     if (v == KV_DEV_FLOORS) { for (i = 0; i < KV_NA; i++) kvm.floor_[i] = 0; return; }
     if (v < KV_DEV_NMODE) {             /* a mode: the counters start again */

@@ -284,6 +284,7 @@ static void midi_send(uint32_t st, uint32_t d1, uint32_t d2) { printf("%6u ms  M
 
 static void app_audio(int32_t *out, uint32_t n);
 static void app_main(void);
+static void host_ext_raw(int on);                  /* frodhes.c: external MIDI velocity raw (CC 41 10) */
 static void eng_host_report(void);              /* engine.c: the engines' host counters */
 
 /* the script: at t ms, keys down (bit k = key k, 0 = F3), a button edge, a MIDI message. A script file (the second
@@ -664,6 +665,9 @@ int main(int argc, char **argv)
     if (getenv("FRODHES_FLASH")) host_flash_load(getenv("FRODHES_FLASH"));
     if (getenv("FRODHES_MS0")) fm1_ms = host_t0 = (uint32_t)strtoul(getenv("FRODHES_MS0"), 0, 0);   /* (e.g. near the
                                                            * Q8 wrap at 2^24 ms: 4.66 hours up) */
+    host_ext_raw(!getenv("FRODHES_EXTCURVE"));   /* the scripts' MIDI notes measure the engine at their velocities
+                                                 * (as the device tools: CC 41 10); FRODHES_EXTCURVE=1 or a CC 41 11
+                                                 * line plays them through TOUCH, as the unit does by default */
     app_main();
     return 0;
 }

@@ -314,6 +314,25 @@ static volatile uint32_t prof_st_max[PROF_NST] __attribute__((section(".bss.prof
 #if KV_FM1KA
 #include "fm1_keyadc.h" /* and its part of the scan tick (the hooks keyvel.h maps) */
 #endif
+/* external MIDI velocity through TOUCH and KEY VEL, and back to a strength for MIDI out (notes.c's header) */
+#if defined(DINGHY_PLUGIN) || defined(DINGHY_MOVE)
+#define vel_in(v) (v)
+#define vel_out(v) (v)
+#else
+static uint32_t fr_ext_vel(uint32_t v);         /* (below): the board's curve for an external velocity 1..127 */
+FR_COLD static uint32_t vel_in(uint32_t v) { return kvm.ext_raw ? v : fr_ext_vel(v); }
+FR_COLD static uint32_t vel_out(uint32_t v)     /* a note's velocity -> the strength sent: the least that plays it */
+{
+    uint32_t a = 1u, b = 127u;
+    if (kvm.ext_raw || kv_touch() >= KV_FIXED) return v;   /* (raw; FIXED: every strength plays KEY VEL, so the velocity
+                                                 * itself) */
+    while (a < b) { uint32_t m = (a + b) >> 1; if (fr_ext_vel(m) >= v) b = m; else a = m + 1u; }
+    return a;
+}
+#ifdef DINGHY_HOST
+static void host_ext_raw(int on) { kvm.ext_raw = (uint8_t)on; }   /* tests/host.c */
+#endif
+#endif
 #include "tempo.c"
 #include "arp.c"
 #include "notes.c"
@@ -1565,6 +1584,16 @@ FR_COLD static int note_sustained(uint32_t n)
 #else
 #define FR_KEY_VEL(k) kv_vel(k)                  /* the FM-1's keys: their velocity (keyvel.c, TOUCH) */
 #endif
+#if !defined(DINGHY_PLUGIN) && !defined(DINGHY_MOVE)
+static uint32_t fr_ext_vel(uint32_t v)          /* an external note's velocity through TOUCH (notes.c vel_in) */
+{
+#if BOARD_SMK37
+    return smk_vel(v);                          /* the keybed's own curve: identical by construction */
+#else
+    return kv_ext(v);
+#endif
+}
+#endif
 
 /* the settings' auto save (params.c settings_record: the system setup, the sound as last loaded or saved, the tempo
  * set by hand): written 2 s after the record last changed and only when silent (the erase stalls the audio). A knob,
@@ -1635,7 +1664,7 @@ static void midi_note(uint8_t st, uint8_t d1, uint8_t d2)   /* a note on / off (
 {
     uint8_t ty = st & 0xF0u;
     if (set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) return;
-    if (ty == 0x90u && d2) src_on(SRC_MIDI + (d1 & 127u), d1 & 127u, d2, 0);
+    if (ty == 0x90u && d2) src_on(SRC_MIDI + (d1 & 127u), d1 & 127u, vel_in(d2), 0);
     else if (ty == 0x80u) src_off_v(SRC_MIDI + (d1 & 127u), d2 & 127u);   /* its release velocity */
     else if (ty == 0x90u) src_off(SRC_MIDI + (d1 & 127u));                /* a note-on at 0: none */
 }
@@ -2128,7 +2157,7 @@ FR_COLD static void host_dump(void)
     static const char *const K[] = {"header", "preset", "page", "vpage", "hint", "msg", "oct", "bpm", "sus", "byp", "arp", "hold",
                                     "arpn", "arpv", "arpends", "chord", "play", "rec", "notes", "savemode", "undo", "undo_preset", "dirty", "ledduty", "bars", "voices", "held", "pitches",
                                     "srcs", "refs", "quiet", "drops", "fxdrv", "label0", "card0", "label1", "card1", "label2", "card2",
-                                    "label3", "card3", "bpm10", "setbpm", "vresp", "pubs", "bpmmarks", "sqtick", "sqreads", "twinc", "lfoinc", "clklock", "sqdirty", "beatsmp", "dlysync", "twph", "cpph", "phph", "lfoph", "motph", "wavn"};
+                                    "label3", "card3", "bpm10", "setbpm", "vresp", "pubs", "bpmmarks", "sqtick", "sqreads", "twinc", "lfoinc", "clklock", "sqdirty", "beatsmp", "dlysync", "twph", "cpph", "phph", "lfoph", "motph", "wavn", "engvel"};
     char key[24], v[128];                 /* (v: rowbox writes up to 72 + NUL: gcc -Wformat-truncation) */
     uint32_t i, k;
     for (i = 0; i < sizeof K / sizeof K[0]; i++) { host_state(K[i], v, sizeof v); printf("@ %u %s %s\n", fm1_ms, K[i], v); }

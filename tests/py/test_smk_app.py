@@ -92,6 +92,30 @@ def test_key_velocity_on_usb_midi_out():
     assert ons[:5][0] == 1 and ons[2] == 96 and ons[4] == 127 and ons[5:] == [1, 60, 127], ons
 
 
+def test_external_midi_plays_as_the_keys():
+    """0.9.17: an external MIDI note at velocity v strikes the engine as the keybed's v does (one TOUCH and KEY VEL
+    for both, smk_vel), every v at MEDIUM and at LIGHT; the keys' MIDI out is the strength, so it comes back the same"""
+    b = smk_build()
+    env = {"FRODHES_EXTCURVE": "1"}
+    vels = list(range(1, 128, 7)) + [127]
+    for touch, d in ((1, 0), (0, -1)):
+        lines = [f"{100 + 10 * i} turn 0 1" for i in range(4)] + [f"{300 + 20 * i} turn 3 -1" for i in range(abs(d))]
+        t, marks = 500, []
+        for v in vels:
+            lines += [f"{t} vel {v}", f"{t + 10} keys 0x80", f"{t + 40} dump", f"{t + 50} keys 0",
+                      f"{t + 100} midi 0x90 60 {v}", f"{t + 130} dump", f"{t + 140} midi 0x80 60 0"]
+            marks.append((t + 40, t + 130))
+            t += 200
+        r = run(f"smk-ext-{touch}", lines, t + 100, binary=b, env=env)
+        key = [int(r.state(a)["engvel"]) for a, _ in marks]
+        ext = [int(r.state(c)["engvel"]) for _, c in marks]
+        assert key == ext, (touch, key, ext)
+        assert all(abs(g - smk_vel(v, touch)) <= 1 for g, v in zip(ext, vels)), (touch, ext)
+        outs = [vel for _, st, n, vel in r.midi_out if st == 0x90 and n == 60]
+        assert len(outs) == len(vels) and all(abs(o - v) <= 1 or smk_vel(o, touch) == smk_vel(v, touch)
+                                              for o, v in zip(outs, vels)), (touch, outs)
+
+
 def test_outer_keys_pitches():
     """the outer ten keys: C3..E3 (keybed 0..4) and G#5..C6 (32..36) at OCTAVE 0, on USB-MIDI out as the keys are;
     OCTAVE + moves them too"""
