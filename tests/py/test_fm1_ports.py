@@ -87,6 +87,7 @@ def test_dev_opens_only_frodhes(monkeypatch, names):
 
         open_input = open_output
     monkeypatch.setitem(sys.modules, "mido", Mido)
+    monkeypatch.setenv("FRODHES_EXTCURVE", "1")   # (no CC 41 10 on open: the fake port sends nothing)
     m.Dev()
     assert opened == ["Frodhes FM-1", "Frodhes FM-1"]
 

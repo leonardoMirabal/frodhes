@@ -96,13 +96,15 @@ same; the ones with another printed name:
 | --- | --- | --- |
 | PATCH | HOME | PERFORM <-> the main page |
 | CHORD | EDIT | CHORD page; again: chord mode on / off |
-| PARA | ENV | PHASER page; again: on / off |
-| NOTE REPEAT | LFO | TREM/WAH page; again: on / off |
-| SCALE | SEL | DELAY page; again: on / off (arp HOLD) |
+| PARA | - | EQ page |
+| NOTE REPEAT | - | the arpeggiator's HOLD on / off (while the arpeggiator is on, or on the ARPEGGIO page; lit while it holds) |
+| SCALE | - | SCALE page (lit there) |
 | GLOBE | GLO | TEMPO -> SETUP -> MIDI -> DISPLAY |
 | BT | SAVE | save mode |
 
-FX, SEQ, PLAY, REC, ARP and OCT- / OCT+ are as on the FM-1 (hold one OCT button and press the other: octave 0). The screen's hints use the SMK's names.
+FX, SEQ, PLAY, REC, ARP and OCT- / OCT+ are as on the FM-1 (hold one OCT button and press the other: octave 0). The
+pads switch the effects (below), so the FM-1's ENV, LFO and SEL effect buttons have no SMK button. The screen's hints
+use the SMK's names.
 
 | Control | Does |
 | --- | --- |
@@ -115,7 +117,7 @@ FX, SEQ, PLAY, REC, ARP and OCT- / OCT+ are as on the FM-1 (hold one OCT button 
 | 37 keys | C3..C6 at OCTAVE 0 (the middle 27 are the FM-1's F3..G5), each at its own velocity |
 | faders, bank A | the instrument's first VOICE page (the electric piano types: TONE BARK BELL HAMMER, [VOICE 1/3](MANUAL.md#voice-13-and-23); VIBES / MARIMBA: STRIKE MALLET TUBE WEIGHT) |
 | faders, bank B | the four [PERFORM](MANUAL.md#perform) knobs (set them on [ASSIGN](MANUAL.md#assign)) |
-| pitch wheel | pitch bend, +-2 semitones (the electric piano types, as MIDI pitch bend; VIBES and MARIMBA ignore it) |
+| pitch wheel | pitch bend, +-2 semitones, on every TYPE (as MIDI pitch bend) |
 | mod wheel | more TREM/WAH depth on top of DEPTH, full at the top (VIBES: the motor's); switches it on if off, off again at rest |
 | pedal jack | sustain pedal, either polarity (plug it in before switching on) |
 
@@ -124,7 +126,9 @@ preset, a knob or MIDI moved it), so nothing jumps; until then the footer says w
 
 **Velocity.** A key's velocity comes from the keyboard's own factory curve, through the same touch curve as the FM-1's
 keys: KEY VEL is the velocity of a medium press, and TOUCH works as on the FM-1 (both on the
-[velocity page](MANUAL.md#voice-33-velocity), the last VOICE page).
+[velocity page](MANUAL.md#voice-33-velocity), the last VOICE page). A MIDI note from another keyboard (USB or TRS)
+goes through the same curve as the SMK's own keys, so a velocity of 100 from outside plays as a press the SMK reads as
+100.
 
 **The pads** (the top row is 1..8, the bottom row 9..16):
 
@@ -136,6 +140,8 @@ keys: KEY VEL is the velocity of a medium press, and TOUCH works as on the FM-1 
 | | | 12 | TREM/WAH on / off (VIBES: the motor) |
 | | | 13 / 14 / 15 | PHASER / CHORUS / DELAY on / off |
 | | | 16 | SUSTAIN: held, or a tap latches; one latch with REC (a tap on either lets go, a hold on either releases it) |
+
+Pads 9 to 15 also show the effect's page, so its knobs are on K5..K8 at once.
 
 Pad colours: dark orange off, light blue on, brighter while notes sound (DISPLAY **PAD GLOW**, K7: OFF keeps them
 steady). DISPLAY BRIGHTNESS dims the pads and the button LEDs too.

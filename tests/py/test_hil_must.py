@@ -680,6 +680,7 @@ def test_dev_matches_felucca_port(monkeypatch):
         def open_input(n):
             return Port()
     monkeypatch.setitem(sys.modules, "mido", Mido)
+    monkeypatch.setenv("FRODHES_EXTCURVE", "1")   # (no CC 41 10 on open: the fake port sends nothing)
     assert isinstance(m.Dev(), m.Dev)
     Mido.names = ["IAC Driver Bus 1"]
     with pytest.raises(m.NoDevice):

@@ -282,7 +282,7 @@ tempo](#midi-and-tempo)).
 
 ### LFO/SETUP, MAPPINGS
 
-The filter's [LFO](MANUAL.md#lfo), the delay's tone, the output LEVEL, the MIDI channel (CHAN, ALL by default;
+The filter's [LFO](MANUAL.md#filter-lfo), the delay's tone, the output LEVEL, the MIDI channel (CHAN, ALL by default;
 [SETUP](MANUAL.md#setup) and [MIDI](MANUAL.md#midi)), and the pressure mappings (Move only):
 
 - **AT CC / AT LO / AT HI**: channel pressure (aftertouch) drives the control on that MIDI CC number, from LO (no
