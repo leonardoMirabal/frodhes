@@ -51,6 +51,7 @@
 8420 turn 0 1
 8430 turn 0 1
 8440 turn 0 1
+8445 turn 0 1
 8550 expect state page DELAY
 8550 expect state label1 MIX
 8950 midi 0xB0 83 0

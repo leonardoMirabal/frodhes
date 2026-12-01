@@ -165,7 +165,8 @@ def test_smk_texts_no_longer_than_the_fm1s():
 
 def test_chord_and_para_buttons():
     """GitHub #17: the printed CHORD button (matrix 0x45) is the FM-1's EDIT (id 13: the CHORD page), PARA (0x55) its
-    ENV (id 9: the PHASER page); each button's LED goes with it (CHORD 0x08, PARA 0x19), and the hints name them so"""
+    ENV (id 9); each button's LED goes with it (CHORD 0x08, PARA 0x19), and the hints name them so. From 0.9.17
+    (GitHub #66) PARA opens the EQ page and pad 13 switches the PHASER: its hint names the pad"""
     h = open(os.path.join(ROOT, "firmware", "hal", "smk_input.h")).read()
 
     def table(name):
@@ -178,4 +179,4 @@ def test_chord_and_para_buttons():
     assert len(set(btn)) == 18 and len(set(led)) == 19
     src = open(os.path.join(ROOT, "firmware", "src", "ui.c")).read()
     tab = dict(re.findall(r'\{"([^"]*)", "([^"]*)"\}', re.search(r"UI_SMK_TEXT\[\]\[2\] = \{(.*?)\n\};", src, re.S).group(1)))
-    assert tab["EDIT: CHORDS ON / OFF"].startswith("CHORD:") and tab["ENV BUTTON: ON / OFF"].startswith("PARA:")
+    assert tab["EDIT: CHORDS ON / OFF"].startswith("CHORD:") and tab["ENV BUTTON: ON / OFF"].startswith("PAD 13:")

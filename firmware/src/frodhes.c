@@ -265,6 +265,8 @@ FR_COLD static void fm1_led_group_ids(uint32_t id0, uint32_t id1) { (void)id0; (
 FR_COLD static void fm1_led_build(void) { smk_led_dark = fm1_led_duty[1] >= 10u ? 0u : fm1_led_duty[1] >= 5u ? 2u : 6u; }
 static uint32_t smk_btn_leds;                   /* the SMK's own buttons' LEDs (KNOB / FADER BANK, < >: smk_leds), as
                                                  * ui_leds' mask of button ids */
+#define SMK_BTN_OWN (1u << BTN_LFO | 1u << BTN_SEL | 1u << BTN_ENV)   /* NOTE REPEAT, SCALE, PARA: the SMK's own
+                                                 * meaning (frodhes_smk.h smk_buttons, 0.9.17), not the FM-1's */
 #endif
 #if defined(RH_PROF_STAGES) && !defined(DINGHY_HOST)
 /* developer build only (APP_DEFS=-DRH_PROF_STAGES ./build.sh; never shipped): where the audio block's time goes.

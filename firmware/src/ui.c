@@ -59,13 +59,13 @@ enum { S_KVEL = 80, S_TUNE, S_BPM, S_CLOCK, S_SCMODE, S_SCALE, S_ROOT, S_TRANS, 
 #define UI_SUSLED_LAB ""
 #define UI_K1 '5'
 static const char *const UI_SMK_TEXT[][2] = {           /* the FM-1's text -> the SMK-37's (tests/host.c too) */
-    {"K1 THRESH: UP = ON, 0 = OFF", "K5 THRESH: UP = ON, 0 = OFF"}, {"LFO BUTTON: ON / OFF", "NOTE REPEAT: ON / OFF"},
-    {"ENV BUTTON: ON / OFF", "PARA: ON / OFF"}, {"K1: ON / OFF", "K5: ON / OFF"},
-    {"SEL: ON / OFF  K1: DIG / ANA / TAPE", "SCALE: ON/OFF  K5: DIG/ANA/TAPE"}, {"EDIT: CHORDS ON / OFF", "CHORD: CHORDS ON / OFF"},
-    {"ARP: ON / OFF   SEL: HOLD", "ARP: ON / OFF  SCALE: HOLD"},
+    {"K1 THRESH: UP = ON, 0 = OFF", "K5 THRESH: UP = ON, 0 = OFF"}, {"LFO BUTTON: ON / OFF", "PAD 12: ON / OFF"},
+    {"ENV BUTTON: ON / OFF", "PAD 13: ON / OFF"}, {"K1: ON / OFF", "K5: ON / OFF"},
+    {"SEL: ON / OFF  K1: DIG / ANA / TAPE", "PAD 15: ON/OFF  K5: DIG/ANA/TAPE"}, {"EDIT: CHORDS ON / OFF", "CHORD: CHORDS ON / OFF"},
+    {"ARP: ON / OFF   SEL: HOLD", "ARP: ON/OFF  REPEAT: HOLD"},
     {"USB AND TRS: THE SAME CHANNEL", "USB MIDI: ONE CHANNEL OR ALL"},
     {"THE SCREEN AND THE KEY LIGHTS", "THE SCREEN AND THE LIGHTS"},
-    {"SEL: ARP HOLD  K1: DIG/ANA/TAPE", "SCALE: HOLD  K5: DIG/ANA/TAPE"},
+    {"SEL: ARP HOLD  K1: DIG/ANA/TAPE", "REPEAT: HOLD  K5: DIG/ANA/TAPE"},
     {"SAVE: YES   HOME: NO", "BT: YES   PATCH: NO"}, {"K1 THRESH: TURN UP = ON", "K5 THRESH: TURN UP = ON"},
 };
 FR_COLD static const char *ui_text(const char *s)
@@ -128,12 +128,12 @@ static void sq_step_chance_set(int32_t d);
 /* the SELECT order (0.9.3, user: the instrument pages next to each other right after PERFORM; ASSIGN, rarely used,
  * next to SETUP); VOICE stands for all the engine's VOICE pages */
 #define PG_NORD 25u
-static const uint8_t PG_ORDER[PG_NORD] = {PG_PERF, PG_PIANO, PG_VOICE, PG_COMP, PG_EQ, PG_DRIVE, PG_FILTER, PG_TREM, PG_PHA,
-                                          PG_CHO, PG_DELAY, PG_REVERB, PG_REVERB2, PG_TEMPO, PG_SCALE, PG_CHORD, PG_ARP,
-                                          PG_LFO, PG_SEQ, PG_SEQ2, PG_ASSIGN, PG_SETUP, PG_MIDI, PG_DISPLAY, PG_DISPLAY2};   /* (DISPLAY 2 last: the SMK-37 stops before it, PG_WALK) DRIVE before FILTER
+static const uint8_t PG_ORDER[PG_NORD] = {PG_PERF, PG_PIANO, PG_VOICE, PG_COMP, PG_EQ, PG_DRIVE, PG_FILTER, PG_LFO, PG_TREM,
+                                          PG_PHA, PG_CHO, PG_DELAY, PG_REVERB, PG_REVERB2, PG_TEMPO, PG_SCALE, PG_CHORD,
+                                          PG_ARP, PG_SEQ, PG_SEQ2, PG_ASSIGN, PG_SETUP, PG_MIDI, PG_DISPLAY, PG_DISPLAY2};   /* (DISPLAY 2 last: the SMK-37 stops before it, PG_WALK) DRIVE before FILTER
                                     * (0.9.5, the user), REVERB the last effect, as in the chain, its second page right
-                                    * after it (0.9.5); SEQUENCER after LFO (user, TODO 3); EQ between COMPRESSOR and
-                                    * DRIVE, as in the chain */
+                                    * after it (0.9.5); EQ between COMPRESSOR and DRIVE, as in the chain; FILTER LFO
+                                    * right after FILTER, the one thing it moves (0.9.17, GitHub #64) */
 static uint8_t ui_vp;                                   /* the VOICE page shown: 0 .. vp_count() - 1 */
 FR_COLD static int ui_bars(void) { return TYPE_IS_BARS(PV(P_TYPE)); }    /* the main loop's TYPE (not the ISR's latch) */
 static void ui_goto(uint32_t pg);
@@ -166,7 +166,7 @@ FR_COLD static uint32_t pg_at(uint32_t k, uint32_t *vp)         /* the k-th page
 }
 static const char *const PAGE_TITLE[PG_N] = {"PERFORM", "ASSIGN", "FRODHES", "VOICE", "", "COMPRESSOR", "FILTER", "TREM/WAH",
                                              "PHASER", "CHORUS", "DELAY", "TEMPO", "SCALE", "CHORD", "SEQUENCER",
-                                             "ARPEGGIO", "LFO", "SETUP", "MIDI", "DRIVE", "REVERB", "DISPLAY",
+                                             "ARPEGGIO", "FILTER LFO", "SETUP", "MIDI", "DRIVE", "REVERB", "DISPLAY",
                                              "REVERB 2", "EQ", "SEQUENCER 2", "DISPLAY 2"};
 static const uint8_t PAGE_S[PG_N][4] = {                /* VOICE and FRODHES K2 / K3: the engine's (slot_at) */
     {S_PERF0, S_PERF0 + 1, S_PERF0 + 2, S_PERF0 + 3},
@@ -2091,7 +2091,8 @@ FR_COLD static void ui_leds(uint32_t lit, uint32_t beat_on)
     BTN(BTN_OCT_UP, set.oct > 0);
     BTN(BTN_REC, rh_hold);
 #if BOARD_SMK37
-    btn |= smk_btn_leds;                                        /* KNOB / FADER BANK, < > (frodhes_smk.h smk_leds) */
+    btn = (btn & ~SMK_BTN_OWN) | smk_btn_leds;                 /* KNOB / FADER BANK, < >, NOTE REPEAT, SCALE, PARA
+                                                                 * (frodhes_smk.h smk_leds) */
 #endif
 #undef BTN
     for (k = 0; k < 27u; k++) if (set.leds == 0u && scale_is_root(k)) glow |= 1u << k;   /* ROOTS: the landmarks' glow */

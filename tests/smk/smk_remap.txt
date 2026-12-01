@@ -1,0 +1,70 @@
+# SMK-37 build only (make test-smk), GitHub #66 (0.9.17), by the SMK's ids (NOTE REPEAT 7, SCALE 8, PARA 9, ARP 6):
+# the pads 9..15 switch their effect AND show its page; NOTE REPEAT is the arpeggiator's HOLD (lit while on; nothing
+# with the arp off but a message); SCALE opens the SCALE page, PARA the EQ page (each lit on its page); the pad 16
+# stays SUSTAIN (tests/smk/sus_shared.txt). p.13 DELAY's switch, p.28 PHASER's, p.2 TREM/WAH's.
+0 ids smk
+100 expect state page PERFORM
+# pad 15 (hardware 14): DELAY on, its page shown; again: off, the page stays
+200 pad 14 100
+250 pad 14 0
+300 expect state page DELAY
+300 expect state msg DELAY_ON
+500 pad 14 100
+550 pad 14 0
+600 expect state page DELAY
+600 expect state p.13 0
+# pad 13 (hardware 12): PHASER on, its page
+700 pad 12 100
+750 pad 12 0
+800 expect state page PHASER
+800 expect state p.28 1
+# pad 12 (hardware 11): TREM/WAH on, its page
+900 pad 11 100
+950 pad 11 0
+1000 expect state page TREM/WAH
+# pad 9 (hardware 8): DRIVE, its page; pad 10 COMP; pad 11 FILTER; pad 14 CHORUS
+1100 pad 8 100
+1150 pad 8 0
+1200 expect state page DRIVE
+1300 pad 9 100
+1350 pad 9 0
+1400 expect state page COMPRESSOR
+1500 pad 10 100
+1550 pad 10 0
+1600 expect state page FILTER
+1700 pad 13 100
+1750 pad 13 0
+1800 expect state page CHORUS
+# SCALE: the SCALE page (lit); PARA: the EQ page (lit; SCALE dark)
+1900 btn 8
+2000 expect state page SCALE
+2000 expect led 8 1
+2000 expect led 9 0
+2100 btn 9
+2200 expect state page EQ
+2200 expect led 9 1
+2200 expect led 8 0
+# NOTE REPEAT with the arp off: HOLD untouched, a message
+2300 btn 7
+2400 expect state hold 0
+2400 expect state msg HOLD:_ARP_IS_OFF
+2400 expect led 7 0
+# ARP on (ARP opens ARPEGGIO, again: on), then NOTE REPEAT: HOLD on (lit), again: off; the page stays
+2500 btn 6
+2600 expect state page ARPEGGIO
+2700 btn 6
+2800 expect state arp 1
+2900 btn 7
+3000 expect state hold 1
+3000 expect state msg HOLD_ON
+3000 expect led 7 1
+3000 expect state page ARPEGGIO
+3100 btn 7
+3200 expect state hold 0
+3200 expect led 7 0
+# the arp on, on another page (SCALE): NOTE REPEAT still HOLD
+3300 btn 8
+3400 expect state page SCALE
+3500 btn 7
+3600 expect state hold 1
+3700 end

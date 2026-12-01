@@ -137,6 +137,9 @@ FR_COLD static void smk_fx_switch(uint32_t k)          /* TREM/WAH, CHORUS, DELA
 }
 FR_COLD static void smk_pad_hit(uint32_t p)
 {
+    static const uint8_t PG[7] = {PG_DRIVE, PG_COMP, PG_FILTER, PG_TREM, PG_PHA, PG_CHO, PG_DELAY};   /* SP_DRIVE.. */
+    if (p >= SP_DRIVE && p <= SP_DLY && ui_page != PG[p - SP_DRIVE]) ui_goto(PG[p - SP_DRIVE]);   /* pads 9..15: the
+                                               * effect on / off and its page shown (0.9.17, GitHub #66) */
     if (p < SMK_TYPE_PADS) {                   /* the TYPE, as ALGORITHM sets it */
         type_pick((int32_t)TYPE_ORDER[p]);
         ui_say_big(N_TYPE_LONG[PV(P_TYPE)]);
@@ -330,8 +333,20 @@ FR_COLD static void smk_poll(void)
 /* ---- the SMK's own buttons, before the FM-1's reach sustain_button / ui_input; their bits are cleared here */
 FR_COLD static void smk_buttons(uint32_t *pressed, uint32_t *released)
 {
-    uint32_t b = *pressed, mine = 1u << BTN_KNOB_BANK | 1u << BTN_FADER_BANK | 1u << BTN_LEFT | 1u << BTN_RIGHT;
+    uint32_t b = *pressed, mine = 1u << BTN_KNOB_BANK | 1u << BTN_FADER_BANK | 1u << BTN_LEFT | 1u << BTN_RIGHT |
+                                  SMK_BTN_OWN;
     if (b & mine && ui_splash_on) ui_splash_t = fm1_ms - UI_SPLASH_MS;   /* (any touch ends the start screen) */
+    if (!pr_save_mode && !smk_panel_on) {      /* 0.9.17 (GitHub #66): the pads switch the effects, so these three
+                                                * buttons no longer do: NOTE REPEAT = the arpeggiator's HOLD (the FM-1's
+                                                * SEL while the arp is on or on ARPEGGIO), SCALE = the SCALE page,
+                                                * PARA = the EQ page (no pad of its own) */
+        if (b >> BTN_LFO & 1u) {
+            if (sel_is_hold()) { arp_hold_toggle(); ui_say(ARP_HOLD ? "HOLD ON" : "HOLD OFF"); ui_changed(); ui_mark(E_FOOTER); }
+            else ui_say("HOLD: ARP IS OFF");
+        }
+        if (b >> BTN_SEL & 1u && ui_page != PG_SCALE) ui_goto(PG_SCALE);
+        if (b >> BTN_ENV & 1u && ui_page != PG_EQ) ui_goto(PG_EQ);
+    }
     if (b >> BTN_FADER_BANK & 1u) {
         smk_bank ^= 1u;                        /* a new bank: every fader takes over again (smk_faders) */
         ui_say(smk_bank ? "FADERS B: PERFORM" : "FADERS A: VOICE");
@@ -371,7 +386,9 @@ FR_COLD static void smk_leds(void)
     smk_pad_rgb(SP_CHO, PV(P_CP_SW) != 0, (int)fx);
     smk_pad_rgb(SP_DLY, PV(P_DL_SW) != 0, (int)fx);
     smk_pad_rgb(SP_SUS, sus_held || sus_latched || smk_sus, (int)snd);
-    smk_btn_leds = (uint32_t)(smk_bank != 0u) << BTN_FADER_BANK | (fm1_in.buttons >> BTN_KNOB_BANK & 1u) << BTN_KNOB_BANK |
+    smk_btn_leds = (uint32_t)(sel_is_hold() && ARP_HOLD) << BTN_LFO | (uint32_t)(ui_page == PG_SCALE) << BTN_SEL |
+                   (uint32_t)(ui_page == PG_EQ) << BTN_ENV |   /* (SMK_BTN_OWN: HOLD, on SCALE, on EQ) */
+                   (uint32_t)(smk_bank != 0u) << BTN_FADER_BANK | (fm1_in.buttons >> BTN_KNOB_BANK & 1u) << BTN_KNOB_BANK |
                    (uint32_t)(pos > 0u) << BTN_LEFT | (uint32_t)(pos + 1u < pg_count()) << BTN_RIGHT;
     padled_flush();                            /* (only when a colour changed; between LCD transfers) */
 }

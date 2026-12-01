@@ -224,7 +224,7 @@ MOVE_LEVELS = [
     # no clock, on the Move's tempo. The sequencer, the chords, the scales, BPM and CLOCK stay off)
     ("tmp", "TEMPO", ["TEMPO"], []),
     ("arp", "ARPEGGIO", ["ARPEGGIO"], ["s_arphold"]),
-    ("lfo_set", "LFO/SETUP", ["LFO", "SETUP", "MIDI"], []),
+    ("lfo_set", "LFO/SETUP", ["FILTER LFO", "SETUP", "MIDI"], []),
     ("maps", "MAPPINGS", [], MAP_KEYS + ["r_version"]),   # (the last page: VERSION, VERSION_KEY)
 ]
 # extra keys that are parameters with no FM-1 card (they keep their CC on the FM-1)
