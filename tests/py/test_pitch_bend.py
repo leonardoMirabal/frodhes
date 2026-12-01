@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""MIDI pitch bend (0xE0, +-2 semitones) on the Rhodes engine (engine.c eng_bend_set, rhodes.c rh_retune): a held C4 /
+"""MIDI pitch bend (0xE0, +-2 semitones) on the Rhodes engine (engine.c eng_bend_set, rhodes.c rh_retune), and from
+0.9.17 (GitHub #63) on VIBES and MARIMBA (bars.c bar_retune: the same checks below the chord ones). A held C4 /
 A1 / C6 bent to +8191 / -8192 lands within 1 cent of the target pitch, a note struck while bent is in tune, a sweep
 does not click (the largest sample step stays at the unbent note's, scaled by the highest pitch reached) and leaves the
 level where it was (0.1 dB), CC 121 resets the bend. A block the bend moved in retunes every sounding voice (rh_retune;
@@ -145,12 +146,90 @@ def test_bend_zero_is_the_unbent_render():
     assert np.array_equal(r.L, a.L) and np.array_equal(r.R, a.R)
 
 
-def test_vibes_ignores_the_bend():
-    ev = ["30 midi 0xB0 79 0"]
-    a = run("bend-vibes-ref", ev + ["40 midi 0xB0 119 127", "200 midi 0x90 60 100", "2500 midi 0x80 60 0"], 3000)
-    b = run("bend-vibes", ev + ["40 midi 0xB0 119 127", "200 midi 0x90 60 100", bend_ev(600, UP), bend_ev(700, DOWN),
-                                 "2500 midi 0x80 60 0"], 3000)
-    assert np.array_equal(a.L, b.L) and np.array_equal(a.R, b.R)
+BARS = {"VIBES": 0, "MARIMBA": 127}       # CC 79 (test_cc79_selectors.py)
+BAR_NOTES = {"C4": 60, "F3": 53, "C6": 84}
+# per type: the bend (ms), the pitch window (s), the sweep's half length (ms), the level window after it (s): the
+# MARIMBA's note is gone in about a second, so it is bent and read early
+BT = {"VIBES": (1000, (1.2, 2.2), 500, (2.3, 2.8)), "MARIMBA": (250, (0.35, 0.75), 100, (0.5, 0.7))}
+
+
+def bar_take(tag, ty, n, extra=(), on=T_ON, end=4000):
+    ev = [f"30 midi 0xB0 79 {BARS[ty]}", "40 midi 0xB0 119 127", f"{on} midi 0x90 {n} 100",
+          f"{end - 100} midi 0x80 {n} 0"] + list(extra)
+    return run(f"bend-{ty}-{tag}", ev, end)
+
+
+_bref = {}
+
+
+def bar_ref(ty, name):
+    if (ty, name) not in _bref:
+        _bref[ty, name] = bar_take(f"ref-{name}", ty, BAR_NOTES[name])
+    return _bref[ty, name]
+
+
+def bar_pitch(r, ty, n, b=0):
+    return f0_of(r.seg(*BT[ty][1]), 440.0 * 2 ** ((n - 69) / 12) * ratio(b))
+
+
+@pytest.mark.parametrize("ty", list(BARS))
+@pytest.mark.parametrize("name", list(BAR_NOTES))
+@pytest.mark.parametrize("b", [UP, DOWN], ids=["up", "down"])
+def test_bars_held_note_bends_to_the_target(ty, name, b):
+    """a held bar bent to the end: the fundamental moves by the bend within 1 cent of the unbent note"""
+    n, tb = BAR_NOTES[name], BT[ty][0]
+    f_ref = bar_pitch(bar_ref(ty, name), ty, n)
+    r = bar_take(f"held-{name}-{b}", ty, n, [bend_ev(tb, b), f"{tb + 10} expect state bend {b}"])
+    err = cents(bar_pitch(r, ty, n, b) / f_ref, ratio(b))
+    assert abs(err) < 1.0, f"{ty} {name} bent {b}: {err:+.3f} cents"
+
+
+@pytest.mark.parametrize("ty", list(BARS))
+def test_bars_new_note_while_bent_is_in_tune(ty):
+    n = BAR_NOTES["C4"]
+    f_ref = bar_pitch(bar_ref(ty, "C4"), ty, n)
+    r = bar_take("new", ty, n, [bend_ev(50, UP)])
+    err = cents(bar_pitch(r, ty, n, UP) / f_ref, ratio(UP))
+    assert abs(err) < 1.0, f"{ty} struck at +{UP}: {err:+.3f} cents"
+
+
+@pytest.mark.parametrize("ty", list(BARS))
+@pytest.mark.parametrize("b", [UP, DOWN], ids=["up", "down"])
+def test_bars_sweep_no_click_level_back(ty, b):
+    """a sweep to the end and back: no step larger than the unbent note's (scaled by the pitch reached, the Rhodes
+    test's 1.04), and the level after it within 0.4 dB of the unbent note's. THRESHOLD 0.4 (the Rhodes: 0.1): a bar
+    is a coupled pair (the bar and its tube trade energy at their beat); the sweep moves the beat's phase, so the level
+    after it swings around the unbent one (VIBES C4: +0.12 dB 0.3 s after, -0.21 dB 1-3.5 s after; MARIMBA +-0.2). A
+    single resonator keeps its amplitude over the retune (bars.c bar_retune: the state at the new frequency; 0.02 dB
+    off without it over a sweep)"""
+    n, (tb, _, half, lw) = BAR_NOTES["C4"], BT[ty]
+    a = bar_ref(ty, "C4")
+    r = bar_take(f"sweep-{b}", ty, n, sweep(tb, 0, b, ms=half) + [f"{tb + 2 * half + 50} expect state bend 0"])
+    win = (tb / 1000 - 0.05, (tb + 2 * half) / 1000 + 0.1)
+    s_ref, s = max_step(a.seg(*win)), max_step(r.seg(*win))
+    lim = s_ref * max(1.0, ratio(b)) * 1.04 + 1
+    assert s <= lim, f"{ty} sweep to {b}: max step {s:.0f} vs unbent {s_ref:.0f} (limit {lim:.0f})"
+    lv = 20 * np.log10(np.sqrt(np.mean(r.seg(*lw) ** 2)) / np.sqrt(np.mean(a.seg(*lw) ** 2)))
+    assert abs(lv) < 0.4, f"{ty} after the sweep to {b}: level {lv:+.3f} dB"
+
+
+@pytest.mark.parametrize("ty", list(BARS))
+def test_bars_restrike_while_bent_is_in_tune(ty):
+    """a held bar bent up, then struck again (its upper slots light again: bars.c bar_relight retunes them): in tune"""
+    n, tb = BAR_NOTES["C4"], BT[ty][0]
+    f_ref = bar_pitch(bar_ref(ty, "C4"), ty, n)
+    r = bar_take("restrike", ty, n, [bend_ev(tb - 150, UP), f"{tb - 50} midi 0x90 {n} 110"])
+    err = cents(bar_pitch(r, ty, n, UP) / f_ref, ratio(UP))
+    assert abs(err) < 1.0, f"{ty} re-struck at +{UP}: {err:+.3f} cents"
+
+
+@pytest.mark.parametrize("ty", list(BARS))
+def test_bars_bend_zero_is_the_unbent_render(ty):
+    """a bend away and back before the note, and a bend away and back while it sounds within one block: the render
+    is the unbent one, sample for sample"""
+    a = bar_ref(ty, "C4")
+    r = bar_take("zero", ty, BAR_NOTES["C4"], [bend_ev(20, UP), bend_ev(30, 0)])
+    assert np.array_equal(r.L, a.L) and np.array_equal(r.R, a.R)
 
 
 # ---- the retune spread: a full chord (one note per voice; no note's low partials near another note's fundamental)

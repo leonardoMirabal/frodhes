@@ -59,7 +59,7 @@ def test_the_model_is_monotonic():
         assert a["whole"] < b["whole"], e
         assert cb.predict(T, e, 9, "44100")["whole"] < b["whole"]
         bent = cb.predict(T, e, 9, bend=True)["whole"]
-        assert b["whole"] < bent if e == "rhodes" else b["whole"] == bent, e   # (VIBES and MARIMBA ignore the bend)
+        assert b["whole"] < bent if e == "rhodes" else b["whole"] == bent, e   # (VIBES and MARIMBA: bars_bend_us 0)
         assert cb.predict(T, e, 9, fx="none")["whole"] < cb.predict(T, e, 9, fx=["reverb"])["whole"] < b["whole"]
 
 

@@ -50,6 +50,7 @@ bar_chunk
 bar_q32mul
 bar_start_pend
 bar_end
++18  # (0.9.17: the bar code above, the pitch bend, 18 B smaller: the padding keeps the Rhodes and the effects where 0.9.16 measured them)
 bar_render
 rh_dyn
 rh_knock_strike
@@ -157,6 +158,7 @@ tp_block_c
 dly_loop_ca
 dly_loop_cd
 fx_delay
++34  # (0.9.17: fx_delay 34 B smaller, as compiled: the padding keeps the code after it where 0.9.16 measured it)
 rv_send_ramp
 exp2_neg
 rev_locut
