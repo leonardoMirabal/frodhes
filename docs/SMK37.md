@@ -126,7 +126,7 @@ preset, a knob or MIDI moved it), so nothing jumps; until then the footer says w
 
 **Velocity.** A key's velocity comes from the keyboard's own factory curve, through the same touch curve as the FM-1's
 keys: KEY VEL is the velocity of a medium press, and TOUCH works as on the FM-1 (both on the
-[velocity page](MANUAL.md#voice-33-velocity), the last VOICE page). A MIDI note from another keyboard (USB or TRS)
+[velocity page](MANUAL.md#voice-33-velocity), the last VOICE page). A MIDI note from another keyboard (USB)
 goes through the same curve as the SMK's own keys, so a velocity of 100 from outside plays as a press the SMK reads as
 100.
 
@@ -155,7 +155,11 @@ Everything in the [manual](MANUAL.md) applies, with these differences:
   (the FM-1's K1..K4). < > step through the pages; KNOB BANK held shows the panel check.
 - 37 keys, C3..C6 at OCTAVE 0, each at its own velocity: KEY VEL is the velocity of a medium press.
 - The pads, the faders (soft takeover), the pitch and mod wheels and the pedal jack, as above.
-- No TRS MIDI input: MIDI is USB only, and the MIDI page has no TRS IN card.
+- The TRS jack is MIDI **out** (there is no TRS MIDI input: MIDI in is USB only). The notes the SMK sends on
+  USB-MIDI (keys, chord mode, arpeggiator, sequencer) also go out of the TRS jack, on CHANNEL (channel 1 when ALL),
+  with or without a computer. The MIDI page's **TRS OUT** card (K6, where the FM-1 has TRS IN) turns it off. The
+  jack's pin and setup were found by genkigenki (M. Geisler). Not yet tested on a unit: which TRS type (A or B) the
+  jack is, and whether the Elite and the MKE-P37 have the same jack.
 - No LEDs on the keys: the DISPLAY page has PAD GLOW (the pads brighten while notes sound: ON / OFF) where the FM-1 has LEDS, and there is no DISPLAY 2 page (SUSTAIN LEDS): DISPLAY is the last page; BRIGHTNESS dims the pads and the button LEDs.
 
 ## For developers

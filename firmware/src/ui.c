@@ -48,11 +48,11 @@ enum { S_KVEL = 80, S_TUNE, S_BPM, S_CLOCK, S_SCMODE, S_SCALE, S_ROOT, S_TRANS, 
 #define FM1_NBTN 14u
 #endif
 #if BOARD_SMK37
-/* the SMK-37 (frodhes_smk.h, docs/SMK37.md): no TRS MIDI IN and no key LEDs, so MIDI's TRS IN and DISPLAY's LEDS cards
- * are empty there; the cards are its knobs K5..K8 (K1 is MASTER); a text that names an FM-1 button or knob names the
+/* the SMK-37 (frodhes_smk.h, docs/SMK37.md): a TRS MIDI OUT jack, no TRS MIDI IN, no key LEDs: MIDI's TRS card is
+ * TRS OUT (0.9.17, the notes to the jack too), DISPLAY's LEDS card empty there; the cards are its knobs K5..K8 (K1 is MASTER); a text that names an FM-1 button or knob names the
  * SMK's as printed (ui_text) */
-#define UI_TRS S_NONE
-#define UI_TRS_LAB ""
+#define UI_TRS S_TRS
+#define UI_TRS_LAB "TRS OUT"
 #define UI_LEDS S_PADS                                 /* (DISPLAY K7: PAD GLOW in the LEDS card's place, issue #59) */
 #define UI_LEDS_LAB "PAD GLOW"
 #define UI_SUSLED S_NONE                               /* (no key lights: DISPLAY 2 not walked, PG_WALK) */

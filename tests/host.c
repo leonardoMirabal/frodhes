@@ -280,7 +280,17 @@ static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)   /* 1 (USB) or 2 (TR
     mq_r++;
     return src;
 }
-static void midi_send(uint32_t st, uint32_t d1, uint32_t d2) { printf("%6u ms  MIDI out %02X %u %u\n", fm1_ms, st, d1, d2); }
+#if BOARD_SMK37
+static volatile uint8_t smk_midi_tx_on = 1;     /* (frodhes.c uart_midi_on: the MIDI page's TRS OUT) */
+#endif
+static void midi_send(uint32_t st, uint32_t d1, uint32_t d2)
+{
+    printf("%6u ms  MIDI out %02X %u %u\n", fm1_ms, st, d1, d2);
+#if BOARD_SMK37
+    if ((st & 0xE0u) == 0x80u && smk_midi_tx_on)   /* (platform.c midi_send: the notes to the TRS jack too) */
+        printf("%6u ms  TRS out %02X %u %u\n", fm1_ms, st, d1, d2);
+#endif
+}
 
 static void app_audio(int32_t *out, uint32_t n);
 static void app_main(void);

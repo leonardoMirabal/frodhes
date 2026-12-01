@@ -116,6 +116,25 @@ def test_external_midi_plays_as_the_keys():
                                               for o, v in zip(outs, vels)), (touch, outs)
 
 
+def test_trs_out_sends_the_notes():
+    """0.9.17 (GitHub #65): the notes the SMK sends on USB-MIDI go to the TRS MIDI OUT jack too (platform.c midi_send,
+    hal/smk_midi_tx.h; on the host the "TRS out" lines), nothing else; the MIDI page's TRS OUT card (GLOBE x3, K6)
+    turned down stops them, and USB-MIDI goes on"""
+    b = smk_build()
+    lines = ["200 keys 0x80", "260 keys 0", "300 midi 0xB0 4 0",
+             "400 btn 7", "500 btn 7", "600 btn 7", "700 dump", "800 turn 3 -1", "900 dump",
+             "1000 keys 0x80", "1060 keys 0"]
+    r = run("smk-trs-out", lines, 1200, binary=b)
+    trs = [(int(t), int(st, 16), int(n), int(v)) for t, st, n, v in
+           re.findall(r"^\s*(\d+) ms  TRS out ([0-9A-F]+) (\d+) (\d+)$", r.out, re.M)]
+    usb = [(t, st, n, v) for t, st, n, v in r.midi_out if st & 0xE0 == 0x80]
+    assert r.state(700)["page"] == "MIDI" and r.state(700)["label1"] == "TRS OUT" and r.state(700)["card1"] == "ON"
+    assert r.state(900)["card1"] == "OFF"
+    before = [m for m in usb if m[0] < 800]
+    assert len(before) == 2 and trs == before, (trs, usb)   # the note on and off, the same bytes; no CC replies
+    assert len([m for m in usb if m[0] > 900]) == 2         # after TRS OUT OFF: USB only
+
+
 def test_outer_keys_pitches():
     """the outer ten keys: C3..E3 (keybed 0..4) and G#5..C6 (32..36) at OCTAVE 0, on USB-MIDI out as the keys are;
     OCTAVE + moves them too"""
@@ -142,11 +161,11 @@ def test_bend_half_way():
 
 
 def test_hidden_cards_and_words():
-    """the SMK: no TRS IN (MIDI K2); DISPLAY K3 is PAD GLOW in place of LEDS (issue #59); the hints in its printed
-    names; the FM-1: as ever"""
+    """the SMK: MIDI K2 is TRS OUT in place of TRS IN (0.9.17, #65); DISPLAY K3 is PAD GLOW in place of LEDS (issue
+    #59); the hints in its printed names; the FM-1: as ever"""
     b = smk_build()
     s = run("smk-cards", ["300 dump"], 400, binary=b).state(300)
-    assert s["label.18.1"] == "" and s["card.18.1"] == ""
+    assert s["label.18.1"] == "TRS OUT" and s["card.18.1"] == "ON"
     assert s["label.21.2"] == "PAD GLOW" and s["card.21.2"] == "ON"
     f = run("fm1-cards", ["300 dump"], 400, binary=build()).state(300)
     assert f["label.18.1"] == "TRS IN" and f["label.21.2"] == "LEDS" and f["card.18.1"] == "ON"

@@ -255,11 +255,15 @@ static int fr_wd_c1_ok(uint32_t now)            /* the watchdog (platform.c wd_p
 FR_COLD static int host_fl_check(const char *what, uint32_t at, uint32_t n) { (void)what; return FL_GUARD(at, n) ? 0 : -1; }
 #endif
 #if BOARD_SMK37
-/* the SMK-37's versions of the FM-1 HAL's names ui.c uses (smk_input.h has none of them): no TRS input (the MIDI page
- * shows no TRS IN card); DISPLAY BRIGHTNESS as the FM-1's lit duties /16, [0] the keys' (the SMK: the pads' colours,
+/* the SMK-37's versions of the FM-1 HAL's names ui.c uses (smk_input.h has none of them): no TRS input (the MIDI page's
+ * TRS card is TRS OUT, set.trs_off: the notes to the TRS MIDI OUT jack); DISPLAY BRIGHTNESS as the FM-1's lit duties /16, [0] the keys' (the SMK: the pads' colours,
  * frodhes_smk.h smk_leds), [1] the buttons'; fm1_led_build sets the button LEDs' brightness in the HAL (smk_led_dark:
  * the multiplexed LEDs can be lit fully, half or a quarter of the time without a visible flicker) */
-static volatile uint8_t uart_midi_on;           /* (stored by the MIDI page's code, nothing reads it) */
+#ifdef DINGHY_WEB
+static volatile uint8_t uart_midi_on;           /* (the MIDI page's TRS OUT; no jack here) */
+#else
+#define uart_midi_on smk_midi_tx_on             /* the MIDI page's TRS OUT (0.9.17: hal/smk_midi_tx.h; tests/host.c) */
+#endif
 static uint8_t fm1_led_duty[2] = {16u, 16u};
 FR_COLD static void fm1_led_group_ids(uint32_t id0, uint32_t id1) { (void)id0; (void)id1; }   /* (no key LEDs) */
 FR_COLD static void fm1_led_build(void) { smk_led_dark = fm1_led_duty[1] >= 10u ? 0u : fm1_led_duty[1] >= 5u ? 2u : 6u; }
