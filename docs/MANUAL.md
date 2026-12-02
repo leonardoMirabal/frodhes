@@ -513,6 +513,10 @@ The filter's LFO, the page right after FILTER (it moves FREQ by the FILTER page'
 | K3 | **SYNC** | **FREE**, or locked to the tempo: 1/32 to 4 bars |
 | K4 | **RETRIG** | **FREE** (it runs on its own) or **KEY** (it starts from the beginning with every note) |
 
+The free RATE reaches 0.01 Hz from 0.9.17 on (before, 0.5 Hz was the slowest). A preset of your own or a recording
+saved before then with the LFO free-running keeps its RATE position, so it now plays slower (the old slowest, 0.5 Hz, now
+plays 0.01 Hz; 0.5 Hz is now CC 76 at 70; the top is unchanged); the factory presets sound as before.
+
 ### TREM/WAH
 
 ![TREM/WAH](manual/img/trem.png?v=5b4dcf26)
@@ -1170,7 +1174,7 @@ where it was). With CLOCK on EXT and a clock coming in:
 - While a clock leads, tapping **PLAY** and turning **BPM** change nothing (no jump in the tempo); **BPM** shows the
   clock's tempo. The clock's tempo is not saved as a setting: back on CLOCK INT, the FM-1's own BPM is used again.
   If the clock drops out for a moment (under 2 s), the sequencer waits and goes on with the song when it comes back.
-  Frodhes does not send MIDI clock.
+  A clock that comes in is never passed on; with CLOCK INT Frodhes sends its own ([MIDI out](#12-midi)).
 The tempo also drives the arpeggiator and the sequencer. The tempo you set by hand (TAP or BPM) is kept when you
 switch off; the one a MIDI clock sets is not, and a clock never causes a save.
 
