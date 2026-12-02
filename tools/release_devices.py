@@ -184,7 +184,8 @@ def fm1_steps(ver, fw, need, py):
 def move_steps(need, py, out_dir):
     d2 = lambda hq, *x: [py, "tools/move_hil.py", "d2", "--path", "tap", "--hq", str(hq), "--go",  # noqa: E731
                          "--out", os.path.join(out_dir, f"move-d2-hq{hq}" + ("-" + x[0] if x else "")), *x[1:]]
-    s = [Step("install", [py, "tools/move_install.py", "install", "--go"], MIN["move-install"], "MIN")]
+    s = [Step("install", [py, "tools/move_install.py", "install", "--go"], MIN["move-install"], "MIN"),
+         Step("reload", [py, "tools/move_install.py", "reload", "--go"], 1, "MIN")]   # (a new instance: the new engine)
     if "MT1" in need["tiers"]:
         s += [Step("mt1-hq1", d2(1), MIN["move-mt1-hq1"], "MT1"), Step("mt1-hq0", d2(0), MIN["move-mt1-hq0"], "MT1")]
     else:

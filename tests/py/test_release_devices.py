@@ -86,15 +86,16 @@ def test_drift_guard_and_t2(pkgs, clos):
 def test_move_steps(pkgs, clos, tmp_path):
     """shared app code alone: no Move device run (the FM-1 run and the host check it); an engine / the DSP: the
     Move's minimum, d2 over the tap with only the null test, the stress (CPU) and the restrike, HQ on and off; MT1
-    the whole d2; HQ adds the long restrike"""
+    the whole d2; HQ adds the long restrike. The install is followed by a reload (a new instance: the new engine.so)"""
     pl = mk(["firmware/src/notes.c"], pkgs, clos, out_dir=str(tmp_path))
     assert pl["targets"]["move"]["tiers"] == [] and pl["targets"]["move"]["steps"] == []
     pl = mk(["firmware/src/rhodes.c"], pkgs, clos, out_dir=str(tmp_path))
     st = pl["targets"]["move"]["steps"]
-    assert [s.name for s in st] == ["install", "min-hq1", "min-hq0"]
-    assert "--tests" in st[1].cmd and rd.MOVE_MIN_TESTS in st[1].cmd and "--hq" in st[1].cmd
+    assert [s.name for s in st] == ["install", "reload", "min-hq1", "min-hq0"]
+    assert st[1].cmd[-2:] == ["reload", "--go"]
+    assert "--tests" in st[2].cmd and rd.MOVE_MIN_TESTS in st[2].cmd and "--hq" in st[2].cmd
     pl = mk([HQ, "move/move_bridge.h"], pkgs, clos, out_dir=str(tmp_path))
-    assert [s.name for s in pl["targets"]["move"]["steps"]] == ["install", "mt1-hq1", "mt1-hq0", "hq-stress"]
+    assert [s.name for s in pl["targets"]["move"]["steps"]] == ["install", "reload", "mt1-hq1", "mt1-hq0", "hq-stress"]
 
 
 def test_reuse_rules(pkgs, clos, tmp_path):
@@ -145,7 +146,7 @@ def test_run_parallel_locks_record(pkgs, clos, tmp_path, monkeypatch):
     assert not os.path.isdir(rd.lock.lock_dir("DEVICE")) and not os.path.isdir(rd.lock.lock_dir("MOVE"))
     assert rec["fm1"]["verdict"] == rec["move"]["verdict"] == "PASS"
     assert rec["fm1"]["sha256"] == rd.sha256(pkgs["fm1"]) and rec["fm1"]["tiers"] == ["T1"]
-    assert rec["move"]["tiers"] == ["MIN", "MT1"] and len(rec["move"]["runs"]) == 3
+    assert rec["move"]["tiers"] == ["MIN", "MT1"] and len(rec["move"]["runs"]) == 4
     assert rd.code_of(rec) == 0
 
 
@@ -154,7 +155,7 @@ def test_a_failure_ends_its_target_only(pkgs, clos, tmp_path, monkeypatch):
     pl = mk(["move/move_bridge.h"], pkgs, clos)
     rec = rd.run(pl, str(tmp_path / "out"), rd.fake_runner({"mt1-hq1"}), say=lambda m: None)
     m = rec["move"]
-    assert m["verdict"] == "FAIL" and m["tiers"] == [] and len(m["runs"]) == 2       # (min-hq0 never ran)
+    assert m["verdict"] == "FAIL" and m["tiers"] == [] and len(m["runs"]) == 3       # (install, reload, mt1-hq1; mt1-hq0 never ran)
     assert rec["fm1"]["verdict"] == "PASS" and rd.code_of(rec) == 1
 
 

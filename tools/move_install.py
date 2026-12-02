@@ -5,6 +5,8 @@ it prints every command; --go runs them.
 
     tools/move_install.py [--go] install [--src DIR]    build/move/frodhes/ (dsp.so, engine.so, module.json, help.json, screen.js, canvas.js) -> the Move
     tools/move_install.py [--go] rollback               the previous module back (the current one kept aside)
+    tools/move_install.py --go reload                   slot 1 emptied and Frodhes loaded again (a new instance: it copies
+                                                        the installed engine.so), then a boot.txt with its CRC awaited
     tools/move_install.py info                          the installed version, dsp.so's and engine.so's sha256, the kept
                                                         modules, each instance's boot.txt (inst/<k>)
     --host USER@HOST (default $MOVE_HOST, else ableton@move.local); --target-dir DIR: a local folder stands in for
@@ -170,9 +172,34 @@ def info(t):
     return out
 
 
+def reload(host, slot=0, src=None, wait=20.0):
+    """slot (0-based) emptied and Frodhes loaded again over the WebSocket (move_multi_cpu.load_fresh), then a boot.txt
+    whose dsp_crc32 is the installed engine.so's awaited: a module write of the name a slot already holds reloads
+    nothing, and the instance keeps the engine.so copy made at its create (0.9.17: the release plan's MT1 ran the
+    engine of an earlier install after the new one went in)"""
+    import zlib
+    import move_multi_cpu as mm
+    import move_ws
+    src = src or os.path.join(ROOT, "build", "move", MODULE_ID)
+    crc = "%08x" % (zlib.crc32(open(os.path.join(src, "engine.so"), "rb").read()) & 0xFFFFFFFF)
+    with move_ws.Remote(mm.URL, timeout=mm.WS_TIMEOUT_S) as w:
+        bad = mm.load_fresh(w, [slot], [slot])
+    if bad:
+        raise SystemExit("move_install: Schwung did not confirm slot(s) %s" % bad)
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < wait:
+        r = subprocess.run(["ssh", *SSH_OPTS, host, "grep -l 'dsp_crc32=%s' %s/inst/*/boot.txt" % (crc, DATA)],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            print("reload: slot %d runs engine.so crc %s (%s)" % (slot + 1, crc, r.stdout.split()[0]))
+            return crc
+        time.sleep(1.0)
+    raise SystemExit("move_install: no instance runs the installed engine.so (crc %s) after the reload" % crc)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=("install", "rollback", "info"))
+    ap.add_argument("cmd", choices=("install", "rollback", "info", "reload"))
     ap.add_argument("--go", action="store_true", help="run the commands (default: print them)")
     ap.add_argument("--src", default=os.path.join(ROOT, "build", "move", MODULE_ID))
     ap.add_argument("--host", default=os.environ.get("MOVE_HOST", "ableton@move.local"))
@@ -189,6 +216,9 @@ def main(argv=None):
             install(t, a.src, a.keep)
         elif a.cmd == "rollback":
             rollback(t)
+        elif a.cmd == "reload":
+            if go:
+                reload(a.host, src=a.src)
         else:
             info(t)
     return 0
