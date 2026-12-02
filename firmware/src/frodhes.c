@@ -338,6 +338,7 @@ FR_COLD static uint32_t vel_out(uint32_t v)     /* a note's velocity -> the stre
 static void host_ext_raw(int on) { kvm.ext_raw = (uint8_t)on; }   /* tests/host.c */
 #endif
 #endif
+#include "midi_out.h"   /* MIDI out: mo_send (the notes: USB, and the SMK-37's TRS jack); the rest in midi_out.c */
 #include "tempo.c"
 #include "arp.c"
 #include "notes.c"
@@ -1589,6 +1590,12 @@ FR_COLD static int note_sustained(uint32_t n)
 #else
 #define FR_KEY_VEL(k) kv_vel(k)                  /* the FM-1's keys: their velocity (keyvel.c, TOUCH) */
 #endif
+#if MO_ON
+#include "midi_out.c"                            /* MIDI out: the controllers, the SMK's wheels, the clock (mo_poll) */
+#else
+#define mo_poll() ((void)0)
+#define mo_clock() ((void)0)
+#endif
 #if !defined(DINGHY_PLUGIN) && !defined(DINGHY_MOVE)
 #include "ext_vel.h"                             /* (tools/gen_ext_vel.py) */
 _Static_assert(sizeof EXT_VEL / sizeof EXT_VEL[0] == N_TYPE_N, "ext_vel.h: a table a TYPE");
@@ -1712,13 +1719,14 @@ static void app_idle(void)
     idle_in = 1;
     keys_pass();
     while (midi_get_h(&st, &d1, &d2, 1)) midi_note(st, d1, d2);
+    mo_clock();                                 /* (the MIDI clock out keeps its time through a draw) */
     idle_in = 0;
 }
 #endif
 FR_COLD static void app_main(void)
 {
     uint32_t k;
-    int link = 0, fresh;
+    int link = 0, fresh, mo_held;
     st_tail = (uint8_t *)pr_user;                   /* the record: the settings, then the user presets (set_store.c) */
     st_new = settings_load(&set, sizeof set) == 0;
 #ifdef OLD_OWNER_AT
@@ -1832,9 +1840,11 @@ FR_COLD static void app_main(void)
 
         if (link && !usb_link()) eng_bend_reset();   /* the USB cable out (or the computer let go): no bend left on */
         link = usb_link();
+        mo_held = 0;
         while ((src = midi_get_h(&st, &d1, &d2, lat_mid())) != 0) {   /* USB-MIDI and the TRS jack; the MIDI page's
                                                  * CHANNEL (0 = all) */
             uint8_t ty = st & 0xF0u;
+            if (!mo_held) { mo_held = 1; mo_hold(1); }   /* (what they change is never sent back out: midi_out.h) */
             if (ty == 0x80u || ty == 0x90u) { midi_note(st, d1, d2); continue; }
             if (st < 0xF0u && set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) continue;
             if (ty == 0xB0u) midi_cc(d1, d2);
@@ -1849,6 +1859,7 @@ FR_COLD static void app_main(void)
             else if (st == 0xF2u) tempo_spp((uint32_t)(d1 & 127u) | (uint32_t)(d2 & 127u) << 7, src);   /* Song Position */
             else if (ty == 0xC0u) preset_load(preset_of_pc(d1));
         }
+        if (mo_held) mo_hold(0);
 
 #if !FR_OWN_HAL                                 /* (the plugin has no key LEDs: lit stays 0) */
         for (k = 0; k < NKEYS; k++)             /* LEDs per key: held (the FM-1's key, or its note over MIDI), or its
@@ -1877,6 +1888,7 @@ FR_COLD static void app_main(void)
 #endif
         seq_poll();
         arp_poll();
+        mo_poll();                              /* (midi_out.c: the controls moved, the wheels, the clock) */
         ui_leds(lit, tempo_beat_led() || (arp_on() && arp_n && arp_playing < 128u));
 #if BOARD_SMK37
         smk_leds();

@@ -94,14 +94,14 @@ FR_COLD static void note_in_on(uint32_t n, uint32_t vel, int echo)
     if (arp_on()) { note_to_arp[n] = 1; arp_in_on(n, vel); return; }
     note_to_arp[n] = 0;
     eng_q(EV_NOTE_ON, n, vel);
-    if (echo) midi_send(0x90 | MIDI_OUT_CH, n, vel_out(vel));
+    if (echo) mo_send(0x90 | MIDI_OUT_CH, n, vel_out(vel));
 }
 /* rv: the release velocity (MIDI note-off velocity 1..127; 0 = none given: the engines' neutral release) */
 FR_COLD static void note_in_off(uint32_t n, uint32_t rv, int echo)
 {
     if (note_to_arp[n]) { note_to_arp[n] = 0; arp_in_off(n); return; }
     if (!out_quiet_off) eng_q(EV_NOTE_OFF, n, rv);
-    if (echo) midi_send(0x80 | MIDI_OUT_CH, n, rv);
+    if (echo) mo_send(0x80 | MIDI_OUT_CH, n, rv);
 }
 /* a pitch still counted held when the TYPE changed to another engine (or VIBES <-> MARIMBA) was stopped by the change
  * (engine.c eng_switch): pressed again (a MIDI note-on with no note-off between, a second source on it), it is struck

@@ -280,17 +280,31 @@ static int midi_get(uint8_t *st, uint8_t *d1, uint8_t *d2)   /* 1 (USB) or 2 (TR
     mq_r++;
     return src;
 }
-#if BOARD_SMK37
-static volatile uint8_t smk_midi_tx_on = 1;     /* (frodhes.c uart_midi_on: the MIDI page's TRS OUT) */
-#endif
-static void midi_send(uint32_t st, uint32_t d1, uint32_t d2)
+static void midi_send(uint32_t st, uint32_t d1, uint32_t d2)   /* USB-MIDI out (platform.c's) */
 {
     printf("%6u ms  MIDI out %02X %u %u\n", fm1_ms, st, d1, d2);
-#if BOARD_SMK37
-    if ((st & 0xE0u) == 0x80u && smk_midi_tx_on)   /* (platform.c midi_send: the notes to the TRS jack too) */
-        printf("%6u ms  TRS out %02X %u %u\n", fm1_ms, st, d1, d2);
-#endif
 }
+#if BOARD_SMK37
+/* the SMK-37's TRS MIDI OUT: hal/smk_midi_tx.h itself (its ring, its reserves, its tick: host_ms runs the tick at
+ * 10 kHz, a byte in 400 us as on the unit). Each byte that goes out is read here as a receiver would (running status
+ * is never sent): a "TRS out ST D1 D2" line once a message is whole, at the time its last byte left; a realtime
+ * byte (F8 FA FC) at once as "TRS out F8 0 0"; host_trs_bytes counts every byte */
+static uint32_t host_trs_bytes;
+static void host_trs_byte(uint32_t b)
+{
+    static uint8_t st, d[2], n;
+    host_trs_bytes++;
+    if (b >= 0xF8u) { printf("%6u ms  TRS out %02X 0 0\n", fm1_ms, b); return; }
+    if (b & 0x80u) { st = (uint8_t)b; n = 0; return; }
+    if (!st) return;
+    d[n++] = (uint8_t)b;
+    if (n == ((st & 0xE0u) == 0xC0u ? 1u : 2u)) {
+        printf("%6u ms  TRS out %02X %u %u\n", fm1_ms, st, d[0], n == 2u ? d[1] : 0u);
+        st = 0; n = 0;
+    }
+}
+#include "../firmware/hal/smk_midi_tx.h"
+#endif
 
 static void app_audio(int32_t *out, uint32_t n);
 static void app_main(void);
@@ -507,6 +521,7 @@ static void host_ms(void)
     fm1_ms++;
 #if BOARD_SMK37
     fm1_in.frames++;                            /* (the SMK scans ~625 frames a second; enough for "settled") */
+    { int i; for (i = 0; i < 10; i++) smk_midi_tx_tick(); }   /* (platform.c: the TRS MIDI OUT in the 10 kHz timer) */
 #endif
     while (step < script_n && script[step].t + host_t0 <= fm1_ms) {
         const host_ev_t *e = &script[step];
