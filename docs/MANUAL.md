@@ -798,9 +798,9 @@ report).
 
 | Knob | Card | What it does |
 | --- | --- | --- |
-| K1 | **CHANNEL** | **ALL** (the default: every channel is played) or **1–16**: only that channel is heard (notes, CCs and program changes; clock, Start and Stop always are), from USB-MIDI and from the TRS jack alike, and the FM-1 sends its notes on it (on ALL it sends on 1) |
+| K1 | **CHANNEL** | **ALL** (the default: every channel is played) or **1–16**: only that channel is heard (notes, CCs and program changes; clock, Start and Stop always are), from USB-MIDI and from the TRS jack alike, and the FM-1 sends its notes and CCs on it (on ALL it sends on 1) |
 | K2 | **TRS IN** | **ON** / **OFF**: MIDI from the 3.5 mm TRS MIDI input (for a DAWless setup: a keyboard, a sequencer, a drum machine's clock) |
-| K3 | **CLOCK** | **INT**: its own tempo. **EXT** (the default): follows MIDI clock from USB or the TRS jack when it comes (the tempo and the beats: section 8), and a MIDI **Start** / **Continue** starts the sequencer, **Stop** stops it |
+| K3 | **CLOCK** | **INT**: its own tempo, sent out as MIDI clock with Start / Stop for the sequencer ([MIDI out](#12-midi)). **EXT** (the default): follows MIDI clock from USB or the TRS jack when it comes (the tempo and the beats: section 8), and a MIDI **Start** / **Continue** starts the sequencer, **Stop** stops it |
 | K4 | **VERSION** | The Frodhes version installed (a release's number, such as 0.9.10; a development build shows **DEV** and the first digits of its commit). Read only: turning K4 does nothing |
 
 Press **GLO** three times to come here (TEMPO, SETUP, MIDI). Everything MIDI does, it does the same from USB and from
@@ -1220,10 +1220,25 @@ step the same step in loudness on every TYPE ([velocity page](#voice-33-velocity
 when it runs; the FM-1's keys also send their
 notes to the computer.
 
-**MIDI out is USB only:** the FM-1's keys, chord mode, the arpeggiator and the sequencer send their notes on CHANNEL
-(channel 1 when ALL). Notes that come in over MIDI are not sent back, but what the arpeggiator or the sequencer
-makes from them is, so switch MIDI thru off in your computer's software. No clock, CCs or program changes are sent.
-The TRS jack is MIDI in only. **Program Change** 0–15 loads F01–F16, 16–31 loads U01–U16, and 32–38 loads F17–F23.
+**MIDI out** goes over USB (the FM-1's TRS jack is MIDI in only; the SMK-37 sends the same out of its TRS jack too,
+[SMK37.md](SMK37.md#what-differs-from-the-fm-1)), everything on CHANNEL (channel 1 when ALL):
+
+- **Notes:** the keys, chord mode, the arpeggiator and the sequencer. Notes that come in over MIDI are not sent back,
+  but what the arpeggiator or the sequencer makes from them is, so switch MIDI thru off in your computer's software.
+- **Controls:** every knob, card, button, pad and fader you move that has a CC in the table below sends that CC, with
+  the value that sets the same when it is sent back in, so a recording of them plays the panel back as you moved it.
+  That includes the FX button (CC 111), REC as the sustain (CC 64), PLAY on the SEQUENCER page (CC 60), the
+  sequencer's CLEAR and UNDO (CC 43 / 44), the arpeggiator's and chord mode's cards, and the TYPE (CC 80 for the
+  electric pianos, CC 79 for VIBES and MARIMBA). Over USB a fast turn sends every step; the TRS jack, which is
+  slower, skips steps when it must and always sends the last one.
+- **Not sent:** anything that came in over MIDI (no echo), a preset change (loaded, NEXT, undone or by program change:
+  no CCs and no program change), and the answers to the developer CCs.
+- **The SMK-37's wheels:** the pitch wheel as pitch bend (back at rest: exactly the centre), the mod wheel as CC 1.
+- **MIDI clock:** with **CLOCK INT** (the MIDI page), 24 pulses a beat at the tempo, and **Start** / **Stop** when
+  the sequencer starts and stops (so a drum machine or a computer can follow it). With **CLOCK EXT** no clock goes
+  out: a clock that comes in is never passed on.
+
+**Program Change** 0–15 loads F01–F16, 16–31 loads U01–U16, and 32–38 loads F17–F23.
 
 **Pitch bend** (the pitch wheel, USB or TRS, on CHANNEL) bends every TYPE ±2 semitones: every note that sounds
 glides with the wheel and a note struck while the wheel is moved starts at the bent pitch; every sounding note moves
@@ -1347,7 +1362,7 @@ an uneven stream record it cleanly.
 | **Latency** | From a MIDI note (USB) to the headphone jack: about 6.5 ms (9 in 10 notes within 8 ms, the slowest 8.5 ms). To the USB audio, including the computer's buffers: about 10.5 ms |
 | **Outputs** | Stereo headphone jack (MASTER); USB audio to the computer, stereo 16-bit, 44.1 or 48 kHz, following MASTER or fixed (USB VOL) |
 | **MIDI in** | USB-MIDI and the TRS jack (on / off); CHANNEL ALL or 1–16 |
-| **MIDI out** | USB only: notes from the keys, chord mode, arpeggiator and sequencer. No clock, CC or program change out |
+| **MIDI out** | USB (the SMK-37: its TRS jack too): notes from the keys, chord mode, arpeggiator and sequencer; the CC of every control moved; the SMK-37's wheels (pitch bend, CC 1); with CLOCK INT the clock and Start / Stop. No program change out |
 | **Clock** | CLOCK INT or EXT: 24 PPQN in from USB or TRS, 40–240 BPM; the synced effects, the arpeggiator and the sequencer locked to its pulses; Start plays from bar 1, Continue from where Stop left it, Stop stops |
 | **Tempo** | 40–240 BPM; tap tempo on PLAY |
 | **Presets** | 23 factory (F01–F23) + 16 user (U01–U16); Program Change 0–15 (F01–F16), 16–31 (U01–U16), 32–38 (F17–F23) |

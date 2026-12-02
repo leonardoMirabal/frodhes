@@ -13,7 +13,7 @@
  *               Each key strikes at its own velocity (the unit's factory curve, smk_input.h) through the touch curve
  *               (smk_vel): KEY VEL is a medium press, as on the FM-1 with key velocity
  *   pads        top row 1..7 the TYPE (ST77 SUIT FELT DYNO WHURLI VIBE MRMB), 8 the next preset (K4 PRESETS: both ways); bottom row
- *               9 DRIVE, 10 COMP, 11 FILTER, 12 TREM/WAH (VIBES: its MOTOR), 13 PHASER, 14 CHORUS, 15 DELAY on / off,
+ *               9 DRIVE, 10 COMP, 11 FILTER, 12 TREM/WAH (every TYPE), 13 PHASER, 14 CHORUS, 15 DELAY on / off,
  *               16 SUSTAIN (held: down; a tap latches, as REC). Lights: off dark orange, on light blue, bright while
  *               sounding; at DISPLAY BRIGHTNESS
  *   faders      FADER BANK switches (its light: bank B). A: the engine's first VOICE page (Rhodes TONE BARK BELL
@@ -161,11 +161,8 @@ FR_COLD static void smk_pad_hit(uint32_t p)
         if (PV(P_FL_TYPE)) { smk_mem_flt = (uint8_t)PV(P_FL_TYPE); param_set(P_FL_TYPE, 0); }
         else param_set(P_FL_TYPE, smk_mem_flt ? smk_mem_flt : 2);
         smk_say_onoff("FILTER", PV(P_FL_TYPE) != 0);
-    } else if (p == SP_TREM && TYPE_HAS_MOTOR(PV(P_TYPE))) {   /* VIBES: its motor */
-        param_set(P_MOT_ON, !PV(P_MOT_ON));
-        set.mot_user_off = !PV(P_MOT_ON);
-        smk_say_onoff("MOTOR", PV(P_MOT_ON) != 0);
-    } else if (p >= SP_TREM && p <= SP_DLY)
+    } else if (p >= SP_TREM && p <= SP_DLY)    /* (pad 12: TREM/WAH on every TYPE, VIBES too: the page it shows; the
+                                                * motor is on VIBES' VOICE page, 0.9.17, GitHub #66) */
         smk_fx_switch(p == SP_TREM ? 0u : p == SP_PHA ? 3u : p == SP_CHO ? 1u : 2u);
     ui_mark(E_CARDS);
     ui_mark(E_HEADER);
@@ -381,7 +378,7 @@ FR_COLD static void smk_leds(void)
     smk_pad_rgb(SP_DRIVE, PV(P_DRV_SW) && PV(P_DRIVE), (int)fx);
     smk_pad_rgb(SP_COMP, PV(P_CMP_SW) != 0, (int)fx);
     smk_pad_rgb(SP_FILTER, PV(P_FL_TYPE) != 0, (int)fx);
-    smk_pad_rgb(SP_TREM, TYPE_HAS_MOTOR(PV(P_TYPE)) ? PV(P_MOT_ON) != 0 : PV(P_TW_SW) != 0, (int)fx);
+    smk_pad_rgb(SP_TREM, PV(P_TW_SW) != 0, (int)fx);
     smk_pad_rgb(SP_PHA, PV(P_PH_SW) != 0, (int)fx);
     smk_pad_rgb(SP_CHO, PV(P_CP_SW) != 0, (int)fx);
     smk_pad_rgb(SP_DLY, PV(P_DL_SW) != 0, (int)fx);

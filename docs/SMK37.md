@@ -136,7 +136,7 @@ plays even in loudness instead: velocity 1 the TYPE's softest, 127 its loudest, 
 | 1..7 | TYPE, in the ALGORITHM order: ST77, SUIT, FELT, DYNO, WHURLI, VIBE, MRMB | 9 | DRIVE on / off |
 | 8 | next preset (K4 PRESETS goes both ways) | 10 | COMP on / off |
 | | | 11 | FILTER on / off |
-| | | 12 | TREM/WAH on / off (VIBES: the motor) |
+| | | 12 | TREM/WAH on / off, on every TYPE (VIBES too: its motor is on the VOICE page) |
 | | | 13 / 14 / 15 | PHASER / CHORUS / DELAY on / off |
 | | | 16 | SUSTAIN: held, or a tap latches; one latch with REC (a tap on either lets go, a hold on either releases it) |
 
@@ -154,12 +154,16 @@ Everything in the [manual](MANUAL.md) applies, with these differences:
   (the FM-1's K1..K4). < > step through the pages; KNOB BANK held shows the panel check.
 - 37 keys, C3..C6 at OCTAVE 0, each at its own velocity: KEY VEL is the velocity of a medium press.
 - The pads, the faders (soft takeover), the pitch and mod wheels and the pedal jack, as above.
-- The TRS jack is MIDI **out** (there is no TRS MIDI input: MIDI in is USB only). The notes the SMK sends on
-  USB-MIDI (keys, chord mode, arpeggiator, sequencer) also go out of the TRS jack, on CHANNEL (channel 1 when ALL),
-  with or without a computer. The MIDI page's **TRS OUT** card (K6, where the FM-1 has TRS IN) turns it off. The jack
-  is **TRS type A**: connect it with a type A TRS-to-DIN MIDI adapter. The jack's pin and setup were found by
-  genkigenki (M. Geisler); other firmwares play a synth with the same setup on the Pro (a type A cable) and the Elite.
-  Frodhes's own driver is not yet tested on a unit, nor on the MKE-P37.
+- The TRS jack is MIDI **out** (there is no TRS MIDI input: MIDI in is USB only). Everything the SMK sends on
+  USB-MIDI also goes out of the TRS jack, on CHANNEL (channel 1 when ALL), with or without a computer: the notes
+  (keys, chord mode, arpeggiator, sequencer), the CC of every knob, fader, pad and button you move, the pitch wheel
+  (pitch bend) and the mod wheel (CC 1), and with CLOCK INT the MIDI clock with Start / Stop
+  ([MIDI out](MANUAL.md#12-midi)). The jack is slower than USB: a fast sweep sends fewer steps there (always the last
+  one), and never at the cost of a note. The MIDI page's **TRS OUT** card (K6, where the FM-1 has TRS IN) turns it
+  off. The jack is **TRS type A**: connect it with a type A TRS-to-DIN MIDI adapter. The jack's pin and setup were
+  found by genkigenki (M. Geisler); other firmwares play a synth with the same setup on the Pro (a type A cable) and
+  the Elite. A player has played a synth from the notes on the jack; the controllers, wheels and clock on it are not
+  yet tried on a unit, nor is the MKE-P37.
 - No LEDs on the keys: the DISPLAY page has PAD GLOW (the pads brighten while notes sound: ON / OFF) where the FM-1 has LEDS, and there is no DISPLAY 2 page (SUSTAIN LEDS): DISPLAY is the last page; BRIGHTNESS dims the pads and the button LEDs.
 
 ## For developers

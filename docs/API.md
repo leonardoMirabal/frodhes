@@ -191,7 +191,11 @@ midi_send(0x90u | (ch ? ch - 1u : 0u), note, vel);  /* out */
 
 The tempo of an incoming clock: the time between every 24th `0xF8`, `60000 / ms` BPM (Frodhes: tempo.c, CLOCK EXT; it
 blinks PLAY on the beat). `midi_send(0xF8, 0, 0)` sends a clock, if your firmware is the master. The SMK-37 has no TRS MIDI
-IN (its pin is a key-matrix row there): `midi_get` returns only 1 on it.
+IN (its pin is a key-matrix row there): `midi_get` returns only 1 on it. Its TRS jack is MIDI **out** instead
+(`hal/smk_midi_tx.h`, from the main loop: `smk_midi_tx_put(status, d1, d2)` a channel message, `smk_midi_tx_rt(b)` a
+clock or transport byte ahead of the rest, `smk_midi_tx_ctl_ok(n)` whether a controller fits without crowding the
+notes); `midi_send` itself stays USB only. Frodhes sends through `firmware/src/midi_out.h` `mo_send` (USB and the
+jack) and keeps its developer replies on `midi_send`.
 
 ## Storage: settings, blobs, slots
 

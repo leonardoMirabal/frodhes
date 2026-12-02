@@ -48,6 +48,7 @@ firmware/src/hq/bars_hq.h
 firmware/src/hq/hq_contact.c
 firmware/src/hq/rhodes_hq.c
 firmware/src/hq/rhodes_hq.h
+firmware/src/midi_out.h
 firmware/src/notes.c
 firmware/src/params.c
 firmware/src/presets.c

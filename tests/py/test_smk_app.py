@@ -119,21 +119,25 @@ def test_external_midi_even_keybed_its_own():
 
 
 def test_trs_out_sends_the_notes():
-    """0.9.17 (GitHub #65): the notes the SMK sends on USB-MIDI go to the TRS MIDI OUT jack too (platform.c midi_send,
-    hal/smk_midi_tx.h; on the host the "TRS out" lines), nothing else; the MIDI page's TRS OUT card (GLOBE x3, K6)
-    turned down stops them, and USB-MIDI goes on"""
+    """0.9.17 (GitHub #65): what the SMK sends on USB-MIDI goes to the TRS MIDI OUT jack too (midi_out.h mo_send,
+    hal/smk_midi_tx.h; on the host the "TRS out" lines, as the jack's bytes leave, a millisecond or two later): the
+    notes and a knob's CC (tests/py/test_midi_out.py has the rest), never the developer replies (CC 4's 4 / 5 / 6);
+    the MIDI page's TRS OUT card (GLOBE x3, K6) turned down stops them, and USB-MIDI goes on"""
     b = smk_build()
-    lines = ["200 keys 0x80", "260 keys 0", "300 midi 0xB0 4 0",
+    lines = ["200 keys 0x80", "260 keys 0", "300 midi 0xB0 4 0", "350 turn 5 2",
              "400 btn 7", "500 btn 7", "600 btn 7", "700 dump", "800 turn 3 -1", "900 dump",
              "1000 keys 0x80", "1060 keys 0"]
     r = run("smk-trs-out", lines, 1200, binary=b)
     trs = [(int(t), int(st, 16), int(n), int(v)) for t, st, n, v in
            re.findall(r"^\s*(\d+) ms  TRS out ([0-9A-F]+) (\d+) (\d+)$", r.out, re.M)]
-    usb = [(t, st, n, v) for t, st, n, v in r.midi_out if st & 0xE0 == 0x80]
+    usb = [(t, st, n, v) for t, st, n, v in r.midi_out if st & 0xE0 == 0x80 or (st == 0xB0 and n == 91)]
     assert r.state(700)["page"] == "MIDI" and r.state(700)["label1"] == "TRS OUT" and r.state(700)["card1"] == "ON"
     assert r.state(900)["card1"] == "OFF"
     before = [m for m in usb if m[0] < 800]
-    assert len(before) == 2 and trs == before, (trs, usb)   # the note on and off, the same bytes; no CC replies
+    assert len(before) == 3 and [m[1:] for m in trs] == [m[1:] for m in before], (trs, usb)   # the same bytes
+    assert all(0 <= j[0] - u[0] <= 2 for j, u in zip(trs, before)), (trs, before)   # (at 31250 baud)
+    assert not [m for m in trs if m[1] == 0xB0 and m[2] in (4, 5, 6)]   # no developer replies on the jack
+    assert {m[2] for m in r.midi_out if m[1] == 0xB0 and 300 <= m[0] < 350} == {4, 5, 6}   # (USB has them)
     assert len([m for m in usb if m[0] > 900]) == 2         # after TRS OUT OFF: USB only
 
 

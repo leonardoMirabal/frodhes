@@ -437,7 +437,9 @@ FR_COLD static int preset_boot(void)
     uint8_t p[P_COUNT];
     uint32_t i;
     if (preset_values(set.preset, p)) return -1;
+    mo_hold(1);                                         /* (a preset sends no CCs: midi_out.h) */
     for (i = 0; i < P_COUNT; i++) param_set(i, p[i]);
+    mo_hold(0);
     rev_relatch();                                      /* (a sound's own PLATE AUTO size, as before) */
     tempo_sync_publish();
     return 0;
@@ -453,7 +455,9 @@ FR_COLD static void preset_load(uint32_t idx)
     set.undo_valid = 1;
     set.undo_preset = (uint8_t)(set.preset < PR_NF + PR_NU ? set.preset + 1u : 0u);   /* what the undo copy was */
     fx_hold = 1;                                        /* (the effects' values: over the next blocks, fx_set) */
+    mo_hold(1);                                         /* (a preset sends no CCs: midi_out.h) */
     for (i = 0; i < P_COUNT; i++) param_set(i, p[i]);
+    mo_hold(0);
     fx_hold = 0;
     fx_ps = 1; fx_pb = blk_n;                           /* (from the first step again: one under way keeps its
                                                          * values, newer ones over them, until its step comes) */
@@ -496,7 +500,9 @@ FR_COLD static void preset_undo(void)
     uint32_t i;
     if (!set.undo_valid) return;
     for (i = 0; i < P_COUNT; i++) t[i] = PV(i);
+    mo_hold(1);                                         /* (as a load: no CCs) */
     for (i = 0; i < P_COUNT; i++) param_set(i, UV(i));
+    mo_hold(0);
     rev_relatch();                                      /* (a sound's own PLATE AUTO size, as before) */
     for (i = 0; i < P_COUNT; i++) UV(i) = t[i];
     if (set.undo_preset) {                              /* the header names the sound that plays (0.9.3: it kept
