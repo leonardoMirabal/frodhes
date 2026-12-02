@@ -24,7 +24,7 @@ const uint8_t frui_param_def[FRP_COUNT] = {
     [FRP_DL_TONE] = 70, [FRP_TONE] = 64, [FRP_BARK] = 64, [FRP_BELL] = 64, [FRP_HAMMER] = 64, [FRP_DECAY] = 64,
     [FRP_RELEASE] = 64, [FRP_NOISE] = 48, [FRP_PH_SPEED] = 40, [FRP_PH_FDBK] = 50, [FRP_CMP_ATK] = 40,
     [FRP_CMP_REL] = 50, [FRP_LEVEL] = 64, [FRP_CMP_RATIO] = 3, [FRP_FL_TYPE] = 2, [FRP_FL_FREQ] = 127,
-    [FRP_LFO_RATE] = 40, [FRP_DRV_TONE] = 64, [FRP_DRV_MIX] = 127, [FRP_DRV_SW] = 1, [FRP_RV_DECAY] = 64,
+    [FRP_LFO_RATE] = 88, [FRP_DRV_TONE] = 64, [FRP_DRV_MIX] = 127, [FRP_DRV_SW] = 1, [FRP_RV_DECAY] = 64,
     [FRP_RV_TONE] = 64, [FRP_MOT_DEPTH] = 110, [FRP_MOT_RATE] = 78, [FRP_RV_TYPE] = 1, [FRP_RV_MOD] = 64,
     [FRP_EQ_LO] = 64, [FRP_EQ_MID] = 64, [FRP_EQ_FREQ] = 64, [FRP_EQ_HI] = 64,
 };
@@ -41,6 +41,11 @@ static void fmt_hz(char *s, uint32_t inc)
     int32_t t = (int32_t)(((uint64_t)inc * 441000u + 0x80000000u) >> 32);
     if (t >= 100) sprintf(s, "%d", (int32_t)(((uint64_t)inc * 44100u + 0x80000000u) >> 32));
     else sprintf(s, "%d.%d", t / 10, t % 10);
+}
+static void fmt_lhz(char *s, uint32_t inc)       /* the FILTER LFO's RATE (#68): "0.01" .. "0.99", then as fmt_hz */
+{
+    int32_t h = (int32_t)(((uint64_t)inc * 4410000u + 0x80000000u) >> 32);
+    if (h >= 100) fmt_hz(s, inc); else sprintf(s, "0.%02d", h);
 }
 static int32_t q12_db10(int32_t q) { return (q * 60206 + 2048000) / 4096000; }
 static int32_t q12_db1(int32_t q) { return (q * 60206 + 20480000) / 40960000; }
@@ -91,6 +96,7 @@ void frui_text_default(void *ctx, const frui_model *m, int id, char *val, char *
     if (id == FRP_RV_DECAY && m->p[FRP_RV_TYPE] == 3 && v >= 120) { strcpy(val, v >= 127 ? "FREEZE" : "SUSTAIN"); return; }
     if (id == FRP_TW_RATE && m->p[FRP_TW_SW] == 2) { fmt_r10(val, v); return; }
     if (id == FRP_TW_SHAPE && m->p[FRP_TW_SW] == 2) { strcpy(val, "-"); return; }
+    if (id == FRP_LFO_RATE) { fmt_lhz(val, FX_FLFO_INC[v]); strcpy(unit, "Hz"); return; }
     if (id == FRP_MOT_RATE) { fmt_hz(val, FX_LFO_INC[v > 120 ? 120 : v]); strcpy(unit, "Hz"); return; }
     switch (FMT[id]) {
     case F_ENUM:

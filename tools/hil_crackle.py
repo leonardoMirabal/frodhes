@@ -696,6 +696,11 @@ def lfo_hz(v):
     return 0.5 * 24 ** (min(int(v), 127) / 127)
 
 
+def flfo_hz(v):
+    """fx_tables.h FX_FLFO_INC's law, the FILTER LFO's RATE (#68): 0.01 x 1200^(v / 127) Hz"""
+    return 0.01 * 1200 ** (min(int(v), 127) / 127)
+
+
 def am_periods(ccs):
     """(s) the periods of the free-running level modulations a take's settings start: the vibraphone's motor (CC 79 a
     VIBES value, CC 47 on: its 3.5 Hz AM at RATE 78, the discs open for a third of each period), the TREM / WAH
@@ -711,7 +716,7 @@ def am_periods(ccs):
     if d.get(CC["TW_SW"], 0) >= 43 and d.get(CC["TW_DEPTH"], 0) > 0:
         out.append(1.0 / lfo_hz(d.get(19, 90)))
     if d.get(72, 0) > 0:
-        out.append(1.0 / lfo_hz(d.get(76, 40)))
+        out.append(1.0 / flfo_hz(d.get(76, 88)))
     return out
 
 

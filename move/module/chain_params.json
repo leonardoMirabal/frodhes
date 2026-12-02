@@ -796,7 +796,7 @@
     "type": "int",
     "min": 0,
     "max": 127,
-    "default": 40
+    "default": 88
   },
   {
     "key": "p_lfo_sync",

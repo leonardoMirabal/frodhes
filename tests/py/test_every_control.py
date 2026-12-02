@@ -640,7 +640,7 @@ def _flfo():
     """the FILTER page's LFO amount (CC 72): the brightness above 1 kHz swings 0 dB at 0, 57 dB p-p at 10; at least
     20"""
     f0 = hf_track(lfo_run([(72, 0)]))
-    s = [p2p((hf_track(lfo_run([(72, v), (76, 40)])) - f0) * 10 / math.log(10)) for v in (0, 127)]
+    s = [p2p((hf_track(lfo_run([(72, v), (76, 88)])) - f0) * 10 / math.log(10)) for v in (0, 127)]
     return s[1] - s[0], 20.0, f"{s[0]:.1f} -> {s[1]:.1f} dB p-p"
 
 
@@ -658,12 +658,12 @@ def _lshape():
     f0 = hf_track(lfo_run([(72, 0)]))
     prof, sd = {}, {}
     for s in range(6):
-        w = lfo_run([(72, 100), (75, int(s * 128 / 6) + 2), (76, 20)])
+        w = lfo_run([(72, 100), (75, int(s * 128 / 6) + 2), (76, 79)])
         d = (hf_track(w) - f0) * 10 / math.log(10)
         name = w.state(400)[f"card.{PG['LFO']}.0"]
-        prof[name] = lfo_profile(d, FS / 441, 0.825)
+        prof[name] = lfo_profile(d, FS / 441, 0.823)
         t = np.arange(len(d)) / (FS / 441)
-        sd[name] = np.std([d[(t >= a) & (t < a + 1 / 0.825)].mean() for a in np.arange(0, t[-1] - 1.3, 1 / 0.825)])
+        sd[name] = np.std([d[(t >= a) & (t < a + 1 / 0.823)].mean() for a in np.arange(0, t[-1] - 1.3, 1 / 0.823)])
     assert list(prof) == ["SINE", "TRI", "SAW", "RAMP", "SQR", "S&H"], list(prof)
     names = list(prof)[:5]
     dmin = min(np.sqrt(np.mean((prof[a] - prof[b]) ** 2)) for i, a in enumerate(names) for b in names[i + 1:])
@@ -673,10 +673,11 @@ def _lshape():
 
 @case("LFO-RATE")
 def _lrate():
-    """LFO RATE (CC 76): 0.5 Hz at 0, 12 Hz at 127 (the card's accuracy: test_display_sound); at least x8"""
+    """LFO RATE (CC 76): 0.01 Hz at 0, 12 Hz at 127 (#68; the card's accuracy: test_display_sound); 75 (0.66 Hz) to
+    115 (6.1 Hz), the old 10 and 100: at least x8"""
     f0 = hf_track(lfo_run([(72, 0)]))
     r = []
-    for v, g in ((10, 0.6), (100, 5.0)):
+    for v, g in ((75, 0.6), (115, 5.0)):
         d = hf_track(lfo_run([(72, 100), (76, v)])) - f0
         assert p2p(d) * 10 / math.log(10) > 10, f"RATE {v}: the cutoff does not move"
         r.append(rate_of(d, FS / 441, g))
@@ -686,7 +687,7 @@ def _lrate():
 def _lfo_sync(how):
     f0 = hf_track(lfo_run([(72, 0)]))
     extra = ([cc(37, 77, sync_cc(9, 14))] if how == "cc" else goto("LFO", 50) + detents(4, 1, 9, 120))
-    w = lfo_run([(72, 100), (76, 40)], extra)
+    w = lfo_run([(72, 100), (76, 88)], extra)
     assert w.state(400)[f"card.{PG['LFO']}.2"] == "1/4"
     assert p2p(hf_track(w) - f0) * 10 / math.log(10) > 10, "the cutoff does not move"
     r = rate_of(hf_track(w) - f0, FS / 441, 2.0, lo=0.3, hi=2.5)
@@ -701,7 +702,7 @@ CASES["LFO-SYNC-CC77"] = lambda: _lfo_sync("cc")
 def _retrig():
     """RETRIG (CC 78): KEY starts the LFO at every note, FREE runs on. The brightness 30-80 ms into nine notes struck
     at odd times: spread 0.7 dB with KEY, 35 dB with FREE; KEY under 3, FREE over 6"""
-    pre = CLEAN + [cc(30, 70, 20), cc(31, 74, 50), cc(32, 72, 110), cc(33, 76, 20), cc(36, 75, 0), cc(37, 103, 0),
+    pre = CLEAN + [cc(30, 70, 20), cc(31, 74, 50), cc(32, 72, 110), cc(33, 76, 79), cc(36, 75, 0), cc(37, 103, 0),
                    cc(38, 104, 0)]
     times = [300 + int(t) for t in np.cumsum([0, 523, 611, 777, 431, 689, 555, 901, 333])]
     sd = []

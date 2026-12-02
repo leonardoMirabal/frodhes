@@ -158,7 +158,7 @@ static const pdesc_t PARAMS[P_COUNT] = {
     [P_FL_RESO] = {"RESO", 127, 0, F_R10, 71, 0},
     [P_FL_LFO] = {"LFO", 127, 0, F_R10, 72, 0},
     [P_LFO_SHAPE] = {"SHPE", 5, 0, F_ENUM, 75, N_LFOS},      /*        CC 75 shape, 76 rate, 77 sync, 78 retrig */
-    [P_LFO_RATE] = {"RATE", 127, 40, F_HZ, 76, 0},
+    [P_LFO_RATE] = {"RATE", 127, 88, F_HZ, 76, 0},           /* 0.01 .. 12 Hz (FX_FLFO_INC, #68); 88 = 1.36 Hz */
     [P_LFO_SYNC] = {"SYNC", 14, 0, F_DIV, 77, N_SYNC},
     [P_LFO_RETRIG] = {"TRIG", 1, 0, F_ENUM, 78, N_RETRIG},
     [P_DRV_TONE] = {"DTON", 127, 64, F_BIP, 82, 0},          /* 0.9.3: the DRIVE page: tone dark .. bright (64 = flat) */
@@ -644,6 +644,13 @@ FR_COLD static void fmt_hz(char *s, uint32_t inc)        /* a Q32 phase step per
     if (t >= 100) p_fmt_int(s, (int32_t)(((uint64_t)inc * 44100u + 0x80000000u) >> 32));
     else { s[0] = (char)('0' + t / 10); s[1] = '.'; s[2] = (char)('0' + t % 10); s[3] = 0; }
 }
+FR_COLD static void fmt_lhz(char *s, uint32_t inc)       /* the FILTER LFO's RATE (#68, 0.01 .. 12 Hz): below 1 Hz in
+                                                          * hundredths, "0.01" .. "0.99"; from 1 Hz on as fmt_hz */
+{
+    int32_t h = (int32_t)(((uint64_t)inc * 4410000u + 0x80000000u) >> 32);   /* hundredths of a Hz */
+    if (h >= 100) { fmt_hz(s, inc); return; }
+    s[0] = '0'; s[1] = '.'; s[2] = (char)('0' + h / 10); s[3] = (char)('0' + h % 10); s[4] = 0;
+}
 /* log2 in Q12 (>= 0) as dB (20 log10(2) = 6.0206 dB an octave), rounded to tenths / to whole dB */
 FR_COLD static int32_t q12_db10(int32_t q) { return (q * 60206 + 2048000) / 4096000; }
 FR_COLD static int32_t q12_db1(int32_t q) { return (q * 60206 + 20480000) / 40960000; }
@@ -667,7 +674,10 @@ FR_COLD static void param_text(uint32_t id, char *s)
         s[i] = 0;
         break;
     }
-    case F_HZ:                                     /* 0.5 * 24^(v/127) Hz, shown as "4.7" or "12" */
+    case F_HZ:                                     /* 0.5 * 24^(v/127) Hz, shown as "4.7" or "12" (the FILTER LFO's
+                                                    * RATE: 0.01 * 1200^(v/127) Hz, "0.01" .. "12", #68) */
+        if (id == P_LFO_RATE) { fmt_lhz(s, FX_FLFO_INC[v]); break; }
+        /* fall through */
     case F_HZH:                                    /* the chorus and phaser run their LFO at half the table's rate
                                                     * (fx.c: FX_LFO_INC >> 1), 0.25 .. 6 Hz: shown as it plays */
         fmt_hz(s, d->fmt == F_HZH ? FX_LFO_INC[v] >> 1 : FX_LFO_INC[v]);

@@ -5,6 +5,8 @@
   FX_SINE[1025]     Q15 sine over one cycle (+ guard), osc_sine()
   FX_TANH[257]      Q15 tanh over [-4, 4) in steps of 1/32, softclip()
   FX_LFO_INC[128]   Q32 phase steps per sample: 0.5 .. 12 Hz, exponential (TREM RATE, CHO/PHA SPEED)
+  FX_FLFO_INC[128]  the FILTER LFO's RATE (#68): 0.01 .. 12 Hz, exponential (0.01 x 1200^(v / 127)); its top is
+                    FX_LFO_INC's (12 Hz), 0.01 Hz is a step of 974 (0.01 % off)
   FX_TREM_LT[128]   the tremolo's amp law (SHAPE above 64): -log2 of the dip's floor per DEPTH, Q12 (the floor is the
                     linear law's 1 - depth, held at -30 dB)
   FX_TREM_MK[128]   its make-up gain per DEPTH, Q12: the same mean power as the linear law's (with its make-up)
@@ -206,6 +208,9 @@ def main():
     out.append(arr("FX_TANH", "int16_t", [int(round(32767 * math.tanh(-4 + i / 32))) for i in range(257)]))
     out.append(arr("FX_LFO_INC", "uint32_t",
                    [int(round(0.5 * 24 ** (v / 127) / FS * 2 ** 32)) for v in range(128)], 8))
+    flfo = [int(round(0.01 * 1200 ** (v / 127) / FS * 2 ** 32)) for v in range(128)]
+    assert flfo[127] == int(round(12.0 / FS * 2 ** 32)) and all(b > a for a, b in zip(flfo, flfo[1:]))
+    out.append(arr("FX_FLFO_INC", "uint32_t", flfo, 8))
     out += trem_tables()
     out.append(arr("FX_DLY_T", "uint16_t", [min(65535 - 256, int(round(0.020 * 74 ** (v / 127) * FS))) for v in range(128)], 12))
     pa = []
