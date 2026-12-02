@@ -69,7 +69,7 @@ enum { FXP_DRIVE, FXP_TW_SW, FXP_TW_DEPTH, FXP_TW_RATE, FXP_TW_MODE, FXP_TW_SHAP
        FXP_EQ_LO, FXP_EQ_MID, FXP_EQ_FREQ, FXP_EQ_HI,       /* the EQ before the drive (fx_eq.c; 64: flat) */
        FXP_N };   /* FXP_RAW: developer bypass of the whole chain (tests) */
 static volatile int32_t fx_p[FXP_N] = {[FXP_DL_FDBK] = 80, [FXP_DL_TONE] = 70, [FXP_LEVEL] = 64, [FXP_CMP_RATIO] = 3,
-                                       [FXP_FL_FREQ] = 127, [FXP_LFO_RATE] = 40, [FXP_DRV_TONE] = 64,
+                                       [FXP_FL_FREQ] = 127, [FXP_LFO_RATE] = 88, [FXP_DRV_TONE] = 64,
                                        [FXP_DRV_MIX] = 127, [FXP_DRV_SW] = 1, [FXP_RV_DECAY] = 64, [FXP_RV_TONE] = 64,
                                        [FXP_RV_TYPE] = 1, [FXP_RV_MOD] = 64, [FXP_EQ_LO] = 64, [FXP_EQ_MID] = 64,
                                        [FXP_EQ_FREQ] = 64, [FXP_EQ_HI] = 64};
@@ -511,7 +511,7 @@ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
     static int32_t k, base, depth;                       /* audio review D6) */
     uint32_t sb, j;
     if (FXC_1) {
-        inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_LFO_INC[fx_p[FXP_LFO_RATE]];
+        inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]];   /* (#68: 0.01 .. 12 Hz) */
         k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]]; base = fx_p[FXP_FL_FREQ] * 516; depth = fx_p[FXP_FL_LFO];
         lfo_shp = fx_p[FXP_LFO_SHAPE];
         type = fx_p[FXP_FL_TYPE]; rest = 0;
@@ -536,7 +536,7 @@ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
     if (rest) return;
     for (sb = fxc_o; sb < fxc_e; sb += 32u) {
 #else
-    uint32_t type = fx_p[FXP_FL_TYPE], inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_LFO_INC[fx_p[FXP_LFO_RATE]], sb, j;
+    uint32_t type = fx_p[FXP_FL_TYPE], inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]], sb, j;
     int32_t k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]], base = fx_p[FXP_FL_FREQ] * 516, depth = fx_p[FXP_FL_LFO];
     uint32_t poles, want;
     int open;

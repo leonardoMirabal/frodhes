@@ -1625,9 +1625,14 @@ def fx_table(name):
 
 
 def lfo_hz(v, half=False):
-    """F_HZ (tremolo, filter LFO, motor) and F_HZH (chorus, phaser: half): FX_LFO_INC[v] * 44100 / 2^32"""
+    """F_HZ (tremolo, motor; the filter LFO: flfo_hz) and F_HZH (chorus, phaser: half): FX_LFO_INC[v] * 44100 / 2^32"""
     hz = fx_table("FX_LFO_INC")[int(v)] * 44100 / 2 ** 32
     return hz / 2 if half else hz
+
+
+def flfo_hz(v):
+    """the FILTER LFO's RATE (#68): FX_FLFO_INC[v] * 44100 / 2^32, 0.01 x 1200^(v / 127) Hz (0.01 .. 12 Hz)"""
+    return fx_table("FX_FLFO_INC")[int(v)] * 44100 / 2 ** 32
 
 
 def mot_hz(v):
@@ -3395,7 +3400,7 @@ def vibes_fx(V, S, stim=None, extra=()):
 
     def ctr(t, q, a=0.2, b=5.3):
         return cen_trace(cut(t.m(q), t.on(q)[0], a, b))[0]
-    e = lfo_hz(P["LFO_RATE"]["de"])
+    e = flfo_hz(P["LFO_RATE"]["de"])
     T = {x: run(f"filter-shape-{x}", with_(lb, ("LFO_SHAPE", x)), ST_LONG) for x in (0, 4, 5)}
 
     def shp(t, q):
@@ -3413,10 +3418,10 @@ def vibes_fx(V, S, stim=None, extra=()):
             S.per(lambda q: (shp(T[0], q)[1], shp(T[5], q)[1])), lambda v: v[1] >= 2 * v[0],
             "S&H >= 2x SINE's (a square's cycle means move with the cycles' cut: not compared)",
             fmt=lambda v: f"{v[0]:.2f} -> {v[1]:.2f} dB")
-    for x in (0, P["LFO_RATE"]["de"], 127):
+    for x in (70, P["LFO_RATE"]["de"], 127):        # (#68: 70 = 0.5 Hz, the old bottom; 0 = 0.01 Hz needs 100 s)
         t = run(f"filter-rate-{x}", with_(lb, ("LFO_RATE", x)), ST_LONG)
-        ex = lfo_hz(x)
-        tol = 0.15 if x == 0 else 0.10
+        ex = flfo_hz(x)
+        tol = 0.15 if x == 70 else 0.10
         S.check(f"LFO RATE {nm('LFO_RATE')} {x}", f"expected {ex:.2f} Hz (the sweep, 250-2000 Hz re LFO 0)",
                 S.per(lambda q: (rate_of(sweep(t, q)[0], fps, ex), p2p(sweep(t, q)[0]))),
                 lambda v: abs(v[0] / ex - 1) <= tol and v[1] >= 6, f"within {tol:.0%}, the sweep >= 6 dB p-p",

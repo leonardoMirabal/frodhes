@@ -38,7 +38,7 @@ int main(int argc, char **argv)
                     uint32_t n = 0, b, j;
                     for (j = 0; j < FXP_N; j++) fx_p[j] = 0;
                     fx_p[FXP_FL_TYPE] = types[ti]; fx_p[FXP_FL_FREQ] = freqs[fi]; fx_p[FXP_FL_RESO] = resos[ri];
-                    fx_p[FXP_LFO_RATE] = 40;
+                    fx_p[FXP_LFO_RATE] = 88;
                     fl_was_on = 0;
                     for (b = 0; b < 120; b++) {               /* 0.7 s: settle, then measure the last half */
                         for (j = 0; j < 256; j++, n++) buf[j] = (int32_t)(8000.0 * sin(2 * M_PI * hz * n / 44100.0));

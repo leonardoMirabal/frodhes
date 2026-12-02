@@ -502,14 +502,14 @@ sound the FM-1 was left on. Over MIDI: CC 70 TYPE, 74 cutoff, 71 resonance, 72 L
 
 ### FILTER LFO
 
-![FILTER LFO](manual/img/lfo.png?v=a820e18e)
+![FILTER LFO](manual/img/lfo.png?v=ce8bee90)
 
 The filter's LFO, the page right after FILTER (it moves FREQ by the FILTER page's LFO amount).
 
 | Knob | Card | What it does |
 | --- | --- | --- |
 | K1 | **SHAPE** | **SINE**, **TRI**, **SAW** (rising), **RAMP** (falling), **SQR** (square), **S&H** (a random step each cycle) |
-| K2 | **RATE** | Free, 0.5 to 12 Hz; when SYNC is set it shows and steps note values |
+| K2 | **RATE** | Free, 0.01 Hz (one sweep every 100 seconds) to 12 Hz, in even musical steps (below 1 Hz in hundredths, "0.01"); when SYNC is set it shows and steps note values |
 | K3 | **SYNC** | **FREE**, or locked to the tempo: 1/32 to 4 bars |
 | K4 | **RETRIG** | **FREE** (it runs on its own) or **KEY** (it starts from the beginning with every note) |
 
@@ -1370,7 +1370,7 @@ an uneven stream record it cleanly.
 | Compressor | Threshold 0 to −40 dB, ratio 1.5:1–20:1, attack 0.1–50 ms, release 20 ms–1.5 s (CC 109), makeup 0 to +24 dB |
 | EQ | LOW shelf 120 Hz, MID bell (Q 0.9) 200 Hz–5 kHz, HIGH shelf 5 kHz; each ±15 dB; CC 34–37 |
 | Filter | LP12, LP18, HP12, HP18, BP, NOTCH; 30 Hz–16 kHz; resonance Q 0.7–20; LFO ±4 octaves |
-| LFO | SINE, TRI, SAW, RAMP, SQR, S&H; 0.5–12 Hz or synced; FREE or KEY retrigger |
+| LFO | SINE, TRI, SAW, RAMP, SQR, S&H; 0.01–12 Hz or synced; FREE or KEY retrigger |
 | Tremolo / wah | PAN, TREM (SHAPE: sine to square, then an amp tremolo), WAH (the wah keeps the level); 0.5–12 Hz or synced. VIBES: its own motor, 0.5–10 Hz |
 | Phaser / chorus | Stereo phaser with feedback, stereo chorus; 0.25–6 Hz or synced |
 | Delay | DIG, ANA or TAPE (a tape echo); 20 ms–1.48 s or synced; FEEDBK independent of MIX, ANA and TAPE self-oscillating from FEEDBK ≈ 115 |

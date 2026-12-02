@@ -178,7 +178,7 @@ def test_filter_resonance_and_lfo():
     assert band_db(b, fc / 1.3, fc * 1.3) > band_db(a, fc / 1.3, fc * 1.3) + 6   # resonance: a peak at the cutoff
     assert np.all(np.isfinite(b)) and np.max(np.abs(b)) < 32700
     # the LFO (square, ~2 Hz, full depth) moves the cutoff: the brightness changes over time
-    m, _ = run("fltlfo", [(81, 0), (91, 0), (106, 0), (70, 20), (74, 70), (72, 127), (75, 96), (76, 40)], CHORD, 1900)
+    m, _ = run("fltlfo", [(81, 0), (91, 0), (106, 0), (70, 20), (74, 70), (72, 127), (75, 96), (76, 88)], CHORD, 1900)
     cs = [centroid(seg(m, t, t + 0.1)) for t in np.arange(0.3, 1.4, 0.1)]
     assert max(cs) > 1.3 * min(cs)                   # (LP12: the centroid swings ~1.5x)
 

@@ -27,7 +27,7 @@ int main(void)
     param_set(P_TW_SW, 1); param_set(P_TW_MODE, 1);                 /* the tremolo (not WAH: its RATE is a resonance) */
     for (v = 0; v < 128u; v++) {
         param_set(P_TW_RATE, (int32_t)v); put("TW_RATE", P_TW_RATE, v, FX_LFO_INC[v]);
-        param_set(P_LFO_RATE, (int32_t)v); put("LFO_RATE", P_LFO_RATE, v, FX_LFO_INC[v]);
+        param_set(P_LFO_RATE, (int32_t)v); put("LFO_RATE", P_LFO_RATE, v, FX_FLFO_INC[v]);   /* (#68) */
         param_set(P_CP_SPEED, (int32_t)v); put("CP_SPEED", P_CP_SPEED, v, FX_LFO_INC[v] >> 1);   /* fx.c: >> 1 */
         param_set(P_PH_SPEED, (int32_t)v); put("PH_SPEED", P_PH_SPEED, v, FX_LFO_INC[v] >> 1);
         param_set(P_DL_TIME, (int32_t)v); put("DL_TIME", P_DL_TIME, v, FX_DLY_T[v]);
