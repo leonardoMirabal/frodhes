@@ -156,7 +156,8 @@ def fm1_steps(ver, fw, need, py):
     import release as rl
     q = lambda c: " ".join(c)                                   # noqa: E731
     s = [Step("install", f"echo y | {py} tools/fm1_install.py {fw}", MIN["fm1-install"], "T1"),
-         Step("t1", [py, "tools/hil_scan.py", "--tier", "must"], MIN["fm1-t1"], "T1")]
+         Step("t1", [py, "tools/hil_scan.py", "--tier", "must", "--fwsc", fw], MIN["fm1-t1"], "T1")]   # (the update row
+                                                                                     # installs the release package)
     if need["null"]:
         s.append(Step("null", None, MIN["fm1-null"], "T2",
                       why="the FM-1's null-test capture (M1-26): device_null.py judges WAVs only"))
