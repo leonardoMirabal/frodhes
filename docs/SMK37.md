@@ -136,7 +136,7 @@ plays even in loudness instead: velocity 1 the TYPE's softest, 127 its loudest, 
 | 1..7 | TYPE, in the ALGORITHM order: ST77, SUIT, FELT, DYNO, WHURLI, VIBE, MRMB | 9 | DRIVE on / off |
 | 8 | next preset (K4 PRESETS goes both ways) | 10 | COMP on / off |
 | | | 11 | FILTER on / off |
-| | | 12 | TREM/WAH on / off (VIBES: the motor) |
+| | | 12 | TREM/WAH on / off, on every TYPE (VIBES too: its motor is on the VOICE page) |
 | | | 13 / 14 / 15 | PHASER / CHORUS / DELAY on / off |
 | | | 16 | SUSTAIN: held, or a tap latches; one latch with REC (a tap on either lets go, a hold on either releases it) |
 
