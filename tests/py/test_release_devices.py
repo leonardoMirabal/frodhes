@@ -72,7 +72,7 @@ def test_drift_guard_and_t2(pkgs, clos):
     DSP change gets T2 (release.py's suites), with it the null step, which is not available yet"""
     pl = mk(["README.md"], pkgs, clos, full=True)
     f, m = pl["targets"]["fm1"], pl["targets"]["move"]
-    assert abs(f["minutes"] - 95) <= 5 and abs(m["minutes"] - 45) <= 5 and f["tiers"] == ["T1", "T2"]
+    assert abs(f["minutes"] - 111) <= 5 and abs(m["minutes"] - 45) <= 5 and f["tiers"] == ["T1", "T2"]
     assert m["tiers"] == ["MIN", "MT1", "MT2"]
     names = [s.name for s in f["steps"]]
     assert names[:2] == ["install", "t1"] and "t2-marimba" in names and "t2-jack-marimba" in names

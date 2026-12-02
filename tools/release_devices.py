@@ -63,7 +63,7 @@ MOVE_TARBALL = os.path.join("build", "move", "frodhes-module.tar.gz")
 MOVE_SRC = os.path.join("build", "move", "frodhes")
 # the minutes of each step (estimates: the FM-1's from AGENTS.md section 5 and the 0.9.6 / 0.9.7 runs; the Move's
 # from the d2 runs of 2026-10-28, 13.6 min with HQ on and 11.5 min off; refined by the first rehearsal, M7-05)
-MIN = {"fm1-install": 3, "fm1-t1": 20, "fm1-t2": 70, "fm1-null": 7,
+MIN = {"fm1-install": 3, "fm1-t1": 20, "fm1-t2": 70, "fm1-t2-marimba": 25, "fm1-null": 7,
        "move-install": 3, "move-min-hq1": 6, "move-min-hq0": 4, "move-mt1-hq1": 14, "move-mt1-hq0": 12,
        "move-hq-stress": 5, "move-mt2-lite": 15}
 MOVE_MIN_TESTS = "usb-host,usb-stress,usb-restrike"   # the release minimum: the tap's null test, the crackle + CPU
@@ -169,7 +169,9 @@ def fm1_steps(ver, fw, need, py):
                           check=lambda o, e=e: rl.check_cpu(e, o)))
         s += [Step("t2-scan", [py, "tools/hil_scan.py", "--only", rl.SCAN_SET], per, "T2"),
               Step("t2-vibes-vel", [py, "tools/hil_scan.py", "--only", "vibes_vel", "--source", "both"], per, "T2"),
-              Step("t2-marimba", [py, "tools/hil_scan.py", "--marimba", "--source", "both"], per, "T2",
+              Step("t2-marimba", [py, "tools/hil_scan.py", "--marimba", "--source", "both"], MIN["fm1-t2-marimba"],
+                   "T2",                         # (its own: the whole marimba scan takes ~25 min, marimba_fx alone
+                                                 # 642 s; the 70 / n share timed out at 21 min, 0.9.17)
                    check=lambda o: rl.check_marimba_scan(
                        json.load(open(os.path.join(ROOT, "build", "hil", "marimba-report.json"))))),
               Step("t2-sampleback", [py, "tools/vib_sampleback.py", "--engine", "marimba"], per, "T2",
