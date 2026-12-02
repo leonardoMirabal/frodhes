@@ -3,8 +3,8 @@
 /* SMK-37 TRS MIDI OUT (0.9.17, GitHub #65): UART1 transmit on PC7, 31250 baud, polled, no interrupt.
  * The pin and the routing are M. Geisler's finding (genkigenki, the SMK-37 port and the fm1-to-smk37 kit): UART1's
  * transmit line onto an output channel (IOMAP_CON3 bit 7 clear, [23:20] = 1) and PC7 an output with its input enabled,
- * as the stock firmware sets it; the same setup plays a synth from an SMK-37 Pro and an Elite (type A TRS) in other
- * firmwares (B3 ORGAN, ChoralRoot). PC7 is free on the SMK (the FM-1's LCD chip select; the SMK's is PC8). The clock and
+ * as the stock firmware sets it; the jack is TRS type A: the same setup plays a synth from an SMK-37 Pro (a type A
+ * cable) and an Elite in other firmwares (ChoralRoot, B3 ORGAN). PC7 is free on the SMK (the FM-1's LCD chip select; the SMK's is PC8). The clock and
  * the divider are the FM-1's MIDI IN's (fm1_uart.h): PLL48M, 48 MHz / 31250 / 4 - 1 = 383.
  *
  *   smk_midi_tx_init()      once, before TIMER5 starts (PORTC and IOMAP read-modify-write)

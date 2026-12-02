@@ -157,10 +157,10 @@ Everything in the [manual](MANUAL.md) applies, with these differences:
 - The pads, the faders (soft takeover), the pitch and mod wheels and the pedal jack, as above.
 - The TRS jack is MIDI **out** (there is no TRS MIDI input: MIDI in is USB only). The notes the SMK sends on
   USB-MIDI (keys, chord mode, arpeggiator, sequencer) also go out of the TRS jack, on CHANNEL (channel 1 when ALL),
-  with or without a computer. The MIDI page's **TRS OUT** card (K6, where the FM-1 has TRS IN) turns it off. Use a
-  TRS type A to DIN MIDI adapter (if nothing plays, try type B). The jack's pin and setup were found by genkigenki
-  (M. Geisler); other firmwares play a synth with the same setup on the Pro and the Elite. Frodhes's own driver is not
-  yet tested on a unit, nor on the MKE-P37.
+  with or without a computer. The MIDI page's **TRS OUT** card (K6, where the FM-1 has TRS IN) turns it off. The jack
+  is **TRS type A**: connect it with a type A TRS-to-DIN MIDI adapter. The jack's pin and setup were found by
+  genkigenki (M. Geisler); other firmwares play a synth with the same setup on the Pro (a type A cable) and the Elite.
+  Frodhes's own driver is not yet tested on a unit, nor on the MKE-P37.
 - No LEDs on the keys: the DISPLAY page has PAD GLOW (the pads brighten while notes sound: ON / OFF) where the FM-1 has LEDS, and there is no DISPLAY 2 page (SUSTAIN LEDS): DISPLAY is the last page; BRIGHTNESS dims the pads and the button LEDs.
 
 ## For developers
