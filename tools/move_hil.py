@@ -524,7 +524,10 @@ class TapRig(UsbRig):
     fake = False
     CLOCK_IN = True
 
-    def __init__(self, url, fetch, ch=USB_CH, slot=0, wait=10.0, cpu=None):
+    def __init__(self, url, fetch, ch=USB_CH, slot=0, wait=60.0, cpu=None):
+        # (wait: 60 s, not 10: an ssh to the Move can stall for its 5 s connect timeout over the USB network, and
+        # 0.9.17's release runs lost four takes that had arrived on the Move; a take is deleted there only once
+        # fetched, so a later try is safe)
         import move_ws
         self.remote, self.fetch, self.ch, self.slot, self.wait = move_ws.Remote(url), fetch, int(ch), slot, wait
         self.cpu_fetch, self.hq = cpu, None
