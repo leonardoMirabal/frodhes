@@ -318,9 +318,10 @@ MARIMBA.
 The last VOICE page of every TYPE (VOICE 3/3 on the electric piano types and MARIMBA, VOICE 4/4 on VIBES) holds the
 velocity settings. They work in two separate layers:
 
-- **TOUCH and KEY VEL** turn a press into a velocity: a press of the FM-1's own keys, and a MIDI note (USB or TRS)
-  as a press of that strength, so another keyboard plays the FM-1 the way its own keys do and one setting serves both
-  (MIDI velocity 1 is the lightest press, 127 the firmest). With TOUCH at **FIXED**, MIDI notes play KEY VEL too.
+- **TOUCH and KEY VEL** turn a press of the FM-1's own keys into a velocity. A MIDI note (USB or TRS) plays **even
+  in loudness** instead: velocity 1 is the TYPE's softest note, 127 its loudest, and each step in between is the same
+  step in loudness, on every TYPE. Another keyboard brings its own velocity curve, so TOUCH and KEY VEL leave MIDI
+  notes alone.
 - **RESPONSE** is how the electric piano sounds at each velocity, the same for every note: the keys, MIDI, the
   arpeggiator, the sequencer. It changes the sound only, never the velocity: the notes sent out over USB-MIDI, the
   sequencer's recording and the arpeggiator keep the velocity played. The notes sent out carry the press's strength
@@ -332,7 +333,7 @@ velocity settings. They work in two separate layers:
 | --- | --- | --- |
 | K1 | **RESPONSE** | How the instrument answers velocity, for every note (taken at each new note, so a change never jumps a ringing one). **FULL** (the default): the full dynamic range, soft notes very soft (about 32 dB from velocity 20 to 127), and the level rises slowly through the middle velocities and steeply toward the top, as a struck instrument does (velocity 64 about 19 dB under 127, 88 about 13 dB). **LIGHT**: a light touch, soft and medium notes come out louder (about 25.5 dB from 20 to 127, as 0.9.9), so even playing is easier. The tone is the same in both at every key and velocity: only the level differs, and the hardest notes play at the same loudness in both. On VIBES and MARIMBA, FULL is their own response and LIGHT lifts the soft notes smoothly, less the harder you play (about 8 dB at the softest, nothing at 127, the same tone), so every harder note is still louder. Not part of a preset (CC 40) |
 | K2 | **TOUCH** | How the FM-1's keys turn a press into a velocity. **MEDIUM** (the default): a medium press plays KEY VEL, a harder one louder, a softer one quieter. **LIGHT**: the same press plays louder, for a light hand. **HEAVY**: you have to press harder for the same velocity. **FIXED**: every press plays KEY VEL, however hard (no key velocity) |
-| K3 | **KEY VEL** | How hard the FM-1's own keys strike: the velocity of a medium press (harder presses play louder, softer ones quieter), and with TOUCH at **FIXED** the velocity of every press. Around 60–80 soft and round, 96 medium (the default). With velocity on, a medium press plays at most 107, so a harder press always has room to play louder: KEY VEL from 108 to 127 lifts the soft presses instead (at 127 the lightest press plays 21). With TOUCH at FIXED, 108–127 is hard with bark. MIDI notes go through KEY VEL the same way. |
+| K3 | **KEY VEL** | How hard the FM-1's own keys strike: the velocity of a medium press (harder presses play louder, softer ones quieter), and with TOUCH at **FIXED** the velocity of every press. Around 60–80 soft and round, 96 medium (the default). With velocity on, a medium press plays at most 107, so a harder press always has room to play louder: KEY VEL from 108 to 127 lifts the soft presses instead (at 127 the lightest press plays 21). With TOUCH at FIXED, 108–127 is hard with bark. MIDI notes are not changed by KEY VEL (they play even in loudness) |
 
 The same page on VIBES (VOICE 4/4, after the motor) and on MARIMBA (VOICE 3/3):
 
@@ -1214,8 +1215,9 @@ the guard never acts.
 ## 12. MIDI
 
 Frodhes is a class-compliant USB-MIDI device and also listens to the FM-1's **TRS MIDI input** (3.5 mm; MIDI page:
-TRS IN, CHANNEL). Notes play with their velocity, through TOUCH and KEY VEL as the FM-1's keys do
-([velocity page](#voice-33-velocity)), and go through the arpeggiator when it runs; the FM-1's keys also send their
+TRS IN, CHANNEL). Notes play with their velocity, even in loudness: velocity 1 the softest, 127 the loudest, each
+step the same step in loudness on every TYPE ([velocity page](#voice-33-velocity)), and go through the arpeggiator
+when it runs; the FM-1's keys also send their
 notes to the computer.
 
 **MIDI out is USB only:** the FM-1's keys, chord mode, the arpeggiator and the sequencer send their notes on CHANNEL
@@ -1340,7 +1342,7 @@ an uneven stream record it cleanly.
 | **Sound** | A physical model computed live, no samples. Electric pianos: hammer, tine, tonebar and pickup, every key a little different, the tine's slow whirl on E2–C6, SPREAD across the stereo field (CC 105); 4 types (STAGE 77, SUITCASE, EARLY FELT, BELL DYNO). VIBES: a vibraphone, mallet, bar modes, tuned tube and motor. MARIMBA: rosewood bars, mallet, bar modes and tuned tube, no damper or motor (C2–C7 authentic) |
 | **Polyphony** | 14 voices (the electric pianos, VIBES and MARIMBA); a 15th note takes over the quietest released note (else the oldest held one) with a 1.5 ms fade |
 | **Range** | 88 notes, A0–C8 over MIDI (notes outside play the nearest end); the 27 keys play F3–G5, OCT ±2 octaves, TRANSP ±24 semitones, TUNE ±50 cents |
-| **Velocity** | MIDI 1–127. The FM-1's keys: F3–C5 sense how firmly they land (TOUCH LIGHT / MEDIUM / HEAVY, KEY VEL the velocity of a medium press, default 96), C#5–G5 play the recent average; TOUCH FIXED: every key at KEY VEL (1–127) |
+| **Velocity** | MIDI 1–127. The FM-1's keys: F3–C5 sense how firmly they land (TOUCH LIGHT / MEDIUM / HEAVY, KEY VEL the velocity of a medium press, default 96), C#5–G5 play the recent average; TOUCH FIXED: every key at KEY VEL (1–127). MIDI notes in: even in loudness, 1 the softest to 127 the loudest, every TYPE |
 | **Audio** | 44.1 kHz, integer processing, 256-frame blocks (5.8 ms) played in two halves of 2.9 ms (a note starts at the next half), the voices on one core and the effects on the other; output limiter; silent between notes (no hiss on the USB audio) |
 | **Latency** | From a MIDI note (USB) to the headphone jack: about 6.5 ms (9 in 10 notes within 8 ms, the slowest 8.5 ms). To the USB audio, including the computer's buffers: about 10.5 ms |
 | **Outputs** | Stereo headphone jack (MASTER); USB audio to the computer, stereo 16-bit, 44.1 or 48 kHz, following MASTER or fixed (USB VOL) |

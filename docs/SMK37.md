@@ -127,8 +127,7 @@ preset, a knob or MIDI moved it), so nothing jumps; until then the footer says w
 **Velocity.** A key's velocity comes from the keyboard's own factory curve, through the same touch curve as the FM-1's
 keys: KEY VEL is the velocity of a medium press, and TOUCH works as on the FM-1 (both on the
 [velocity page](MANUAL.md#voice-33-velocity), the last VOICE page). A MIDI note from another keyboard (USB)
-goes through the same curve as the SMK's own keys, so a velocity of 100 from outside plays as a press the SMK reads as
-100.
+plays even in loudness instead: velocity 1 the TYPE's softest, 127 its loudest, each step the same step in loudness.
 
 **The pads** (the top row is 1..8, the bottom row 9..16):
 

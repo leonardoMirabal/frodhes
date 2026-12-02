@@ -325,13 +325,12 @@ static volatile uint32_t prof_st_max[PROF_NST] __attribute__((section(".bss.prof
 #define vel_in(v) (v)
 #define vel_out(v) (v)
 #else
-static uint32_t fr_ext_vel(uint32_t v);         /* (below): the board's curve for an external velocity 1..127 */
+static uint32_t fr_ext_vel(uint32_t v);         /* (below): an external velocity 1..127, even in loudness */
 FR_COLD static uint32_t vel_in(uint32_t v) { return kvm.ext_raw ? v : fr_ext_vel(v); }
 FR_COLD static uint32_t vel_out(uint32_t v)     /* a note's velocity -> the strength sent: the least that plays it */
 {
     uint32_t a = 1u, b = 127u;
-    if (kvm.ext_raw || kv_touch() >= KV_FIXED) return v;   /* (raw; FIXED: every strength plays KEY VEL, so the velocity
-                                                 * itself) */
+    if (kvm.ext_raw) return v;
     while (a < b) { uint32_t m = (a + b) >> 1; if (fr_ext_vel(m) >= v) b = m; else a = m + 1u; }
     return a;
 }
@@ -1591,13 +1590,22 @@ FR_COLD static int note_sustained(uint32_t n)
 #define FR_KEY_VEL(k) kv_vel(k)                  /* the FM-1's keys: their velocity (keyvel.c, TOUCH) */
 #endif
 #if !defined(DINGHY_PLUGIN) && !defined(DINGHY_MOVE)
-static uint32_t fr_ext_vel(uint32_t v)          /* an external note's velocity through TOUCH (notes.c vel_in) */
+#include "ext_vel.h"                             /* (tools/gen_ext_vel.py) */
+_Static_assert(sizeof EXT_VEL / sizeof EXT_VEL[0] == N_TYPE_N, "ext_vel.h: a table a TYPE");
+/* an external note's velocity (notes.c vel_in; 0.9.17): even in loudness, the same on every TYPE: v1 the engine's
+ * softest, v127 its loudest, each step in between an equal step in dB (the velocity whose level, in the TYPE's
+ * table, is nearest (v - 1) / 126 of the span). TOUCH and KEY VEL are the unit's own keys' (the FM-1's keys,
+ * the SMK-37's keybed): an external keyboard brings its own curve */
+static uint32_t fr_ext_vel(uint32_t v)
 {
-#if BOARD_SMK37
-    return smk_vel(v);                          /* the keybed's own curve: identical by construction */
-#else
-    return kv_ext(v);
-#endif
+    const uint16_t *t = EXT_VEL[PV(P_TYPE) < N_TYPE_N ? PV(P_TYPE) : 0u];
+    uint32_t want, a = 0, b = 126u;
+    if (v < 1u) v = 1u;
+    if (v > 127u) v = 127u;
+    want = ((v - 1u) * 65535u + 63u) / 126u;
+    while (a < b) { uint32_t m = (a + b) >> 1; if (t[m] >= want) b = m; else a = m + 1u; }   /* the first at or above */
+    if (a && want - t[a - 1u] < t[a] - want) a--;      /* or the one below, if nearer */
+    return a + 1u;
 }
 #endif
 

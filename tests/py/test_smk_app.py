@@ -92,9 +92,11 @@ def test_key_velocity_on_usb_midi_out():
     assert ons[:5][0] == 1 and ons[2] == 96 and ons[4] == 127 and ons[5:] == [1, 60, 127], ons
 
 
-def test_external_midi_plays_as_the_keys():
-    """0.9.17: an external MIDI note at velocity v strikes the engine as the keybed's v does (one TOUCH and KEY VEL
-    for both, smk_vel), every v at MEDIUM and at LIGHT; the keys' MIDI out is the strength, so it comes back the same"""
+def test_external_midi_even_keybed_its_own():
+    """0.9.17: an external MIDI note plays the even map (frodhes.c fr_ext_vel, ext_vel.h: equal loudness steps), at
+    MEDIUM and LIGHT alike; the keybed keeps its own curve (smk_vel, TOUCH and KEY VEL); the keys' MIDI out is the
+    strength, so it comes back as the keybed played it (or a velocity or two above, where the map skips one)"""
+    import test_vel_layers
     b = smk_build()
     env = {"FRODHES_EXTCURVE": "1"}
     vels = list(range(1, 128, 7)) + [127]
@@ -109,11 +111,11 @@ def test_external_midi_plays_as_the_keys():
         r = run(f"smk-ext-{touch}", lines, t + 100, binary=b, env=env)
         key = [int(r.state(a)["engvel"]) for a, _ in marks]
         ext = [int(r.state(c)["engvel"]) for _, c in marks]
-        assert key == ext, (touch, key, ext)
-        assert all(abs(g - smk_vel(v, touch)) <= 1 for g, v in zip(ext, vels)), (touch, ext)
+        assert all(abs(g - smk_vel(v, touch)) <= 1 for g, v in zip(key, vels)), (touch, key)
+        assert ext == [test_vel_layers.ext_vel(v) for v in vels], (touch, ext)
         outs = [vel for _, st, n, vel in r.midi_out if st == 0x90 and n == 60]
-        assert len(outs) == len(vels) and all(abs(o - v) <= 1 or smk_vel(o, touch) == smk_vel(v, touch)
-                                              for o, v in zip(outs, vels)), (touch, outs)
+        assert len(outs) == len(vels) and all(0 <= test_vel_layers.ext_vel(o) - k <= 2 for o, k in zip(outs, key)), \
+            (touch, outs, key)
 
 
 def test_trs_out_sends_the_notes():

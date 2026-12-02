@@ -279,24 +279,6 @@ FR_COLD static uint32_t kv_curve(uint32_t d, uint32_t fl, uint32_t touch, uint32
     }
     return kv_vmap_top(kv_upow(s, touch), kvel, top, lo);
 }
-/* an external note (MIDI velocity v, 1..127) as a key press of that strength (0.9.17: one TOUCH and KEY VEL for the
- * keys and external MIDI). s = (v - 1) / (KV_EXT_TOPV - 1) covers the keys' range up to their floor (lo .. KEY VEL ..
- * top, kv_curve's), the last steps the firmer-than-the-floor head (top .. 127): 3 of 127, as about 2 % of the free
- * playing in tests/baselines/keyvel_play_20261108.json landed firmer than the key's floor */
-#define KV_EXT_TOPV 124u
-FR_COLD static uint32_t kv_ext(uint32_t v)
-{
-    uint32_t t = kv_touch(), kvel = set.key_vel, lo = 1u, top;
-    if (kvel < 1u) kvel = 1u;
-    if (kvel > 127u) kvel = 127u;
-    if (t >= KV_FIXED) return kvel;
-    if (kvel > KV_MIDMAX) { lo = 1u + kvel - KV_MIDMAX; kvel = KV_MIDMAX; }   /* (as kv_curve) */
-    top = kvel + (((127u - kvel) * KV_TOPQ + 16384u) >> 15);
-    if (v < 1u) v = 1u;
-    if (v > 127u) v = 127u;
-    if (v > KV_EXT_TOPV) return top + ((127u - top) * (v - KV_EXT_TOPV) + 1u) / (127u - KV_EXT_TOPV);
-    return kv_vmap_top(kv_upow(((v - 1u) * 32768u + (KV_EXT_TOPV - 1u) / 2u) / (KV_EXT_TOPV - 1u), t), kvel, top, lo);
-}
 FR_COLD static uint32_t kv_ctx(void)            /* CONTEXT: the recent average of the analog keys, else KEY VEL */
 {
     if (!kvm.ctx_have || fm1_ms - kvm.ctx_t > KV_CTX_MS) return set.key_vel;
