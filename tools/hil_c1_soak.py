@@ -62,8 +62,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "h
 # CC 116 = 30: id -> name (hal/fm1_core1.h FR_C1_INFO_* + 30, frodhes.c midi_cc)
 ITEMS = {30: "state", 31: "jobs_lo", 32: "jobs_hi", 33: "refused", 34: "bad", 35: "wait_us", 36: "vdc14_boot",
          37: "sysvdd_boot", 38: "vdc14", 39: "sysvdd", 40: "fault_vec", 41: "stack", 42: "rec1", 43: "rec0",
-         44: "late", 45: "holds", 46: "busy_us", 47: "voices", 48: "work_us", 49: "idle_us", 60: "dg_sum", 61: "dg_span", 62: "dg_end", 63: "dg_w0", 64: "dg_w1", 65: "dg_ivmax",
-         66: "dg_ivmin", 67: "dg_over", 68: "dg_bemax"}
+         44: "late", 45: "holds", 46: "busy_us", 47: "voices", 48: "work_us", 49: "idle_us"}
 STATE = {0: "never started", 1: "live", 2: "held: refusals too often", 3: "held: late job", 4: "held: no answer",
          5: "held: rails not raised", 6: "held: fault of core 1", 7: "parked", 8: "held: mailbox desync"}
 FREC = ("reti", "rete", "retx", "rets", "sp", "psr", "emu_msg", "dbg_msg", "etm0", "etm1", "etm2", "etm3")
@@ -564,8 +563,7 @@ def run(a):  # noqa: C901 (the device run)
                       f"{r.get('refused')} late {r.get('late')} holds {r.get('holds')} rec {r.get('rec1')}/"
                       f"{r.get('rec0')}  app {r.get('app_us')} whole {r.get('whole_us')} c1busy {r.get('busy_us')} work "
                       f"{r.get('work_us')} "
-                      f"wait {r.get('wait_us')} idle {r.get('idle_us')} shed {r.get('shed')}"
-                      + ("  DG " + " ".join(f"{k[3:]} {r[k]}" for k in sorted(r) if k.startswith("dg_")) if "dg_sum" in r else ""), flush=True)
+                      f"wait {r.get('wait_us')} shed {r.get('shed')}", flush=True)
                 next_read = t + p["read_every_s"]
                 if len(reads) % 120 == 0:            # every 10 min: the report so far
                     write_report(a, p, reads, {}, False, interim=True)

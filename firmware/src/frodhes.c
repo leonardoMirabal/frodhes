@@ -732,31 +732,6 @@ static void lat_fx(uint32_t o, uint32_t e)      /* core 0: the effects of frames
 #endif
     c1_fxd = e;
 }
-#if defined(C1_BUSYDIAG) && !defined(DINGHY_HOST)
-/* developer build only (APP_DEFS=-DC1_BUSYDIAG): what item 46 (core 1's busy) is made of; CC 116 = 30 items 60-68 */
-static volatile uint32_t dg_blk_t0, dg_sum_max, dg_span_max, dg_end_max, dg_w0_max, dg_w1_max, dg_iv_max,
-    dg_iv_min = 0xFFFFFFFFu, dg_over, dg_be_max, dg_t0_prev, dg_be_prev;
-static __attribute__((noinline)) void dg_isr(uint32_t t0, uint32_t o)
-{
-    if (dg_t0_prev) { uint32_t iv = t0 - dg_t0_prev; if (iv > dg_iv_max) dg_iv_max = iv; if (iv < dg_iv_min) dg_iv_min = iv; }
-    dg_t0_prev = t0;
-    if (!o) dg_blk_t0 = t0;
-}
-static __attribute__((noinline)) void dg_wait(uint32_t w0, uint32_t o)
-{
-    w0 = fm1_ticks() - w0;
-    if (!o) { if (w0 > dg_w0_max) dg_w0_max = w0; } else if (w0 > dg_w1_max) dg_w1_max = w0;
-}
-static void fr_c1_block_end(void);
-static __attribute__((noinline)) void dg_be(void)
-{
-    uint32_t be = fm1_ticks(), b0 = c1.busy_last;
-    if (dg_be_prev && be - dg_be_prev > dg_be_max) dg_be_max = be - dg_be_prev;
-    dg_be_prev = be;
-    fr_c1_block_end();
-    if (c1.busy_last - b0 > 5805u * FM1_TICKS_PER_US) dg_over++;
-}
-#endif
 static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 {
     (void)a;
@@ -776,19 +751,6 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
         if (!c1_stream_step()) { p0 = fm1_ticks(); fr_c1_pause(); i0 += fm1_ticks() - p0; }
     work += fm1_ticks() - j0 - i0;
     idle += i0;
-#if defined(C1_BUSYDIAG)
-    {
-        static uint32_t b0, sum;
-        uint32_t je = fm1_ticks();
-        if (ce != LAT_LB) { b0 = j0; sum = 0; }   /* (the block's first job: lat_o may be core 0's next already) */
-        sum += je - j0;
-        if (ce == LAT_LB) {
-            if (sum > dg_sum_max) dg_sum_max = sum;
-            if (je - b0 > dg_span_max) dg_span_max = je - b0;
-            if (je - dg_blk_t0 > dg_end_max) dg_end_max = je - dg_blk_t0;
-        }
-    }
-#endif
     if (ce == LAT_LB) {                         /* (the block's last job: its work, the waits of its jobs) */
         if (work > flt_work_max) flt_work_max = work;
         if (idle < flt_idle_min) flt_idle_min = idle;
@@ -818,21 +780,12 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
     uint32_t t0 = fm1_ticks(), us;
 #endif
     FLT_BURN(flt_c0);                           /* (FR_FAULT: core 0's extra load, CC 117; inside the measured ISR) */
-#if defined(C1_BUSYDIAG) && !defined(DINGHY_HOST)
-    dg_isr(t0, o);
-#endif
 #if FR_LAT_TAIL
     if (lat_pend) {                             /* the last interrupt's job: its tail done (core 1, or core 0 now) */
         lat_pend = 0;
 #ifndef DINGHY_HOST
-#if defined(C1_BUSYDIAG)
-        { uint32_t w0 = fm1_ticks();
-#endif
         r = fr_c1_wait_us(LAT_DEADLINE_US);     /* (0: done; -1: late, core 1 held: core 0 below) */
         (void)r;
-#if defined(C1_BUSYDIAG)
-        dg_wait(w0, o); }
-#endif
 #else
         while (c1_fxd < lat_pe) c1_stream_step();   /* (the host twin: core 1's rest) */
 #endif
@@ -943,13 +896,9 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         }
     }
     if (e == LAT_LB) {                          /* the block's end */
-#if defined(C1_BUSYDIAG) && !defined(DINGHY_HOST)
-        dg_be();
-#else
         fr_c1_block_end();                      /* (core 1's busy time per 256-frame block, as the 256-frame build:
                                                  * sampled per interrupt it counted the job's span from one interrupt's
                                                  * end to the next, which the tail carries past an interrupt by design) */
-#endif
         if (c1_nv > FR_C1_NV1 && !fr_c1_live()) c1_one_core();
         blk_ph[0] = tw_ph; blk_ph[1] = cp_ph; blk_ph[2] = ph_ph; blk_ph[3] = lfo_ph; blk_ph[4] = bar_mot_ph;
         blk_ms = lat_ms0;
@@ -1493,23 +1442,6 @@ FR_COLD static void midi_cc(uint32_t cc, uint32_t v)
                     fm1_wdt_feed();
                 usb_health_send(48u + k, k ? (im > 16383u ? 16383u : im) : (wm > 16383u ? 16383u : wm));
             }
-#if defined(C1_BUSYDIAG)
-            {
-                uint32_t dv[9];
-                dv[0] = dg_sum_max; dv[1] = dg_span_max; dv[2] = dg_end_max; dv[3] = dg_w0_max; dv[4] = dg_w1_max;
-                dv[5] = dg_iv_max; dv[6] = dg_iv_min == 0xFFFFFFFFu ? 0u : dg_iv_min; dv[7] = dg_over * 24u;
-                dv[8] = dg_be_max;
-                dg_sum_max = dg_span_max = dg_end_max = dg_w0_max = dg_w1_max = dg_iv_max = dg_over = dg_be_max = 0;
-                dg_iv_min = 0xFFFFFFFFu;
-                for (k = 0; k < 9u; k++) {
-                    uint32_t x = dv[k] / FM1_TICKS_PER_US;
-                    t1 = fm1_ticks();
-                    while (usb.config && mo_w - mo_r > MQ - 3u && fm1_ticks() - t1 < 50000u * FM1_TICKS_PER_US)
-                        fm1_wdt_feed();
-                    usb_health_send(60u + k, x > 16383u ? 16383u : x);
-                }
-            }
-#endif
         }
 #endif
         return;
