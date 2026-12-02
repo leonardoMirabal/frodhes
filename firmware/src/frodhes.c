@@ -714,6 +714,10 @@ FR_COLD static void host_race_check(void)
 static uint32_t lat_o;                          /* the block's frames done before this interrupt (core 1 reads it) */
 static uint8_t lat_solo, lat_whole;             /* this block: the effects on core 0 / CC 10's block */
 static uint32_t lat_ms0;                        /* fm1_ms at the block's first interrupt (tempo.c's phase lock) */
+#ifndef DINGHY_HOST
+static volatile uint32_t lat_blk_t0;            /* the block's start: its first interrupt's entry (TIMER4; core 1's
+                                                 * span, item 46: c1_lat_job) */
+#endif
 #if FR_LAT_TAIL
 static int32_t lat_tl[2u * FR_LAT_TAIL];        /* the tail: the last interrupt's last 32 frames, out at the start of this */
 static uint32_t lat_pe;                         /* the last interrupt's end: its job may still run up to it */
@@ -755,6 +759,9 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
     if (ce == LAT_LB) {                         /* (the block's last job: its work, the waits of its jobs) */
         if (work > flt_work_max) flt_work_max = work;
         if (idle < flt_idle_min) flt_idle_min = idle;
+        fr_c1_block_span(fm1_ticks() - lat_blk_t0);   /* (item 46: the block's start to its last frame done, the
+                                                 * tail's included. Core 0 writes lat_blk_t0 at the next block's
+                                                 * start only after this job is done: app_audio's lat_pend wait) */
         fr_c1_sync();
     }
 #else
@@ -799,6 +806,9 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
 #endif
     if (!o) {
         lat_ms0 = fm1_ms;
+#ifndef DINGHY_HOST
+        lat_blk_t0 = t0;                        /* (before the block's first job is handed over: fr_c1_run) */
+#endif
         lat_whole = fx_reset_req != 0;
         lat_solo = (uint8_t)(lat_whole || !fr_c1_live());
         c1_rdy = 0; c1_fxd = 0;
@@ -897,9 +907,11 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         }
     }
     if (e == LAT_LB) {                          /* the block's end */
-        fr_c1_block_end();                      /* (core 1's busy time per 256-frame block, as the 256-frame build:
-                                                 * sampled per interrupt it counted the job's span from one interrupt's
-                                                 * end to the next, which the tail carries past an interrupt by design) */
+        /* (item 46, core 1's span in the block, comes from its last job: c1_lat_job's fr_c1_block_span. Until
+         * 0.9.17 it was fr_c1_block_end's busy, the job time core 1 finished between two block ends here: with the
+         * tail that is the block before's second job and this block's first, run back to back, so it read the
+         * second interrupt's spacing (5805 us) plus the change in core 0's wait at that interrupt's start, and
+         * crossed 5805 by up to ~100 us on a pass (FM-1, row 277, 2026-12-02: C1_BUSYDIAG, commit 695928410) */
         if (c1_nv > FR_C1_NV1 && !fr_c1_live()) c1_one_core();
         blk_ph[0] = tw_ph; blk_ph[1] = cp_ph; blk_ph[2] = ph_ph; blk_ph[3] = lfo_ph; blk_ph[4] = bar_mot_ph;
         blk_ms = lat_ms0;

@@ -42,11 +42,14 @@ rails, its stack). The pass bars (all of them; a fallback to one core is a FAIL,
     277: <= 4800 us, the user 2026-11-09), 0 voices shed (CC 115); the USB counters clean (underruns, missed,
     overruns 0)
   - core 1: its busiest block (46) < 5000 us, its stack (41) under 11 KB
-  - a FRODHES_LAT_HALF build (128-frame interrupts, the tail): item 46 is core 1's job SPAN, from the block's start to
-    its end, its waits for core 0's second interrupt and the tail included (frodhes.c app_audio fr_c1_block_end), not
-    its work: core 1's real work (48: the job less its waits; every two-core build since 0.9.11) <= 5000 us, the span
-    (46) <= 5805 us (one 256-frame block: a longer job would run into the next block's), and 0 read-again
-    recoveries (42 / 43) as well; a LAT build that reports no work (48) fails
+  - a FRODHES_LAT_HALF build (128-frame interrupts, the tail): item 46 is core 1's job SPAN, from the block's start
+    (core 0's first interrupt) to its last job's end, its waits for core 0's second interrupt and the tail included
+    (frodhes.c c1_lat_job fr_c1_block_span), not its work: core 1's real work (48: the job less its waits; every
+    two-core build since 0.9.11) <= 5000 us, the span (46) <= 5805 us (one 256-frame block: a longer job would run
+    into the next block's), and 0 read-again recoveries (42 / 43) as well; a LAT build that reports no work (48)
+    fails. (Before 0.9.17 item 46 was the job time core 1 finished between two block ends (fr_c1_block_end): with the
+    tail, the block before's second job and this block's first, back to back: ~5805 us plus the change in core 0's
+    wait at the second interrupt's start, over 5805 by up to ~100 us on passing runs; no block's span)
 Read-again recoveries (42 / 43) are information (counted, not a failure: Textura's units show them now and then).
 Report: OUT/<row>-report.md + .json (every read). Exit 0 PASS, 1 FAIL, 2 INCOMPLETE (stopped early)."""
 import argparse
@@ -110,7 +113,8 @@ MAX_SWEEP = dict(FL_FREQ=(0, 127), DL_TIME=(60, 127), PH_DEPTH=(64, 127), TW_DEP
 LAT_SCALE = fm1_ports.lat_half() / 256.0   # (a frodhes.c FR_LAT_HALF build: per interrupt)
 LAT = LAT_SCALE != 1.0
 BARS = dict(app_us=round(5000 * LAT_SCALE), whole_us=round(4500 * LAT_SCALE), c1_busy_us=5000,   # (core 1's busy: per
-            # 256-frame block in every build, frodhes.c app_audio's fr_c1_block_end; the interrupt's limits scale)
+            # 256-frame block in every build, frodhes.c app_audio's fr_c1_block_end (a LAT build: c1_lat_job's
+            # fr_c1_block_span); the interrupt's limits scale)
             stack=11 * 1024, vdc14=7, sysvdd=15)
 LAT_C1 = dict(c1_busy_us=5805, c1_work_us=5000)          # a LAT build: item 46 the job's span (<= one 256-frame block,
                                                          # 5805 us), item 48 its work (the old busy bar)

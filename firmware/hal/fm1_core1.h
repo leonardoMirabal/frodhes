@@ -136,7 +136,8 @@ static struct {
     volatile uint32_t frec[C1_FR_N];            /* its record (C1_FR_*), written before faulted */
     uint32_t s, bad0;                           /* core 0: the job handed last, core 1's refusals before it */
     uint32_t jobs, ref, ref_win, rec0, late, holds, wait_max;
-    uint32_t busy_last, busy_max;               /* core 1's busy count at the last block's end; the most in one block */
+    uint32_t busy_last, busy_max;               /* core 1's busy count at the last block's end; the most in one block
+                                                 * (an FR_LAT_HALF build: its longest span, fr_c1_block_span) */
 } c1;
 
 void fr_c1_main(void);
@@ -363,6 +364,14 @@ static void fr_c1_block_end(void)               /* core 0, each audio block's en
     uint32_t b = c1_mb.busy, d = b - c1.busy_last;
     c1.busy_last = b;
     if (d > c1.busy_max) c1.busy_max = d;
+}
+
+/* core 1, at the end of a block's last job (frodhes.c c1_lat_job, an FR_LAT_HALF build): the block's span, from its
+ * start (core 0's first interrupt) to that job's end, in TIMER4 ticks: item 46 in place of fr_c1_block_end's busy. (A
+ * maximum the main loop's read may lose once at its reset: information for the gate, as fr_c1_block_end's) */
+static inline __attribute__((always_inline)) void fr_c1_block_span(uint32_t t)
+{
+    if (t > c1.busy_max) c1.busy_max = t;
 }
 
 /* at boot, interrupts off, before the audio, the timers and fm1_guard_lock_top (platform.c APP_EARLY) */
