@@ -62,7 +62,8 @@ def test_plans_match_the_table(row, pkgs, clos, tmp_path):
         record(recs, f"device-done-{t}.json", **{t: dict(sha256=rd.sha256(pkgs[t]), tiers=need, verdict="PASS")})
     pl = mk(files, pkgs, clos, [recs], null_proven=True)
     got = {t: v["minutes"] for t, v in pl["targets"].items()}
-    assert abs(got["fm1"] - fm) <= 5 and abs(got["move"] - mv) <= 5 and abs(pl["wall"] - wall) <= 5, (got, pl["wall"])
+    assert abs(got["fm1"] - fm) <= 5 and abs(got["move"] - mv) <= 5 and abs(pl["wall"] - sum(got.values())) <= 1, (got, pl["wall"])   # (the table's wall
+    # column is plan 6.6's at-once figure; the targets now run one after the other: the sum)
     for t in have:
         assert (pl["targets"][t]["reuse"] or not pl["targets"][t]["tiers"]) and not pl["targets"][t]["steps"]
 
@@ -125,7 +126,7 @@ def test_missing_package_stops(pkgs, clos):
 
 
 def test_run_parallel_locks_record(pkgs, clos, tmp_path, monkeypatch):
-    """both targets at once with stand-ins: the wall time is the longer plan's, not the sum; both locks are held
+    """both targets one after the other with stand-ins, the Move first (they share the USB-audio lock); both locks are held
     while the steps run and released after; the record has a section per target and the FM-1's at the top (what
     release.py --device-done reads)"""
     monkeypatch.setenv("FRODHES_LOCK_ROOT", str(tmp_path / "locks"))
@@ -141,7 +142,8 @@ def test_run_parallel_locks_record(pkgs, clos, tmp_path, monkeypatch):
     rec = rd.run(pl, str(tmp_path / "out"), runner, say=lambda m: None)
     dt = time.time() - t0
     n = sum(len(v["steps"]) for v in pl["targets"].values())
-    assert dt < 0.3 * n - 0.25, dt                                       # (in parallel: under the sum)
+    assert dt >= 0.3 * n - 0.05, dt                                      # (one after the other: the sum)
+    assert [x[1] for x in seen][:2] == ["install", "reload"]               # (the Move first)
     assert lk["held"] == [True, True]
     assert not os.path.isdir(rd.lock.lock_dir("DEVICE")) and not os.path.isdir(rd.lock.lock_dir("MOVE"))
     assert rec["fm1"]["verdict"] == rec["move"]["verdict"] == "PASS"

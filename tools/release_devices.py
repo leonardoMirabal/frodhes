@@ -47,7 +47,6 @@ import os
 import subprocess
 import sys
 import tarfile
-import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -247,13 +246,13 @@ def plan(ver, files, pkgs, records, full=False, null_proven=False, py=None, out_
             steps = move_steps(nd, py, out_dir or os.path.join(ROOT, "build", "release-devices"))
         out["targets"][t] = dict(sha256=sha, package=p, tiers=nd["tiers"], reuse=path, reused=sec, steps=steps,
                                  minutes=round(sum(s.minutes for s in steps), 1), why=nd["why"])
-    out["wall"] = max(v["minutes"] for v in out["targets"].values())
+    out["wall"] = sum(v["minutes"] for v in out["targets"].values())     # (one after the other: see run)
     return out
 
 
 def plan_lines(pl):
     ls = [f"release {pl['version']}: the device plan ({pl['files']} changed file(s)); wall about {pl['wall']:.0f} min "
-          f"(the longer target; both run at once)"]
+          f"(the targets one after the other, the Move first)"]
     for t, v in pl["targets"].items():
         ls.append(f"{NAMES[t]:5s} {rel(v['package'])} sha256 {v['sha256'][:16]}..., tiers "
                   f"{'+'.join(v['tiers'])} ({v['why']})")
@@ -347,15 +346,11 @@ def run(pl, out_dir, runner, say=print, lock_root=None):
             except SystemExit:
                 raise RuntimeError(f"the {NAMES[t]} is locked ({lk.dir}): {lk.owner()}")
             held.append(lk)
-        res, ths = {}, []
-        for t in todo:
-            th = threading.Thread(target=lambda t=t: res.__setitem__(
-                t, run_target(t, pl["targets"][t], out_dir, runner, say)))
-            th.start()
-            ths.append(th)
-        for th in ths:
-            th.join()
-        secs.update(res)
+        # (one after the other, the Move first (its battery): both targets' suites take the one USB-audio lock, so
+        # at once they only queued, and a step's timeout counted its wait: 0.9.17's Move mt1-hq0 timed out after
+        # 36 min waiting for the FM-1's T1 and T2 without playing a note)
+        for t in sorted(todo, key=lambda t: t != "move"):
+            secs[t] = run_target(t, pl["targets"][t], out_dir, runner, say)
     finally:
         for lk in held:
             lk.release()
