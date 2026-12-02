@@ -12,9 +12,10 @@
  * The keys' notes are echoed to USB-MIDI, notes from USB-MIDI are not; every note started is told to the
  * sequencer's recorder (seq.c live_note_on / off).
  *
- * Velocity (0.9.17): TOUCH and KEY VEL shape external MIDI notes as the unit's own keys (vel_in, once, at input:
- * the same strength plays the same note from either); MIDI out sends the strength back (vel_out, its inverse), so a
- * DAW recording played back into the unit sounds the same. The Move and the plugins have no keys: raw, as before. */
+ * Velocity (0.9.17): external MIDI notes play even in loudness on every TYPE (frodhes.c fr_ext_vel, ext_vel.h);
+ * TOUCH and KEY VEL shape the unit's own keys only. MIDI out sends the strength back (vel_out, the inverse of the
+ * external table), so a DAW recording played back into the unit sounds the same. The Move and the plugins have no
+ * keys: raw, as before. */
 #include "fr_cold.h"   /* FR_COLD (the cold code: minsize on the firmware) */
 
 #define SRC_KEYS 0u
