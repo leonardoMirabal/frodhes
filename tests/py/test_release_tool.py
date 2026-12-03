@@ -801,6 +801,19 @@ def test_after_merge_allows_only_release_machinery_after_the_release_commit(tree
     assert "./build.sh --c1 --release 0.9.3" in calls                      # the build's sha256 is still checked
 
 
+def test_after_merge_allows_host_tests_after_the_release_commit(tree, monkeypatch, capsys):
+    # v0.9.17: the release PR's CI fix touched a host test and two tools no build reads; nothing that ships
+    after_merge_tree(tree)
+    calls = []
+    later = "tools/gen_ext_vel.py\ntools/test_map.py\ntests/py/test_cc79_selectors.py\n"
+    monkeypatch.setattr(rel, "sh", merged_shell(str(tree), calls, tree_head="T2", later=later))
+    monkeypatch.setattr(rel, "same_tree_run", lambda wf, sha: "ci.yml: green on this tree")
+    monkeypatch.setattr(rel, "wait_run", lambda wf, sha, **kw: f"{wf} green")
+    rel.main(["0.9.3", "--after-merge", "--no-emulator", "--yes"])
+    assert "git tag -a v0.9.3 -m Frodhes 0.9.3" in calls and "./build.sh --c1 --release 0.9.3" in calls
+    assert not rel.release_infra("tools/build.py") and not rel.release_infra("firmware/src/ext_vel.h")
+
+
 def test_after_merge_needs_a_version():
     with pytest.raises(SystemExit):
         rel.parse_args(["patch", "--after-merge"])
