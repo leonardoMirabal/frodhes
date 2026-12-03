@@ -88,7 +88,7 @@ static int32_t eq_rcp(int32_t a0)
     return r + (int32_t)(((int64_t)r * ((1 << 30) - t)) >> 30);
 }
 /* the coefficients of band b at its position: numerators b0 b1 b2 a0 a1 a2 (Q28, 64 bits), then / a0 */
-static void eq_coef(uint32_t b, int32_t *c)
+FX_C1_SZ static void eq_coef(uint32_t b, int32_t *c)
 {
     int32_t g = eq_g[b], A = eq_lerp(FX_EQ_A, g), r;
     int64_t n[6];
@@ -152,7 +152,7 @@ static uint32_t eq_cost_us(void)                        /* fx_cost_us: each band
 }
 #if FR_CHUNK
 /* fx_eq for a chunk (fx.c fxc_o / fxc_e): the targets, which bands run and glide at the first, the rest at the last */
-__attribute__((noinline)) static void fx_eq(int32_t *m, uint32_t n)
+FX_C1_SZ __attribute__((noinline)) static void fx_eq(int32_t *m, uint32_t n)
 {
     static int16_t tg[EQ_NB], tf;
     static uint32_t mv, rest;

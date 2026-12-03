@@ -111,7 +111,7 @@ static FX_RAM __attribute__((noinline)) void rq_in(const int32_t *in, int32_t *o
 /* a new TYPE's input fades in (Q15, +128 a sample: 5.8 ms; 32768 none), as rev_types.c's rv_xin (0.9.10: it started
  * at the send's full level, a step into empty lines under a ringing chord) */
 static int32_t rv_xin RH_SP_SEC(".data.fx_rvxin") = 32768;
-static __attribute__((noinline)) void rev_begin(uint32_t t)
+FX_C1_SZ static __attribute__((noinline)) void rev_begin(uint32_t t)
 {
     rv_xin = 0;
     memset(rv_m, 0, sizeof rv_m); memset(rv_s, 0, sizeof rv_s); rv_hp = rv_he = 0;

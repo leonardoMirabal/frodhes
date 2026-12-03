@@ -378,7 +378,7 @@ static FX_RAM __attribute__((noinline)) void pl_taps_ms(const int16_t *const *t,
     }
 }
 
-static __attribute__((noinline)) void rev_plate_run(rev_plate_t *s, const int32_t *in, int32_t *mid, int32_t *side,
+FX_C1_SZ static __attribute__((noinline)) void rev_plate_run(rev_plate_t *s, const int32_t *in, int32_t *mid, int32_t *side,
                                                     const rev_ctl_t *c)
 {
     int16_t *b = s->ring, *ib = s->id, *o[8];

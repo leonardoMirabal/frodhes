@@ -226,6 +226,19 @@ static void app_idle(void);
 #define LCD_IDLE app_idle
 #endif
 #include "fr_cold.h"     /* FR_COLD: the cold code built for flash, not speed */
+/* FX_C1_SZ: the two-core firmware's core-1 effects functions whose code clang's minsize makes smaller (-Oz for that
+ * function; the same integers: it changes the instructions, not the arithmetic). Core 1 reads every effect's code
+ * from flash on each of its passes over a block (~5) through the 32 KB cache the two cores share, and the chain's
+ * code is about as large as the cache: each line missed costs ~0.7 us, so its code size is its time. 786 B less
+ * (fx_filter, eq_coef, fx_eq, fx_process, rev_plate_run, fx_trem_x, dly_clear_step, xf_pre_c, fx_drive_types,
+ * rev_begin; the others compile the same either way): core 1's work in hil_c1_soak row 277 4382..4400 -> 4245..4266
+ * us median, the whole ISR 2252..2260 -> 2180..2192 (2026-12-03, 2 runs against 3). Never on core 0's code (its
+ * layout stays as measured); empty on every other build. Before "static", as FR_COLD */
+#if FR_C1 && defined(__PI32V2__) && !defined(DINGHY_HOST)
+#define FX_C1_SZ __attribute__((minsize))
+#else
+#define FX_C1_SZ
+#endif
 #include "frodhes_store.h"   /* the flash Frodhes writes, per board, and its allow-list APP_FL_RANGE (store.h) */
 #if FR_OWN_HAL
 #include "../../plugin/src/own_touch.h"   /* the plugin's own-code build: its own TOUCH names, no FM-1 key path */
@@ -737,6 +750,17 @@ static void lat_fx(uint32_t o, uint32_t e)      /* core 0: the effects of frames
 #endif
     c1_fxd = e;
 }
+#if DLY_PRE
+/* core 1 waiting for core 0's frames in the block's second job: the delay's reads ahead of its frames (fx.c
+ * dly_pre_step). Not in the first job: its waits overlap core 0's longest interrupt (eng_begin's, the whole ISR's
+ * worst: hil_c1_soak whole_us), and core 1's reads there slowed core 0's voices */
+static int c1_dly_step(void)
+{
+    return fxc_ce == LAT_LB && dly_pre_step();
+}
+#else
+#define c1_dly_step() 0
+#endif
 static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 {
     (void)a;
@@ -753,7 +777,8 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 #endif
 #ifndef DINGHY_HOST
     while (c1_fxd < fxc_ce)
-        if (!c1_stream_step()) { p0 = fm1_ticks(); fr_c1_pause(); i0 += fm1_ticks() - p0; }
+        if (!c1_stream_step() && !c1_dly_step()) { p0 = fm1_ticks(); fr_c1_pause(); i0 += fm1_ticks() - p0; }   /* (the
+                                                 * delay's reads ahead count as work) */
     work += fm1_ticks() - j0 - i0;
     idle += i0;
     if (ce == LAT_LB) {                         /* (the block's last job: its work, the waits of its jobs) */
@@ -765,6 +790,9 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
         fr_c1_sync();
     }
 #else
+#if DLY_PRE
+    { uint32_t q; for (q = 0; q < c1h.dpre; q++) c1_dly_step(); }   /* (FRODHES_C1 dpre=N: reads ahead at each job) */
+#endif
     c1_stream_step();                           /* (the host twin: the rest at core 0's ticks and its waits) */
 #endif
 }
