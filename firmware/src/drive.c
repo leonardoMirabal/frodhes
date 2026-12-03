@@ -588,7 +588,7 @@ static DRV_BSS volatile uint8_t drv_rst_req;
  * first chunk (dr_sal set there: dr_w's value at the block's end, which fx_spread's first chunk reads); the TYPE's run
  * gets the chunk (drv_<name>_run with fxc_o / fxc_e) */
 static struct { int32_t sw, w0, w1, d4, g0, g1, g4, ek, eg; uint8_t rest, all; drv_ctl_t c; } drv_c;
-static __attribute__((noinline)) void fx_drive_types(int32_t *m, uint32_t n, int32_t sw)
+FX_C1_SZ static __attribute__((noinline)) void fx_drive_types(int32_t *m, uint32_t n, int32_t sw)
 {
     uint32_t o = fxc_o, k = fxc_e - o;
     if (FXC_1) {

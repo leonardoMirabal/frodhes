@@ -92,6 +92,55 @@ def test_key_velocity_on_usb_midi_out():
     assert ons[:5][0] == 1 and ons[2] == 96 and ons[4] == 127 and ons[5:] == [1, 60, 127], ons
 
 
+def test_external_midi_even_keybed_its_own():
+    """0.9.17: an external MIDI note plays the even map (frodhes.c fr_ext_vel, ext_vel.h: equal loudness steps), at
+    MEDIUM and LIGHT alike; the keybed keeps its own curve (smk_vel, TOUCH and KEY VEL); the keys' MIDI out is the
+    strength, so it comes back as the keybed played it (or a velocity or two above, where the map skips one)"""
+    import test_vel_layers
+    b = smk_build()
+    env = {"FRODHES_EXTCURVE": "1"}
+    vels = list(range(1, 128, 7)) + [127]
+    for touch, d in ((1, 0), (0, -1)):
+        lines = [f"{100 + 10 * i} turn 0 1" for i in range(4)] + [f"{300 + 20 * i} turn 3 -1" for i in range(abs(d))]
+        t, marks = 500, []
+        for v in vels:
+            lines += [f"{t} vel {v}", f"{t + 10} keys 0x80", f"{t + 40} dump", f"{t + 50} keys 0",
+                      f"{t + 100} midi 0x90 60 {v}", f"{t + 130} dump", f"{t + 140} midi 0x80 60 0"]
+            marks.append((t + 40, t + 130))
+            t += 200
+        r = run(f"smk-ext-{touch}", lines, t + 100, binary=b, env=env)
+        key = [int(r.state(a)["engvel"]) for a, _ in marks]
+        ext = [int(r.state(c)["engvel"]) for _, c in marks]
+        assert all(abs(g - smk_vel(v, touch)) <= 1 for g, v in zip(key, vels)), (touch, key)
+        assert ext == [test_vel_layers.ext_vel(v) for v in vels], (touch, ext)
+        outs = [vel for _, st, n, vel in r.midi_out if st == 0x90 and n == 60]
+        assert len(outs) == len(vels) and all(0 <= test_vel_layers.ext_vel(o) - k <= 2 for o, k in zip(outs, key)), \
+            (touch, outs, key)
+
+
+def test_trs_out_sends_the_notes():
+    """0.9.17 (GitHub #65): what the SMK sends on USB-MIDI goes to the TRS MIDI OUT jack too (midi_out.h mo_send,
+    hal/smk_midi_tx.h; on the host the "TRS out" lines, as the jack's bytes leave, a millisecond or two later): the
+    notes and a knob's CC (tests/py/test_midi_out.py has the rest), never the developer replies (CC 4's 4 / 5 / 6);
+    the MIDI page's TRS OUT card (GLOBE x3, K6) turned down stops them, and USB-MIDI goes on"""
+    b = smk_build()
+    lines = ["200 keys 0x80", "260 keys 0", "300 midi 0xB0 4 0", "350 turn 5 2",
+             "400 btn 7", "500 btn 7", "600 btn 7", "700 dump", "800 turn 3 -1", "900 dump",
+             "1000 keys 0x80", "1060 keys 0"]
+    r = run("smk-trs-out", lines, 1200, binary=b)
+    trs = [(int(t), int(st, 16), int(n), int(v)) for t, st, n, v in
+           re.findall(r"^\s*(\d+) ms  TRS out ([0-9A-F]+) (\d+) (\d+)$", r.out, re.M)]
+    usb = [(t, st, n, v) for t, st, n, v in r.midi_out if st & 0xE0 == 0x80 or (st == 0xB0 and n == 91)]
+    assert r.state(700)["page"] == "MIDI" and r.state(700)["label1"] == "TRS OUT" and r.state(700)["card1"] == "ON"
+    assert r.state(900)["card1"] == "OFF"
+    before = [m for m in usb if m[0] < 800]
+    assert len(before) == 3 and [m[1:] for m in trs] == [m[1:] for m in before], (trs, usb)   # the same bytes
+    assert all(0 <= j[0] - u[0] <= 2 for j, u in zip(trs, before)), (trs, before)   # (at 31250 baud)
+    assert not [m for m in trs if m[1] == 0xB0 and m[2] in (4, 5, 6)]   # no developer replies on the jack
+    assert {m[2] for m in r.midi_out if m[1] == 0xB0 and 300 <= m[0] < 350} == {4, 5, 6}   # (USB has them)
+    assert len([m for m in usb if m[0] > 900]) == 2         # after TRS OUT OFF: USB only
+
+
 def test_outer_keys_pitches():
     """the outer ten keys: C3..E3 (keybed 0..4) and G#5..C6 (32..36) at OCTAVE 0, on USB-MIDI out as the keys are;
     OCTAVE + moves them too"""
@@ -118,11 +167,11 @@ def test_bend_half_way():
 
 
 def test_hidden_cards_and_words():
-    """the SMK: no TRS IN (MIDI K2); DISPLAY K3 is PAD GLOW in place of LEDS (issue #59); the hints in its printed
-    names; the FM-1: as ever"""
+    """the SMK: MIDI K2 is TRS OUT in place of TRS IN (0.9.17, #65); DISPLAY K3 is PAD GLOW in place of LEDS (issue
+    #59); the hints in its printed names; the FM-1: as ever"""
     b = smk_build()
     s = run("smk-cards", ["300 dump"], 400, binary=b).state(300)
-    assert s["label.18.1"] == "" and s["card.18.1"] == ""
+    assert s["label.18.1"] == "TRS OUT" and s["card.18.1"] == "ON"
     assert s["label.21.2"] == "PAD GLOW" and s["card.21.2"] == "ON"
     f = run("fm1-cards", ["300 dump"], 400, binary=build()).state(300)
     assert f["label.18.1"] == "TRS IN" and f["label.21.2"] == "LEDS" and f["card.18.1"] == "ON"
@@ -141,7 +190,8 @@ def test_smk_texts_no_longer_than_the_fm1s():
 
 def test_chord_and_para_buttons():
     """GitHub #17: the printed CHORD button (matrix 0x45) is the FM-1's EDIT (id 13: the CHORD page), PARA (0x55) its
-    ENV (id 9: the PHASER page); each button's LED goes with it (CHORD 0x08, PARA 0x19), and the hints name them so"""
+    ENV (id 9); each button's LED goes with it (CHORD 0x08, PARA 0x19), and the hints name them so. From 0.9.17
+    (GitHub #66) PARA opens the EQ page and pad 13 switches the PHASER: its hint names the pad"""
     h = open(os.path.join(ROOT, "firmware", "hal", "smk_input.h")).read()
 
     def table(name):
@@ -154,4 +204,4 @@ def test_chord_and_para_buttons():
     assert len(set(btn)) == 18 and len(set(led)) == 19
     src = open(os.path.join(ROOT, "firmware", "src", "ui.c")).read()
     tab = dict(re.findall(r'\{"([^"]*)", "([^"]*)"\}', re.search(r"UI_SMK_TEXT\[\]\[2\] = \{(.*?)\n\};", src, re.S).group(1)))
-    assert tab["EDIT: CHORDS ON / OFF"].startswith("CHORD:") and tab["ENV BUTTON: ON / OFF"].startswith("PARA:")
+    assert tab["EDIT: CHORDS ON / OFF"].startswith("CHORD:") and tab["ENV BUTTON: ON / OFF"].startswith("PAD 13:")

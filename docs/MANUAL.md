@@ -318,12 +318,14 @@ MARIMBA.
 The last VOICE page of every TYPE (VOICE 3/3 on the electric piano types and MARIMBA, VOICE 4/4 on VIBES) holds the
 velocity settings. They work in two separate layers:
 
-- **TOUCH and KEY VEL** turn a press of the FM-1's own keys into a velocity. They act on those keys only: a MIDI
-  note's velocity (USB or TRS) reaches the instrument exactly as it was sent, because the keyboard that sent it has
-  its own sensitivity.
+- **TOUCH and KEY VEL** turn a press of the FM-1's own keys into a velocity. A MIDI note (USB or TRS) plays **even
+  in loudness** instead: velocity 1 is the TYPE's softest note, 127 its loudest, and each step in between is the same
+  step in loudness, on every TYPE. Another keyboard brings its own velocity curve, so TOUCH and KEY VEL leave MIDI
+  notes alone.
 - **RESPONSE** is how the electric piano sounds at each velocity, the same for every note: the keys, MIDI, the
   arpeggiator, the sequencer. It changes the sound only, never the velocity: the notes sent out over USB-MIDI, the
-  sequencer's recording and the arpeggiator keep the velocity played.
+  sequencer's recording and the arpeggiator keep the velocity played. The notes sent out carry the press's strength
+  (the MIDI velocity that plays the note back the same), so a recording played back into the FM-1 sounds as played.
 
 ![VOICE 3/3: RESPONSE, TOUCH, KEY VEL](manual/img/voice3.png?v=2c3f1cf3)
 
@@ -331,7 +333,7 @@ velocity settings. They work in two separate layers:
 | --- | --- | --- |
 | K1 | **RESPONSE** | How the instrument answers velocity, for every note (taken at each new note, so a change never jumps a ringing one). **FULL** (the default): the full dynamic range, soft notes very soft (about 32 dB from velocity 20 to 127), and the level rises slowly through the middle velocities and steeply toward the top, as a struck instrument does (velocity 64 about 19 dB under 127, 88 about 13 dB). **LIGHT**: a light touch, soft and medium notes come out louder (about 25.5 dB from 20 to 127, as 0.9.9), so even playing is easier. The tone is the same in both at every key and velocity: only the level differs, and the hardest notes play at the same loudness in both. On VIBES and MARIMBA, FULL is their own response and LIGHT lifts the soft notes smoothly, less the harder you play (about 8 dB at the softest, nothing at 127, the same tone), so every harder note is still louder. Not part of a preset (CC 40) |
 | K2 | **TOUCH** | How the FM-1's keys turn a press into a velocity. **MEDIUM** (the default): a medium press plays KEY VEL, a harder one louder, a softer one quieter. **LIGHT**: the same press plays louder, for a light hand. **HEAVY**: you have to press harder for the same velocity. **FIXED**: every press plays KEY VEL, however hard (no key velocity) |
-| K3 | **KEY VEL** | How hard the FM-1's own keys strike: the velocity of a medium press (harder presses play louder, softer ones quieter), and with TOUCH at **FIXED** the velocity of every press. Around 60–80 soft and round, 96 medium (the default). With velocity on, a medium press plays at most 107, so a harder press always has room to play louder: KEY VEL from 108 to 127 lifts the soft presses instead (at 127 the lightest press plays 21). With TOUCH at FIXED, 108–127 is hard with bark. MIDI notes keep their own velocity. |
+| K3 | **KEY VEL** | How hard the FM-1's own keys strike: the velocity of a medium press (harder presses play louder, softer ones quieter), and with TOUCH at **FIXED** the velocity of every press. Around 60–80 soft and round, 96 medium (the default). With velocity on, a medium press plays at most 107, so a harder press always has room to play louder: KEY VEL from 108 to 127 lifts the soft presses instead (at 127 the lightest press plays 21). With TOUCH at FIXED, 108–127 is hard with bark. MIDI notes are not changed by KEY VEL (they play even in loudness) |
 
 The same page on VIBES (VOICE 4/4, after the motor) and on MARIMBA (VOICE 3/3):
 
@@ -490,7 +492,7 @@ clipping.
 | K1 | **TYPE** | **OFF**; **LP12** / **LP18** low-pass (12 or 18 dB per octave: the higher, the steeper); **HP12** / **HP18** high-pass; **BP** band-pass; **NOTCH**. The default is **LP18** fully open (16 kHz), so the filter is ready: turn FREQ (or PERFORM's K2) down and it closes |
 | K2 | **FREQ** | The cutoff, 30 Hz to 16 kHz |
 | K3 | **RESO** | Resonance: from smooth to a whistling peak at the cutoff |
-| K4 | **LFO** | How far the LFO moves the cutoff (up to ±4 octaves); the LFO itself is set on the LFO page |
+| K4 | **LFO** | How far the LFO moves the cutoff (up to ±4 octaves); the LFO itself is set on the next page, FILTER LFO |
 
 On PERFORM, K2 is the filter's cutoff by default. Fully open (LP12 or LP18 at 16 kHz, no resonance, no LFO) the
 sound passes untouched, exactly as with the filter off; turning FREQ down glides into the filter, without a click.
@@ -498,9 +500,26 @@ On the low-pass types the input is turned down as the cutoff falls, so a resonan
 unfiltered sound instead of jumping out on the resonant peak. The factory presets use the default; your own presets keep what you saved, and so does the
 sound the FM-1 was left on. Over MIDI: CC 70 TYPE, 74 cutoff, 71 resonance, 72 LFO amount.
 
+### FILTER LFO
+
+![FILTER LFO](manual/img/lfo.png?v=ce8bee90)
+
+The filter's LFO, the page right after FILTER (it moves FREQ by the FILTER page's LFO amount).
+
+| Knob | Card | What it does |
+| --- | --- | --- |
+| K1 | **SHAPE** | **SINE**, **TRI**, **SAW** (rising), **RAMP** (falling), **SQR** (square), **S&H** (a random step each cycle) |
+| K2 | **RATE** | Free, 0.01 Hz (one sweep every 100 seconds) to 12 Hz, in even musical steps (below 1 Hz in hundredths, "0.01"); when SYNC is set it shows and steps note values |
+| K3 | **SYNC** | **FREE**, or locked to the tempo: 1/32 to 4 bars |
+| K4 | **RETRIG** | **FREE** (it runs on its own) or **KEY** (it starts from the beginning with every note) |
+
+The free RATE reaches 0.01 Hz from 0.9.17 on (before, 0.5 Hz was the slowest). A preset of your own or a recording
+saved before then with the LFO free-running keeps its RATE position, so it now plays slower (the old slowest, 0.5 Hz, now
+plays 0.01 Hz; 0.5 Hz is now CC 76 at 70; the top is unchanged); the factory presets sound as before.
+
 ### TREM/WAH
 
-![TREM/WAH](manual/img/trem.png?v=d042b926)
+![TREM/WAH](manual/img/trem.png?v=5b4dcf26)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -513,7 +532,7 @@ sound the FM-1 was left on. Over MIDI: CC 70 TYPE, 74 cutoff, 71 resonance, 72 L
 On **VIBES** the vibraphone's motor is not here but on its last VOICE page, VOICE 3/4 (see [the motor: on and off](#the-motor-on-and-off)); TREM/WAH can run on top of it.
 ### PHASER
 
-![PHASER](manual/img/phaser.png?v=efa59556)
+![PHASER](manual/img/phaser.png?v=368a605d)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -524,7 +543,7 @@ On **VIBES** the vibraphone's motor is not here but on its last VOICE page, VOIC
 
 ### CHORUS
 
-![CHORUS](manual/img/chorus.png?v=76f56dd3)
+![CHORUS](manual/img/chorus.png?v=08e52e45)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -544,7 +563,7 @@ their weight.
 
 ### DELAY
 
-![DELAY](manual/img/delay.png?v=44b267de)
+![DELAY](manual/img/delay.png?v=dc291f09)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -574,7 +593,7 @@ back on to the type it last used (TAPE too). Over MIDI, CC 88 picks the type in 
 
 ### REVERB
 
-![REVERB](manual/img/reverb.png?v=d4bb9255)
+![REVERB](manual/img/reverb.png?v=e78cd47a)
 
 The reverb, the last effect. It has three types: **HALL**, **PLATE** and **INFINITE**. Its second page, **REVERB 2**, has the pre-delay and three more controls. MIX can also be put on a
 PERFORM knob (REVERB on ASSIGN).
@@ -594,7 +613,7 @@ The types:
 | **PLATE** | A studio plate: dense from the first moment, bright, with no echoes you can pick out. Good for a ballad or a close, polished sound |
 | **INFINITE** | A huge space that no room has: very long, slowly moving tails that pile up into a pad. At DECAY SUSTAIN (120–126) the tail no longer fades: every note adds to it, up to a ceiling. At FREEZE (127) what is ringing holds, without growing or fading, while you play on top of it dry (the dry sound whole at any MIX, so it is heard even at WET). Turn DECAY down from either and the tail dies away again |
 
-![REVERB on INFINITE: DECAY at the top reads FREEZE (120–126 read SUSTAIN)](manual/img/reverb-inf.png?v=ebfd1068)
+![REVERB on INFINITE: DECAY at the top reads FREEZE (120–126 read SUSTAIN)](manual/img/reverb-inf.png?v=68cc70ab)
 
 When the reverb is OFF, a REVERB knob on PERFORM shows **OFF**; turning it up there switches the reverb on with the
 type you used last.
@@ -608,7 +627,7 @@ TONE glide when moved; MIX moves in small steps (every 32 samples, too small to 
 
 ### REVERB 2
 
-![REVERB 2](manual/img/reverb2.png?v=e67bf0d3)
+![REVERB 2](manual/img/reverb2.png?v=e7156865)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -622,7 +641,7 @@ Over MIDI: CC 94 PRE-DELAY, 73 SIZE (0 = AUTO), 68 MOD,
 
 ### TEMPO
 
-![TEMPO](manual/img/tempo.png?v=2ccf67c6)
+![TEMPO](manual/img/tempo.png?v=0c55d226)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -633,7 +652,7 @@ Over MIDI: CC 94 PRE-DELAY, 73 SIZE (0 = AUTO), 68 MOD,
 
 ### SCALE
 
-![SCALE](manual/img/scale.png?v=ed65bf4e)
+![SCALE](manual/img/scale.png?v=3bf2dbf5)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -648,7 +667,7 @@ scale from any source, so a MIDI note out of the scale plays the chord of the ne
 
 ### CHORD
 
-![CHORD](manual/img/chord.png?v=31fa1d31)
+![CHORD](manual/img/chord.png?v=318f8751)
 
 Chord mode: **one key plays a whole chord**. Press **EDIT** to come here, and **EDIT** again to switch chord mode
 on / off (it comes back with the last chord type, MAJ the first time; the EDIT light shows it).
@@ -665,7 +684,7 @@ arpeggiator (which then arpeggiates the chord) and with the sequencer (which rec
 
 ### ARPEGGIO
 
-![ARPEGGIO](manual/img/arp.png?v=fc1370ea)
+![ARPEGGIO](manual/img/arp.png?v=56fc9fc9)
 
 Hold a chord and the arpeggiator plays its notes one at a time, in time with the tempo (tap tempo and MIDI clock
 too). Press **ARP** to come here, and **ARP** again to switch it on / off (the ARP light shows it).
@@ -688,19 +707,6 @@ chord you play (after letting go of every key) replaces them, and keys you add w
 pattern. Switching HOLD off stops the notes you are no longer holding. The sustain (REC) stays the piano's sustain
 pedal. It works with the scales (the notes are already on the scale) and with notes from USB-MIDI. The
 settings belong to the FM-1, not to a preset; ARP RATE and ARP GATE can also be put on a PERFORM knob.
-
-### LFO
-
-![LFO](manual/img/lfo.png?v=b524f232)
-
-The filter's LFO (it moves FREQ by the FILTER page's LFO amount).
-
-| Knob | Card | What it does |
-| --- | --- | --- |
-| K1 | **SHAPE** | **SINE**, **TRI**, **SAW** (rising), **RAMP** (falling), **SQR** (square), **S&H** (a random step each cycle) |
-| K2 | **RATE** | Free, 0.5 to 12 Hz; when SYNC is set it shows and steps note values |
-| K3 | **SYNC** | **FREE**, or locked to the tempo: 1/32 to 4 bars |
-| K4 | **RETRIG** | **FREE** (it runs on its own) or **KEY** (it starts from the beginning with every note) |
 
 ### SEQUENCER
 
@@ -796,9 +802,9 @@ report).
 
 | Knob | Card | What it does |
 | --- | --- | --- |
-| K1 | **CHANNEL** | **ALL** (the default: every channel is played) or **1–16**: only that channel is heard (notes, CCs and program changes; clock, Start and Stop always are), from USB-MIDI and from the TRS jack alike, and the FM-1 sends its notes on it (on ALL it sends on 1) |
+| K1 | **CHANNEL** | **ALL** (the default: every channel is played) or **1–16**: only that channel is heard (notes, CCs and program changes; clock, Start and Stop always are), from USB-MIDI and from the TRS jack alike, and the FM-1 sends its notes and CCs on it (on ALL it sends on 1) |
 | K2 | **TRS IN** | **ON** / **OFF**: MIDI from the 3.5 mm TRS MIDI input (for a DAWless setup: a keyboard, a sequencer, a drum machine's clock) |
-| K3 | **CLOCK** | **INT**: its own tempo. **EXT** (the default): follows MIDI clock from USB or the TRS jack when it comes (the tempo and the beats: section 8), and a MIDI **Start** / **Continue** starts the sequencer, **Stop** stops it |
+| K3 | **CLOCK** | **INT**: its own tempo, sent out as MIDI clock with Start / Stop for the sequencer ([MIDI out](#12-midi)). **EXT** (the default): follows MIDI clock from USB or the TRS jack when it comes (the tempo and the beats: section 8), and a MIDI **Start** / **Continue** starts the sequencer, **Stop** stops it |
 | K4 | **VERSION** | The Frodhes version installed (a release's number, such as 0.9.10; a development build shows **DEV** and the first digits of its commit). Read only: turning K4 does nothing |
 
 Press **GLO** three times to come here (TEMPO, SETUP, MIDI). Everything MIDI does, it does the same from USB and from
@@ -1130,7 +1136,7 @@ Tap **PLAY** three times or more in time to set the tempo, or set **BPM** on the
 (the default; MIDI page), Frodhes follows MIDI clock from USB or the TRS jack, and an external Start / Stop starts and
 stops the sequencer (with a clock on both, the first one to run is followed and the other is ignored until the first
 has been silent for half a second). The tremolo, phaser and
-delay can each lock to the tempo on the TEMPO page (TREM SYNC, PHA SYNC, DLY SYNC), and the filter's LFO on the LFO
+delay can each lock to the tempo on the TEMPO page (TREM SYNC, PHA SYNC, DLY SYNC), and the filter's LFO on the FILTER LFO
 page. When one is synced, its RATE / SPEED / TIME card shows a note
 value and turning it steps through them: 1/32, 16T, 1/16, 8T, 16D, 1/8, 4T, 8D, 1/4, 4D, 1/2, 1/1, 2 BAR (and 4 BAR
 for the chorus, phaser and the LFO). A synced echo longer than the delay's 1.48 s plays at half (or a quarter) of
@@ -1168,7 +1174,7 @@ where it was). With CLOCK on EXT and a clock coming in:
 - While a clock leads, tapping **PLAY** and turning **BPM** change nothing (no jump in the tempo); **BPM** shows the
   clock's tempo. The clock's tempo is not saved as a setting: back on CLOCK INT, the FM-1's own BPM is used again.
   If the clock drops out for a moment (under 2 s), the sequencer waits and goes on with the song when it comes back.
-  Frodhes does not send MIDI clock.
+  A clock that comes in is never passed on; with CLOCK INT Frodhes sends its own ([MIDI out](#12-midi)).
 The tempo also drives the arpeggiator and the sequencer. The tempo you set by hand (TAP or BPM) is kept when you
 switch off; the one a MIDI clock sets is not, and a clock never causes a save.
 
@@ -1213,20 +1219,38 @@ the guard never acts.
 ## 12. MIDI
 
 Frodhes is a class-compliant USB-MIDI device and also listens to the FM-1's **TRS MIDI input** (3.5 mm; MIDI page:
-TRS IN, CHANNEL). Notes play with their velocity (and go through the arpeggiator when it runs); the FM-1's keys
-also send their notes to the computer.
+TRS IN, CHANNEL). Notes play with their velocity, even in loudness: velocity 1 the softest, 127 the loudest, each
+step the same step in loudness on every TYPE ([velocity page](#voice-33-velocity)), and go through the arpeggiator
+when it runs; the FM-1's keys also send their
+notes to the computer.
 
-**MIDI out is USB only:** the FM-1's keys, chord mode, the arpeggiator and the sequencer send their notes on CHANNEL
-(channel 1 when ALL). Notes that come in over MIDI are not sent back, but what the arpeggiator or the sequencer
-makes from them is, so switch MIDI thru off in your computer's software. No clock, CCs or program changes are sent.
-The TRS jack is MIDI in only. **Program Change** 0–15 loads F01–F16, 16–31 loads U01–U16, and 32–38 loads F17–F23.
+**MIDI out** goes over USB (the FM-1's TRS jack is MIDI in only; the SMK-37 sends the same out of its TRS jack too,
+[SMK37.md](SMK37.md#what-differs-from-the-fm-1)), everything on CHANNEL (channel 1 when ALL):
 
-**Pitch bend** (the pitch wheel, USB or TRS, on CHANNEL) bends the electric piano types ±2 semitones: every note that sounds
+- **Notes:** the keys, chord mode, the arpeggiator and the sequencer. Notes that come in over MIDI are not sent back,
+  but what the arpeggiator or the sequencer makes from them is, so switch MIDI thru off in your computer's software.
+- **Controls:** every knob, card, button, pad and fader you move that has a CC in the table below sends that CC, with
+  the value that sets the same when it is sent back in, so a recording of them plays the panel back as you moved it.
+  That includes the FX button (CC 111), REC as the sustain (CC 64), PLAY on the SEQUENCER page (CC 60), the
+  sequencer's CLEAR and UNDO (CC 43 / 44), the arpeggiator's and chord mode's cards, and the TYPE (CC 80 for the
+  electric pianos, CC 79 for VIBES and MARIMBA). Over USB a fast turn sends every step; the TRS jack, which is
+  slower, skips steps when it must and always sends the last one.
+- **Not sent:** anything that came in over MIDI (no echo), a preset change (loaded, NEXT, undone or by program change:
+  no CCs and no program change), and the answers to the developer CCs.
+- **The SMK-37's wheels:** the pitch wheel as pitch bend (back at rest: exactly the centre), the mod wheel as CC 1.
+- **MIDI clock:** with **CLOCK INT** (the MIDI page), 24 pulses a beat at the tempo, and **Start** / **Stop** when
+  the sequencer starts and stops (so a drum machine or a computer can follow it). With **CLOCK EXT** no clock goes
+  out: a clock that comes in is never passed on.
+
+**Program Change** 0–15 loads F01–F16, 16–31 loads U01–U16, and 32–38 loads F17–F23.
+
+**Pitch bend** (the pitch wheel, USB or TRS, on CHANNEL) bends every TYPE ±2 semitones: every note that sounds
 glides with the wheel and a note struck while the wheel is moved starts at the bent pitch; every sounding note moves
 together, so a full chord stays in tune with itself while you bend. The bend stays across a preset change and adds to
 TUNE. A note keeps the TUNE it was struck with: turning TUNE retunes the next notes, and the wheel never changes the
-notes already sounding by more than the bend. CC 121 (reset all controllers) and pulling the USB cable put it back to 0. VIBES and
-MARIMBA ignore pitch bend: their bars always play at their own pitch.
+notes already sounding by more than the bend. CC 121 (reset all controllers) and pulling the USB cable put it back to 0. On VIBES and
+MARIMBA every bar and tube moves together and keeps ringing as it bends (from 0.9.17); the bend reaches them about
+6 ms after the electric pianos.
 
 **Release velocity** (the note-off velocity, from a keyboard that sends it) shapes how the electric piano's damper lands: a
 quick lift (127) damps faster and harder, with a slightly louder knock (NOISE); a slow lift (1) lets the felt settle
@@ -1255,7 +1279,7 @@ the FILTER, TREM and the delay reach it too), and it fades out while SPREAD is a
 | 28–31 | TONE / BARK / BELL / HAMMER | 102 / 103 / 104 | DECAY / RELEASE (VIBES: DAMPER; MARIMBA: MUTE) / NOISE |
 | 47 / 48 | VIBES MOTOR on (≥ 64) / DEPTH (no effect on MARIMBA) | 49 / 50 / 51 | VIBES MOTOR SPEED / SHAPE / SYNC |
 | 105 | SPREAD: the electric piano across the stereo field by key (0 mono, the default; saved with the preset) | 64 | Sustain (half-pedal) |
-| Pitch bend | ±2 semitones, the electric piano types only (VIBES and MARIMBA ignore it) | 121 | Reset all controllers: the pitch bend back to 0 |
+| Pitch bend | ±2 semitones, every TYPE | 121 | Reset all controllers: the pitch bend back to 0 |
 | 120 / 123 | All notes off: every note held over MIDI is let go and rings out through the dampers (MARIMBA: stopped by the hand), every tail ending within 8 s (keys still held on the FM-1, the arpeggiator's HOLD and the sequencer keep going) | | |
 | 106 / 107 | COMP on (≥ 64; with THRESHOLD at 0 it starts at −16 dB with the make-up, as the panel) / THRESHOLD (0 to −40 dB; switch it on with 106) | 112 / 113 | COMP RATIO / MAKEUP |
 | 108 / 109 | COMP ATTACK / RELEASE | | |
@@ -1337,12 +1361,12 @@ an uneven stream record it cleanly.
 | **Sound** | A physical model computed live, no samples. Electric pianos: hammer, tine, tonebar and pickup, every key a little different, the tine's slow whirl on E2–C6, SPREAD across the stereo field (CC 105); 4 types (STAGE 77, SUITCASE, EARLY FELT, BELL DYNO). VIBES: a vibraphone, mallet, bar modes, tuned tube and motor. MARIMBA: rosewood bars, mallet, bar modes and tuned tube, no damper or motor (C2–C7 authentic) |
 | **Polyphony** | 14 voices (the electric pianos, VIBES and MARIMBA); a 15th note takes over the quietest released note (else the oldest held one) with a 1.5 ms fade |
 | **Range** | 88 notes, A0–C8 over MIDI (notes outside play the nearest end); the 27 keys play F3–G5, OCT ±2 octaves, TRANSP ±24 semitones, TUNE ±50 cents |
-| **Velocity** | MIDI 1–127. The FM-1's keys: F3–C5 sense how firmly they land (TOUCH LIGHT / MEDIUM / HEAVY, KEY VEL the velocity of a medium press, default 96), C#5–G5 play the recent average; TOUCH FIXED: every key at KEY VEL (1–127) |
+| **Velocity** | MIDI 1–127. The FM-1's keys: F3–C5 sense how firmly they land (TOUCH LIGHT / MEDIUM / HEAVY, KEY VEL the velocity of a medium press, default 96), C#5–G5 play the recent average; TOUCH FIXED: every key at KEY VEL (1–127). MIDI notes in: even in loudness, 1 the softest to 127 the loudest, every TYPE |
 | **Audio** | 44.1 kHz, integer processing, 256-frame blocks (5.8 ms) played in two halves of 2.9 ms (a note starts at the next half), the voices on one core and the effects on the other; output limiter; silent between notes (no hiss on the USB audio) |
 | **Latency** | From a MIDI note (USB) to the headphone jack: about 6.5 ms (9 in 10 notes within 8 ms, the slowest 8.5 ms). To the USB audio, including the computer's buffers: about 10.5 ms |
 | **Outputs** | Stereo headphone jack (MASTER); USB audio to the computer, stereo 16-bit, 44.1 or 48 kHz, following MASTER or fixed (USB VOL) |
 | **MIDI in** | USB-MIDI and the TRS jack (on / off); CHANNEL ALL or 1–16 |
-| **MIDI out** | USB only: notes from the keys, chord mode, arpeggiator and sequencer. No clock, CC or program change out |
+| **MIDI out** | USB (the SMK-37: its TRS jack too): notes from the keys, chord mode, arpeggiator and sequencer; the CC of every control moved; the SMK-37's wheels (pitch bend, CC 1); with CLOCK INT the clock and Start / Stop. No program change out |
 | **Clock** | CLOCK INT or EXT: 24 PPQN in from USB or TRS, 40–240 BPM; the synced effects, the arpeggiator and the sequencer locked to its pulses; Start plays from bar 1, Continue from where Stop left it, Stop stops |
 | **Tempo** | 40–240 BPM; tap tempo on PLAY |
 | **Presets** | 23 factory (F01–F23) + 16 user (U01–U16); Program Change 0–15 (F01–F16), 16–31 (U01–U16), 32–38 (F17–F23) |
@@ -1350,7 +1374,7 @@ an uneven stream record it cleanly.
 | Compressor | Threshold 0 to −40 dB, ratio 1.5:1–20:1, attack 0.1–50 ms, release 20 ms–1.5 s (CC 109), makeup 0 to +24 dB |
 | EQ | LOW shelf 120 Hz, MID bell (Q 0.9) 200 Hz–5 kHz, HIGH shelf 5 kHz; each ±15 dB; CC 34–37 |
 | Filter | LP12, LP18, HP12, HP18, BP, NOTCH; 30 Hz–16 kHz; resonance Q 0.7–20; LFO ±4 octaves |
-| LFO | SINE, TRI, SAW, RAMP, SQR, S&H; 0.5–12 Hz or synced; FREE or KEY retrigger |
+| LFO | SINE, TRI, SAW, RAMP, SQR, S&H; 0.01–12 Hz or synced; FREE or KEY retrigger |
 | Tremolo / wah | PAN, TREM (SHAPE: sine to square, then an amp tremolo), WAH (the wah keeps the level); 0.5–12 Hz or synced. VIBES: its own motor, 0.5–10 Hz |
 | Phaser / chorus | Stereo phaser with feedback, stereo chorus; 0.25–6 Hz or synced |
 | Delay | DIG, ANA or TAPE (a tape echo); 20 ms–1.48 s or synced; FEEDBK independent of MIX, ANA and TAPE self-oscillating from FEEDBK ≈ 115 |

@@ -118,8 +118,8 @@ static void eng_set_type(uint32_t t)               /* the TYPE (params.c), any o
 }
 static int eng_is_bars(void) { return eng_want == ENG_BARS; }   /* the main loop's TYPE, not the ISR latch */
 
-/* ---- the pitch bend (main loop): the Rhodes only (rhodes.c rh_retune retunes the sounding tines in the next block
- * where the bend changed, a new note starts at it); VIBES and MARIMBA ignore it. +-2 semitones. v14: the 14-bit MIDI
+/* ---- the pitch bend (main loop): every TYPE (rhodes.c rh_retune retunes the sounding tines, bars.c bar_retune the
+ * sounding bars, in the next block where the bend changed; a new note starts at it; VIBES and MARIMBA from 0.9.17). +-2 semitones. v14: the 14-bit MIDI
  * value (8192 = centre; for an SMK-37 pitch wheel, 8192 + its bend in 1/4096 semitone). The table and rh_retune are
  * genkigenki's (PR #3, the SMK-37 pitch wheel) */
 #if FR_OWN                                      /* the plugin's own-code build: the table from tools/gen_bend_own.py */

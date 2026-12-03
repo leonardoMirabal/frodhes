@@ -61,6 +61,7 @@ enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB
 #include "fm1_guard.h"
 #if BOARD_SMK37
 #include "smk_input.h"                          /* keys with velocity, buttons, 8 encoders, LEDs, pads, faders, wheels */
+#include "smk_midi_tx.h"                        /* (Frodhes 0.9.17: the TRS MIDI OUT jack) */
 static void fm1_led_key_glow(uint32_t id, int on) { (void)id; (void)on; }   /* (no key LEDs: the pads glow) */
 #else
 #define FM1_SETTLE_US 100u                      /* the boot scan (OCT- for the rescue): 10 us read no key on an FM-1, the tick waits 100 too */
@@ -408,6 +409,9 @@ void fm1_timer5_irq(void)
     uint32_t t0 = fm1_ticks(), usb_due = sub == 0u;
     fm1_timer5_ack();
     fm1_input_tick();
+#if BOARD_SMK37
+    smk_midi_tx_tick();                         /* (Frodhes: the TRS MIDI OUT, a byte per 320 us) */
+#endif
 #if FELUCCA_UAC_PHASE
     {   /* (usb.c uac_tick: the ticks since the last one; an interrupts-off stretch folds several into this one) */
         uint32_t dt = t0 - last, n = 1;
@@ -867,6 +871,9 @@ void fm1_cstart(void)
     usb_start();
 #if FELUCCA_UART
     uart_midi_init();                           /* before TIMER5: PORTH read-modify-write */
+#endif
+#if BOARD_SMK37
+    smk_midi_tx_init();                         /* (Frodhes: before TIMER5, PORTC read-modify-write) */
 #endif
     fm1_timer5_start(isr_timer5, 4);
     fm1_guard_lock_top();

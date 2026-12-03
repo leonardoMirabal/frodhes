@@ -96,13 +96,15 @@ same; the ones with another printed name:
 | --- | --- | --- |
 | PATCH | HOME | PERFORM <-> the main page |
 | CHORD | EDIT | CHORD page; again: chord mode on / off |
-| PARA | ENV | PHASER page; again: on / off |
-| NOTE REPEAT | LFO | TREM/WAH page; again: on / off |
-| SCALE | SEL | DELAY page; again: on / off (arp HOLD) |
+| PARA | - | EQ page |
+| NOTE REPEAT | - | the arpeggiator's HOLD on / off (while the arpeggiator is on, or on the ARPEGGIO page; lit while it holds) |
+| SCALE | - | SCALE page (lit there) |
 | GLOBE | GLO | TEMPO -> SETUP -> MIDI -> DISPLAY |
 | BT | SAVE | save mode |
 
-FX, SEQ, PLAY, REC, ARP and OCT- / OCT+ are as on the FM-1 (hold one OCT button and press the other: octave 0). The screen's hints use the SMK's names.
+FX, SEQ, PLAY, REC, ARP and OCT- / OCT+ are as on the FM-1 (hold one OCT button and press the other: octave 0). The
+pads switch the effects (below), so the FM-1's ENV, LFO and SEL effect buttons have no SMK button. The screen's hints
+use the SMK's names.
 
 | Control | Does |
 | --- | --- |
@@ -115,7 +117,7 @@ FX, SEQ, PLAY, REC, ARP and OCT- / OCT+ are as on the FM-1 (hold one OCT button 
 | 37 keys | C3..C6 at OCTAVE 0 (the middle 27 are the FM-1's F3..G5), each at its own velocity |
 | faders, bank A | the instrument's first VOICE page (the electric piano types: TONE BARK BELL HAMMER, [VOICE 1/3](MANUAL.md#voice-13-and-23); VIBES / MARIMBA: STRIKE MALLET TUBE WEIGHT) |
 | faders, bank B | the four [PERFORM](MANUAL.md#perform) knobs (set them on [ASSIGN](MANUAL.md#assign)) |
-| pitch wheel | pitch bend, +-2 semitones (the electric piano types, as MIDI pitch bend; VIBES and MARIMBA ignore it) |
+| pitch wheel | pitch bend, +-2 semitones, on every TYPE (as MIDI pitch bend) |
 | mod wheel | more TREM/WAH depth on top of DEPTH, full at the top (VIBES: the motor's); switches it on if off, off again at rest |
 | pedal jack | sustain pedal, either polarity (plug it in before switching on) |
 
@@ -124,7 +126,8 @@ preset, a knob or MIDI moved it), so nothing jumps; until then the footer says w
 
 **Velocity.** A key's velocity comes from the keyboard's own factory curve, through the same touch curve as the FM-1's
 keys: KEY VEL is the velocity of a medium press, and TOUCH works as on the FM-1 (both on the
-[velocity page](MANUAL.md#voice-33-velocity), the last VOICE page).
+[velocity page](MANUAL.md#voice-33-velocity), the last VOICE page). A MIDI note from another keyboard (USB)
+plays even in loudness instead: velocity 1 the TYPE's softest, 127 its loudest, each step the same step in loudness.
 
 **The pads** (the top row is 1..8, the bottom row 9..16):
 
@@ -133,9 +136,11 @@ keys: KEY VEL is the velocity of a medium press, and TOUCH works as on the FM-1 
 | 1..7 | TYPE, in the ALGORITHM order: ST77, SUIT, FELT, DYNO, WHURLI, VIBE, MRMB | 9 | DRIVE on / off |
 | 8 | next preset (K4 PRESETS goes both ways) | 10 | COMP on / off |
 | | | 11 | FILTER on / off |
-| | | 12 | TREM/WAH on / off (VIBES: the motor) |
+| | | 12 | TREM/WAH on / off, on every TYPE (VIBES too: its motor is on the VOICE page) |
 | | | 13 / 14 / 15 | PHASER / CHORUS / DELAY on / off |
 | | | 16 | SUSTAIN: held, or a tap latches; one latch with REC (a tap on either lets go, a hold on either releases it) |
+
+Pads 9 to 15 also show the effect's page, so its knobs are on K5..K8 at once.
 
 Pad colours: dark orange off, light blue on, brighter while notes sound (DISPLAY **PAD GLOW**, K7: OFF keeps them
 steady). DISPLAY BRIGHTNESS dims the pads and the button LEDs too.
@@ -149,7 +154,16 @@ Everything in the [manual](MANUAL.md) applies, with these differences:
   (the FM-1's K1..K4). < > step through the pages; KNOB BANK held shows the panel check.
 - 37 keys, C3..C6 at OCTAVE 0, each at its own velocity: KEY VEL is the velocity of a medium press.
 - The pads, the faders (soft takeover), the pitch and mod wheels and the pedal jack, as above.
-- No TRS MIDI input: MIDI is USB only, and the MIDI page has no TRS IN card.
+- The TRS jack is MIDI **out** (there is no TRS MIDI input: MIDI in is USB only). Everything the SMK sends on
+  USB-MIDI also goes out of the TRS jack, on CHANNEL (channel 1 when ALL), with or without a computer: the notes
+  (keys, chord mode, arpeggiator, sequencer), the CC of every knob, fader, pad and button you move, the pitch wheel
+  (pitch bend) and the mod wheel (CC 1), and with CLOCK INT the MIDI clock with Start / Stop
+  ([MIDI out](MANUAL.md#12-midi)). The jack is slower than USB: a fast sweep sends fewer steps there (always the last
+  one), and never at the cost of a note. The MIDI page's **TRS OUT** card (K6, where the FM-1 has TRS IN) turns it
+  off. The jack is **TRS type A**: connect it with a type A TRS-to-DIN MIDI adapter. The jack's pin and setup were
+  found by genkigenki (M. Geisler); other firmwares play a synth with the same setup on the Pro (a type A cable) and
+  the Elite. A player has played a synth from the notes on the jack; the controllers, wheels and clock on it are not
+  yet tried on a unit, nor is the MKE-P37.
 - No LEDs on the keys: the DISPLAY page has PAD GLOW (the pads brighten while notes sound: ON / OFF) where the FM-1 has LEDS, and there is no DISPLAY 2 page (SUSTAIN LEDS): DISPLAY is the last page; BRIGHTNESS dims the pads and the button LEDs.
 
 ## For developers

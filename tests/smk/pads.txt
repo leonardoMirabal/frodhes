@@ -1,6 +1,6 @@
 # SMK-37 build only (make test-smk): the 16 pads are Frodhes' own controls (smk_pad_events, no notes). Hardware pads:
 # top row 0..7 (pads 1..8), bottom row 8..15 (9..16). 0..6 TYPE in ALGORITHM's order (4 WHURLI, 5 VIBES, 6 MARIMBA), 7 the next preset, 8 DRIVE, 9 COMP,
-# 10 FILTER, 11 TREM/WAH (VIBES: MOTOR), 12 PHASER, 13 CHORUS, 14 DELAY, 15 SUSTAIN (tests/smk/pedal.txt).
+# 10 FILTER, 11 TREM/WAH (every TYPE, VIBES too), 12 PHASER, 13 CHORUS, 14 DELAY, 15 SUSTAIN (tests/smk/pedal.txt).
 # p.0 TYPE, p.50 DRIVE's switch, p.33 / p.34 COMP's switch / THRESH, p.40 the filter's type, p.2 TREM/WAH, p.28 PHASER,
 # p.8 CHORUS, p.13 DELAY, p.54 MOTOR. "pad.N": its light, 0 off, 1 on, 2 on while sounding.
 100 expect state pad.0 1
@@ -66,6 +66,7 @@
 4350 pad 11 0
 4400 expect state p.2 1
 4400 expect state pad.11 1
+4400 expect state page TREM/WAH
 4500 pad 12 100
 4550 pad 12 0
 4600 expect state p.28 1
@@ -75,16 +76,23 @@
 4900 pad 14 100
 4950 pad 14 0
 5000 expect state p.13 1
-# VIBES: pad 12 is its MOTOR (on with the TYPE)
+# VIBES: pad 12 is TREM/WAH as on every TYPE (0.9.17, GitHub #66: the page it shows); the motor (on with the TYPE)
+# stays as it is (its switch is on the VOICE page)
 5100 pad 5 100
 5150 pad 5 0
 5200 expect state p.54 1
+5200 expect state p.2 1
+5250 btn 8
 5300 pad 11 100
 5350 pad 11 0
-5400 expect state p.54 0
+5400 expect state p.2 0
+5400 expect state p.54 1
 5400 expect state pad.11 0
+5400 expect state page TREM/WAH
 5500 pad 11 100
 5550 pad 11 0
+5600 expect state p.2 1
 5600 expect state p.54 1
+5600 expect state pad.11 1
 5700 shot
 5800 end

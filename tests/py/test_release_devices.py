@@ -62,7 +62,8 @@ def test_plans_match_the_table(row, pkgs, clos, tmp_path):
         record(recs, f"device-done-{t}.json", **{t: dict(sha256=rd.sha256(pkgs[t]), tiers=need, verdict="PASS")})
     pl = mk(files, pkgs, clos, [recs], null_proven=True)
     got = {t: v["minutes"] for t, v in pl["targets"].items()}
-    assert abs(got["fm1"] - fm) <= 5 and abs(got["move"] - mv) <= 5 and abs(pl["wall"] - wall) <= 5, (got, pl["wall"])
+    assert abs(got["fm1"] - fm) <= 5 and abs(got["move"] - mv) <= 5 and abs(pl["wall"] - sum(got.values())) <= 1, (got, pl["wall"])   # (the table's wall
+    # column is plan 6.6's at-once figure; the targets now run one after the other: the sum)
     for t in have:
         assert (pl["targets"][t]["reuse"] or not pl["targets"][t]["tiers"]) and not pl["targets"][t]["steps"]
 
@@ -72,7 +73,7 @@ def test_drift_guard_and_t2(pkgs, clos):
     DSP change gets T2 (release.py's suites), with it the null step, which is not available yet"""
     pl = mk(["README.md"], pkgs, clos, full=True)
     f, m = pl["targets"]["fm1"], pl["targets"]["move"]
-    assert abs(f["minutes"] - 95) <= 5 and abs(m["minutes"] - 45) <= 5 and f["tiers"] == ["T1", "T2"]
+    assert abs(f["minutes"] - 111) <= 5 and abs(m["minutes"] - 45) <= 5 and f["tiers"] == ["T1", "T2"]
     assert m["tiers"] == ["MIN", "MT1", "MT2"]
     names = [s.name for s in f["steps"]]
     assert names[:2] == ["install", "t1"] and "t2-marimba" in names and "t2-jack-marimba" in names
@@ -86,15 +87,16 @@ def test_drift_guard_and_t2(pkgs, clos):
 def test_move_steps(pkgs, clos, tmp_path):
     """shared app code alone: no Move device run (the FM-1 run and the host check it); an engine / the DSP: the
     Move's minimum, d2 over the tap with only the null test, the stress (CPU) and the restrike, HQ on and off; MT1
-    the whole d2; HQ adds the long restrike"""
+    the whole d2; HQ adds the long restrike. The install is followed by a reload (a new instance: the new engine.so)"""
     pl = mk(["firmware/src/notes.c"], pkgs, clos, out_dir=str(tmp_path))
     assert pl["targets"]["move"]["tiers"] == [] and pl["targets"]["move"]["steps"] == []
     pl = mk(["firmware/src/rhodes.c"], pkgs, clos, out_dir=str(tmp_path))
     st = pl["targets"]["move"]["steps"]
-    assert [s.name for s in st] == ["install", "min-hq1", "min-hq0"]
-    assert "--tests" in st[1].cmd and rd.MOVE_MIN_TESTS in st[1].cmd and "--hq" in st[1].cmd
+    assert [s.name for s in st] == ["install", "reload", "min-hq1", "min-hq0"]
+    assert st[1].cmd[-2:] == ["reload", "--go"]
+    assert "--tests" in st[2].cmd and rd.MOVE_MIN_TESTS in st[2].cmd and "--hq" in st[2].cmd
     pl = mk([HQ, "move/move_bridge.h"], pkgs, clos, out_dir=str(tmp_path))
-    assert [s.name for s in pl["targets"]["move"]["steps"]] == ["install", "mt1-hq1", "mt1-hq0", "hq-stress"]
+    assert [s.name for s in pl["targets"]["move"]["steps"]] == ["install", "reload", "mt1-hq1", "mt1-hq0", "hq-stress"]
 
 
 def test_reuse_rules(pkgs, clos, tmp_path):
@@ -124,7 +126,7 @@ def test_missing_package_stops(pkgs, clos):
 
 
 def test_run_parallel_locks_record(pkgs, clos, tmp_path, monkeypatch):
-    """both targets at once with stand-ins: the wall time is the longer plan's, not the sum; both locks are held
+    """both targets one after the other with stand-ins, the Move first (they share the USB-audio lock); both locks are held
     while the steps run and released after; the record has a section per target and the FM-1's at the top (what
     release.py --device-done reads)"""
     monkeypatch.setenv("FRODHES_LOCK_ROOT", str(tmp_path / "locks"))
@@ -140,12 +142,13 @@ def test_run_parallel_locks_record(pkgs, clos, tmp_path, monkeypatch):
     rec = rd.run(pl, str(tmp_path / "out"), runner, say=lambda m: None)
     dt = time.time() - t0
     n = sum(len(v["steps"]) for v in pl["targets"].values())
-    assert dt < 0.3 * n - 0.25, dt                                       # (in parallel: under the sum)
+    assert dt >= 0.3 * n - 0.05, dt                                      # (one after the other: the sum)
+    assert [x[1] for x in seen][:2] == ["install", "reload"]               # (the Move first)
     assert lk["held"] == [True, True]
     assert not os.path.isdir(rd.lock.lock_dir("DEVICE")) and not os.path.isdir(rd.lock.lock_dir("MOVE"))
     assert rec["fm1"]["verdict"] == rec["move"]["verdict"] == "PASS"
     assert rec["fm1"]["sha256"] == rd.sha256(pkgs["fm1"]) and rec["fm1"]["tiers"] == ["T1"]
-    assert rec["move"]["tiers"] == ["MIN", "MT1"] and len(rec["move"]["runs"]) == 3
+    assert rec["move"]["tiers"] == ["MIN", "MT1"] and len(rec["move"]["runs"]) == 4
     assert rd.code_of(rec) == 0
 
 
@@ -154,7 +157,7 @@ def test_a_failure_ends_its_target_only(pkgs, clos, tmp_path, monkeypatch):
     pl = mk(["move/move_bridge.h"], pkgs, clos)
     rec = rd.run(pl, str(tmp_path / "out"), rd.fake_runner({"mt1-hq1"}), say=lambda m: None)
     m = rec["move"]
-    assert m["verdict"] == "FAIL" and m["tiers"] == [] and len(m["runs"]) == 2       # (min-hq0 never ran)
+    assert m["verdict"] == "FAIL" and m["tiers"] == [] and len(m["runs"]) == 3       # (install, reload, mt1-hq1; mt1-hq0 never ran)
     assert rec["fm1"]["verdict"] == "PASS" and rd.code_of(rec) == 1
 
 

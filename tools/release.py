@@ -969,7 +969,9 @@ class Release:
         rec = json.load(open(self.a.device_done))
         d = rec.get("fm1", rec)                        # (a section per target; the old flat form is the FM-1's)
         pending = [f"{k}: verdict {sec.get('verdict')!r}" for k, sec in (("fm1", d), ("move", rec.get("move") or {}))
-                   if "verdict" in sec and sec.get("verdict") != "PASS"]
+                   if "verdict" in sec and sec.get("verdict") != "PASS"
+                   and not (sec.get("verdict") == "REUSED" and sec.get("reused_from"))]   # (release_devices.py
+        # reuses only a PASS record on the same sha256 and tiers: REUSED with its source is passed; 0.9.17 stopped)
         if d.get("sha256") != self.sha:
             raise Stop(f"--device-done {self.a.device_done}: sha256 {d.get('sha256')} is not the release build's {self.sha}")
         need = [t for t in self.tiers()["need"] if t != "T0"]       # (T0: step 3, in this run)

@@ -68,7 +68,8 @@ RULES = [
      (USB2,), "the platform: the ISRs, the clocks, the memory map (every scenario rides on it)"),
     # (the app's glue, not its DSP: the voices and effects are rhodes.c / bars.c / fx.c, and Gate R on the host
     # proves every render byte-identical, so the full scans wait for a DSP change)
-    ("app", ["firmware/src/frodhes.c", "firmware/src/frodhes_smk.h", "firmware/src/libc.c", "firmware/src/fr_cold.h"], ALL, (), (USB2,),
+    ("app", ["firmware/src/frodhes.c", "firmware/src/frodhes_smk.h", "firmware/src/libc.c", "firmware/src/fr_cold.h",
+             "firmware/src/ext_vel.h"], ALL, (), (USB2,),
      "the app's glue: the audio ISR's wiring, the main loop, the MIDI CC map"),
     ("engine:rhodes", ["firmware/src/rhodes.c", "firmware/gen/rhodes_tables.h", "firmware/gen/rhodes_phim.h", "firmware/gen/rh_tone_g.h",
                        "firmware/gen/rh_tone_b.h", "firmware/gen/rh_velmap.h", "firmware/gen/rh_velmap_mk.h", "firmware/gen/rh_drive_mk.h",
@@ -94,7 +95,8 @@ RULES = [
             "firmware/src/aatext.c", "firmware/src/gfx.c", "firmware/src/lcd.c", "firmware/gen/*font*.h"],
      (3, 4, 5), (), (SHOTS,), "the panel, the parameters, the presets, the screen"),
     ("notes", ["firmware/src/notes.c", "firmware/src/arp.c", "firmware/src/seq.c", "firmware/src/tempo.c", "firmware/src/scales_own.h",
-               "firmware/src/midi_uart.c"], (1, 3), (), (SEQ,), "the notes, the arp, the sequencer, the tempo, MIDI in"),
+               "firmware/src/midi_uart.c", "firmware/src/midi_out.c", "firmware/src/midi_out.h"], (1, 3), (), (SEQ,),
+     "the notes, the arp, the sequencer, the tempo, MIDI in and out"),
     ("update", ["firmware/src/ota.c", "firmware/src/recovery.c", "firmware/src/bootguard.h", "firmware/loader/*"],
      (5,), (), (), "the update / recovery path and the loader"),
     ("build", ["build.sh", "tools/build.py"], ALL, (), (), "the firmware build itself (flags, sections, checks)"),

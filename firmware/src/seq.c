@@ -176,12 +176,14 @@ FR_COLD static void seq_clear(void)
     for (n = 0; n < 128u; n++) rec_start[n] = 0xFFFFu, rec_sus[n] = 0;
     sq_n = 0;
     sq_changed();
+    mo_act(43);                                         /* (MIDI out: CC 43, unless CC 43 came in: midi_out.h) */
 }
 FR_COLD static uint32_t seq_undo(void)                          /* the last pass recorded goes: how many notes */
 {
     uint32_t i, j, got = 0, best = 256u;
     uint8_t hi = 0;
     if (!sq_n) return 0;
+    mo_act(44);                                         /* (MIDI out: CC 44, as CLEAR's) */
     for (i = 0; i < sq_n; i++) {                        /* the most recent pass: the take closest behind sq_take */
         uint32_t d = (uint8_t)(sq_take - sq_ev[i].take);
         if (d < best) { best = d; hi = sq_ev[i].take; }

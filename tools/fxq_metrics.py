@@ -92,7 +92,7 @@ def metrics():
     for typ, name in ((1, "LP12"), (5, "BP")):
         M[f"filter ctl {name} lfo-sine fast"] = lambda e, typ=typ: ctl(seg(render(e, "filter", 3, "sine:2000:8000", f"FL_TYPE={typ}", "FL_FREQ=90", "FL_RESO=70", "FL_LFO=127", "LFO_SHAPE=0", "LFO_RATE=127")[0], 0.5), 2000)
         M[f"filter ctl8 {name} lfo-sine fast"] = lambda e, typ=typ: ctl(seg(render(e, "filter", 3, "sine:2000:8000", f"FL_TYPE={typ}", "FL_FREQ=90", "FL_RESO=70", "FL_LFO=127", "LFO_SHAPE=0", "LFO_RATE=127")[0], 0.5), 2000, rate=FS / 8, ks=(1, 2))
-        M[f"filter ctl {name} lfo-tri mid"] = lambda e, typ=typ: ctl(seg(render(e, "filter", 3, "sine:2000:8000", f"FL_TYPE={typ}", "FL_FREQ=90", "FL_RESO=100", "FL_LFO=100", "LFO_SHAPE=1", "LFO_RATE=80")[0], 0.5), 2000)
+        M[f"filter ctl {name} lfo-tri mid"] = lambda e, typ=typ: ctl(seg(render(e, "filter", 3, "sine:2000:8000", f"FL_TYPE={typ}", "FL_FREQ=90", "FL_RESO=100", "FL_LFO=100", "LFO_SHAPE=1", "LFO_RATE=106")[0], 0.5), 2000)
     M["filter tail BP reso127"] = lambda e: float(np.abs(seg(render(e, "filter", 3, "burst:500:20000:1000", "FL_TYPE=5", "FL_FREQ=60", "FL_RESO=127")[0], 2.5)).max())
     M["phaser ctl 3k fast"] = lambda e: ctl(seg(render(e, "phaser", 3, "sine:3000:8000", "PH_SW=1", "PH_DEPTH=127", "PH_SPEED=127", "PH_FDBK=64")[0], 0.5), 3000)
     M["phaser tail"] = lambda e: float(np.abs(seg(render(e, "phaser", 3, "burst:300:20000:1000", "PH_SW=1", "PH_DEPTH=127", "PH_SPEED=60", "PH_FDBK=127")[0], 2.5)).max())

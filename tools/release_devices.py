@@ -47,7 +47,6 @@ import os
 import subprocess
 import sys
 import tarfile
-import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,7 +62,7 @@ MOVE_TARBALL = os.path.join("build", "move", "frodhes-module.tar.gz")
 MOVE_SRC = os.path.join("build", "move", "frodhes")
 # the minutes of each step (estimates: the FM-1's from AGENTS.md section 5 and the 0.9.6 / 0.9.7 runs; the Move's
 # from the d2 runs of 2026-10-28, 13.6 min with HQ on and 11.5 min off; refined by the first rehearsal, M7-05)
-MIN = {"fm1-install": 3, "fm1-t1": 20, "fm1-t2": 70, "fm1-null": 7,
+MIN = {"fm1-install": 3, "fm1-t1": 20, "fm1-t2": 70, "fm1-t2-marimba": 25, "fm1-null": 7,
        "move-install": 3, "move-min-hq1": 6, "move-min-hq0": 4, "move-mt1-hq1": 14, "move-mt1-hq0": 12,
        "move-hq-stress": 5, "move-mt2-lite": 15}
 MOVE_MIN_TESTS = "usb-host,usb-stress,usb-restrike"   # the release minimum: the tap's null test, the crackle + CPU
@@ -156,7 +155,8 @@ def fm1_steps(ver, fw, need, py):
     import release as rl
     q = lambda c: " ".join(c)                                   # noqa: E731
     s = [Step("install", f"echo y | {py} tools/fm1_install.py {fw}", MIN["fm1-install"], "T1"),
-         Step("t1", [py, "tools/hil_scan.py", "--tier", "must"], MIN["fm1-t1"], "T1")]
+         Step("t1", [py, "tools/hil_scan.py", "--tier", "must", "--fwsc", fw], MIN["fm1-t1"], "T1")]   # (the update row
+                                                                                     # installs the release package)
     if need["null"]:
         s.append(Step("null", None, MIN["fm1-null"], "T2",
                       why="the FM-1's null-test capture (M1-26): device_null.py judges WAVs only"))
@@ -168,7 +168,9 @@ def fm1_steps(ver, fw, need, py):
                           check=lambda o, e=e: rl.check_cpu(e, o)))
         s += [Step("t2-scan", [py, "tools/hil_scan.py", "--only", rl.SCAN_SET], per, "T2"),
               Step("t2-vibes-vel", [py, "tools/hil_scan.py", "--only", "vibes_vel", "--source", "both"], per, "T2"),
-              Step("t2-marimba", [py, "tools/hil_scan.py", "--marimba", "--source", "both"], per, "T2",
+              Step("t2-marimba", [py, "tools/hil_scan.py", "--marimba", "--source", "both"], MIN["fm1-t2-marimba"],
+                   "T2",                         # (its own: the whole marimba scan takes ~25 min, marimba_fx alone
+                                                 # 642 s; the 70 / n share timed out at 21 min, 0.9.17)
                    check=lambda o: rl.check_marimba_scan(
                        json.load(open(os.path.join(ROOT, "build", "hil", "marimba-report.json"))))),
               Step("t2-sampleback", [py, "tools/vib_sampleback.py", "--engine", "marimba"], per, "T2",
@@ -184,7 +186,8 @@ def fm1_steps(ver, fw, need, py):
 def move_steps(need, py, out_dir):
     d2 = lambda hq, *x: [py, "tools/move_hil.py", "d2", "--path", "tap", "--hq", str(hq), "--go",  # noqa: E731
                          "--out", os.path.join(out_dir, f"move-d2-hq{hq}" + ("-" + x[0] if x else "")), *x[1:]]
-    s = [Step("install", [py, "tools/move_install.py", "install", "--go"], MIN["move-install"], "MIN")]
+    s = [Step("install", [py, "tools/move_install.py", "install", "--go"], MIN["move-install"], "MIN"),
+         Step("reload", [py, "tools/move_install.py", "reload", "--go"], 1, "MIN")]   # (a new instance: the new engine)
     if "MT1" in need["tiers"]:
         s += [Step("mt1-hq1", d2(1), MIN["move-mt1-hq1"], "MT1"), Step("mt1-hq0", d2(0), MIN["move-mt1-hq0"], "MT1")]
     else:
@@ -243,13 +246,13 @@ def plan(ver, files, pkgs, records, full=False, null_proven=False, py=None, out_
             steps = move_steps(nd, py, out_dir or os.path.join(ROOT, "build", "release-devices"))
         out["targets"][t] = dict(sha256=sha, package=p, tiers=nd["tiers"], reuse=path, reused=sec, steps=steps,
                                  minutes=round(sum(s.minutes for s in steps), 1), why=nd["why"])
-    out["wall"] = max(v["minutes"] for v in out["targets"].values())
+    out["wall"] = sum(v["minutes"] for v in out["targets"].values())     # (one after the other: see run)
     return out
 
 
 def plan_lines(pl):
     ls = [f"release {pl['version']}: the device plan ({pl['files']} changed file(s)); wall about {pl['wall']:.0f} min "
-          f"(the longer target; both run at once)"]
+          f"(the targets one after the other, the Move first)"]
     for t, v in pl["targets"].items():
         ls.append(f"{NAMES[t]:5s} {rel(v['package'])} sha256 {v['sha256'][:16]}..., tiers "
                   f"{'+'.join(v['tiers'])} ({v['why']})")
@@ -343,15 +346,11 @@ def run(pl, out_dir, runner, say=print, lock_root=None):
             except SystemExit:
                 raise RuntimeError(f"the {NAMES[t]} is locked ({lk.dir}): {lk.owner()}")
             held.append(lk)
-        res, ths = {}, []
-        for t in todo:
-            th = threading.Thread(target=lambda t=t: res.__setitem__(
-                t, run_target(t, pl["targets"][t], out_dir, runner, say)))
-            th.start()
-            ths.append(th)
-        for th in ths:
-            th.join()
-        secs.update(res)
+        # (one after the other, the Move first (its battery): both targets' suites take the one USB-audio lock, so
+        # at once they only queued, and a step's timeout counted its wait: 0.9.17's Move mt1-hq0 timed out after
+        # 36 min waiting for the FM-1's T1 and T2 without playing a note)
+        for t in sorted(todo, key=lambda t: t != "move"):
+            secs[t] = run_target(t, pl["targets"][t], out_dir, runner, say)
     finally:
         for lk in held:
             lk.release()

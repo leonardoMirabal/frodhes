@@ -273,7 +273,7 @@ def test_lfo_rate(eng):
     chord = (36, 43, 48, 55, 60, 64, 67, 72)
     base = ENGINES[eng] + CLEAN + PEDAL + [cc(30, 70, 20), cc(31, 74, 60), cc(33, 75, 0)]
     ref = run(f"ds-lfo-ref-{eng}", base + [cc(32, 72, 0)] + restruck(chord, vel=70), 10500)
-    for v in (10, 60, 127):
+    for v in (75, 97, 127):                       # (#68: 0.66, 2.2 and 12 Hz, the old 10, 60 and 127)
         w = run(f"ds-lfo{v}-{eng}", base + [cc(32, 72, 100), cc(34, 76, v), "100 dump"] + restruck(chord, vel=70), 10500)
         txt = w.state(100)[f"card.{PG['LFO']}.1"]
         feat, fps = band_over(w.seg(0.5, 10.2), ref.seg(0.5, 10.2))

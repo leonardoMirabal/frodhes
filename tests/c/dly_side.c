@@ -120,6 +120,16 @@ void P(get)(dly_st_t *s)
     memcpy(s->dt, dly_dt, sizeof s->dt);
     memcpy(s->fbv, dly_fbv, sizeof s->fbv);
 }
+#if DLY_PRE && !defined(SIDE_NEW)
+/* fx.c's DLY_PRE (dly_tape.c): the chunk's reads start where the block's reads stopped (the chunk before's end: o);
+ * every other call has them run ahead first (dly_rd_c, as core 1's idle does), the same integers either way */
+#define DLY_PRE_AT(a, tape) do { dly_pr.rd = (a)->o; \
+        if (((a)->o >> 5) & 1u) dly_rd_c((a)->o, (a)->e, (a)->n, tape, (a)->target, (a)->col, (a)->fb); } while (0)
+#elif DLY_PRE
+#define DLY_PRE_AT(a, tape) (dly_pr.rd = (a)->o)
+#else
+#define DLY_PRE_AT(a, tape) ((void)0)
+#endif
 static __attribute__((noinline)) void s5(const dly_args_t *a, int32_t *L, int32_t *R)
 {
     dly_fade(L, R, a->n, a->mode, a->msk, a->sg16, a->target, a->col, a->fb, a->wet, a->dgt, a->gs);
@@ -127,11 +137,13 @@ static __attribute__((noinline)) void s5(const dly_args_t *a, int32_t *L, int32_
 static __attribute__((noinline)) void s6(const dly_args_t *a, int32_t *L, int32_t *R)
 {
     fxc_o = a->o; fxc_e = a->e;
+    DLY_PRE_AT(a, 0);
     dly_loop_cd(L, R, a->n, a->target, a->col, a->fb, a->wet, a->dgt);
 }
 static __attribute__((noinline)) void s7(const dly_args_t *a, int32_t *L, int32_t *R)
 {
     fxc_o = a->o; fxc_e = a->e;
+    DLY_PRE_AT(a, 1);
     dly_loop_ca(L, R, a->n, a->target, a->col, a->fb, a->wet, a->dgt);
 }
 static __attribute__((noinline)) void s8(const dly_args_t *a, int32_t *L, int32_t *R)

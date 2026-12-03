@@ -10,3 +10,20 @@ display
 leds_scale
 # ... nor DISPLAY 2 (SUSTAIN LEDS): the SMK-37 skips that page (tests/smk/smk_pages.txt)
 sus_leds
+# The FM-1's LFO / SEL / ENV buttons (the effect shortcuts and their lights): on the SMK-37 these are NOTE REPEAT
+# (arp HOLD), SCALE (the SCALE page) and PARA (the EQ page) from 0.9.17, GitHub #66; the pads 9..15 switch the
+# effects (tests/smk/smk_buttons.txt, pads.txt)
+arp_buttons
+arp
+buttons
+fx_panel
+midi
+panic
+perform_wake
+perform
+state
+twkind_off
+ui_panel
+ui_presets
+vibes_motor_page
+wah_shape

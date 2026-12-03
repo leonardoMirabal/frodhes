@@ -1,4 +1,4 @@
-# MIDI pitch bend (0xE0, +-2 semitones): the Rhodes engine only (engine.c eng_bend_set, rhodes.c rh_retune).
+# MIDI pitch bend (0xE0, +-2 semitones): every TYPE (engine.c eng_bend_set; rhodes.c rh_retune, bars.c bar_retune: 0.9.17, #63).
 # tests/py/test_pitch_bend.py measures the pitch; this script checks the state: the MIDI CHANNEL filter, CC 121, the
 # USB cable out, a preset change, a TYPE change to VIBES and back.
 100 midi 0x90 60 100
@@ -26,7 +26,7 @@
 1210 expect state bend 4096
 1220 expect state preset 1
 1300 expect rms > -60
-# TYPE VIBES (CC 79 0): the bend is kept, VIBES plays unbent; back on the Rhodes (CC 80 0) it bends again
+# TYPE VIBES (CC 79 0): the bend is kept and VIBES plays it bent too (0.9.17, #63); back on the Rhodes (CC 80 0) it still bends
 1400 midi 0x80 60 0
 1500 midi 0xB0 79 0
 1600 midi 0x90 64 100

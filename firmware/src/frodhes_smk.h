@@ -13,7 +13,7 @@
  *               Each key strikes at its own velocity (the unit's factory curve, smk_input.h) through the touch curve
  *               (smk_vel): KEY VEL is a medium press, as on the FM-1 with key velocity
  *   pads        top row 1..7 the TYPE (ST77 SUIT FELT DYNO WHURLI VIBE MRMB), 8 the next preset (K4 PRESETS: both ways); bottom row
- *               9 DRIVE, 10 COMP, 11 FILTER, 12 TREM/WAH (VIBES: its MOTOR), 13 PHASER, 14 CHORUS, 15 DELAY on / off,
+ *               9 DRIVE, 10 COMP, 11 FILTER, 12 TREM/WAH (every TYPE), 13 PHASER, 14 CHORUS, 15 DELAY on / off,
  *               16 SUSTAIN (held: down; a tap latches, as REC). Lights: off dark orange, on light blue, bright while
  *               sounding; at DISPLAY BRIGHTNESS
  *   faders      FADER BANK switches (its light: bank B). A: the engine's first VOICE page (Rhodes TONE BARK BELL
@@ -137,6 +137,9 @@ FR_COLD static void smk_fx_switch(uint32_t k)          /* TREM/WAH, CHORUS, DELA
 }
 FR_COLD static void smk_pad_hit(uint32_t p)
 {
+    static const uint8_t PG[7] = {PG_DRIVE, PG_COMP, PG_FILTER, PG_TREM, PG_PHA, PG_CHO, PG_DELAY};   /* SP_DRIVE.. */
+    if (p >= SP_DRIVE && p <= SP_DLY && ui_page != PG[p - SP_DRIVE]) ui_goto(PG[p - SP_DRIVE]);   /* pads 9..15: the
+                                               * effect on / off and its page shown (0.9.17, GitHub #66) */
     if (p < SMK_TYPE_PADS) {                   /* the TYPE, as ALGORITHM sets it */
         type_pick((int32_t)TYPE_ORDER[p]);
         ui_say_big(N_TYPE_LONG[PV(P_TYPE)]);
@@ -158,11 +161,8 @@ FR_COLD static void smk_pad_hit(uint32_t p)
         if (PV(P_FL_TYPE)) { smk_mem_flt = (uint8_t)PV(P_FL_TYPE); param_set(P_FL_TYPE, 0); }
         else param_set(P_FL_TYPE, smk_mem_flt ? smk_mem_flt : 2);
         smk_say_onoff("FILTER", PV(P_FL_TYPE) != 0);
-    } else if (p == SP_TREM && TYPE_HAS_MOTOR(PV(P_TYPE))) {   /* VIBES: its motor */
-        param_set(P_MOT_ON, !PV(P_MOT_ON));
-        set.mot_user_off = !PV(P_MOT_ON);
-        smk_say_onoff("MOTOR", PV(P_MOT_ON) != 0);
-    } else if (p >= SP_TREM && p <= SP_DLY)
+    } else if (p >= SP_TREM && p <= SP_DLY)    /* (pad 12: TREM/WAH on every TYPE, VIBES too: the page it shows; the
+                                                * motor is on VIBES' VOICE page, 0.9.17, GitHub #66) */
         smk_fx_switch(p == SP_TREM ? 0u : p == SP_PHA ? 3u : p == SP_CHO ? 1u : 2u);
     ui_mark(E_CARDS);
     ui_mark(E_HEADER);
@@ -330,8 +330,20 @@ FR_COLD static void smk_poll(void)
 /* ---- the SMK's own buttons, before the FM-1's reach sustain_button / ui_input; their bits are cleared here */
 FR_COLD static void smk_buttons(uint32_t *pressed, uint32_t *released)
 {
-    uint32_t b = *pressed, mine = 1u << BTN_KNOB_BANK | 1u << BTN_FADER_BANK | 1u << BTN_LEFT | 1u << BTN_RIGHT;
+    uint32_t b = *pressed, mine = 1u << BTN_KNOB_BANK | 1u << BTN_FADER_BANK | 1u << BTN_LEFT | 1u << BTN_RIGHT |
+                                  SMK_BTN_OWN;
     if (b & mine && ui_splash_on) ui_splash_t = fm1_ms - UI_SPLASH_MS;   /* (any touch ends the start screen) */
+    if (!pr_save_mode && !smk_panel_on) {      /* 0.9.17 (GitHub #66): the pads switch the effects, so these three
+                                                * buttons no longer do: NOTE REPEAT = the arpeggiator's HOLD (the FM-1's
+                                                * SEL while the arp is on or on ARPEGGIO), SCALE = the SCALE page,
+                                                * PARA = the EQ page (no pad of its own) */
+        if (b >> BTN_LFO & 1u) {
+            if (sel_is_hold()) { arp_hold_toggle(); ui_say(ARP_HOLD ? "HOLD ON" : "HOLD OFF"); ui_changed(); ui_mark(E_FOOTER); }
+            else ui_say("HOLD: ARP IS OFF");
+        }
+        if (b >> BTN_SEL & 1u && ui_page != PG_SCALE) ui_goto(PG_SCALE);
+        if (b >> BTN_ENV & 1u && ui_page != PG_EQ) ui_goto(PG_EQ);
+    }
     if (b >> BTN_FADER_BANK & 1u) {
         smk_bank ^= 1u;                        /* a new bank: every fader takes over again (smk_faders) */
         ui_say(smk_bank ? "FADERS B: PERFORM" : "FADERS A: VOICE");
@@ -366,12 +378,14 @@ FR_COLD static void smk_leds(void)
     smk_pad_rgb(SP_DRIVE, PV(P_DRV_SW) && PV(P_DRIVE), (int)fx);
     smk_pad_rgb(SP_COMP, PV(P_CMP_SW) != 0, (int)fx);
     smk_pad_rgb(SP_FILTER, PV(P_FL_TYPE) != 0, (int)fx);
-    smk_pad_rgb(SP_TREM, TYPE_HAS_MOTOR(PV(P_TYPE)) ? PV(P_MOT_ON) != 0 : PV(P_TW_SW) != 0, (int)fx);
+    smk_pad_rgb(SP_TREM, PV(P_TW_SW) != 0, (int)fx);
     smk_pad_rgb(SP_PHA, PV(P_PH_SW) != 0, (int)fx);
     smk_pad_rgb(SP_CHO, PV(P_CP_SW) != 0, (int)fx);
     smk_pad_rgb(SP_DLY, PV(P_DL_SW) != 0, (int)fx);
     smk_pad_rgb(SP_SUS, sus_held || sus_latched || smk_sus, (int)snd);
-    smk_btn_leds = (uint32_t)(smk_bank != 0u) << BTN_FADER_BANK | (fm1_in.buttons >> BTN_KNOB_BANK & 1u) << BTN_KNOB_BANK |
+    smk_btn_leds = (uint32_t)(sel_is_hold() && ARP_HOLD) << BTN_LFO | (uint32_t)(ui_page == PG_SCALE) << BTN_SEL |
+                   (uint32_t)(ui_page == PG_EQ) << BTN_ENV |   /* (SMK_BTN_OWN: HOLD, on SCALE, on EQ) */
+                   (uint32_t)(smk_bank != 0u) << BTN_FADER_BANK | (fm1_in.buttons >> BTN_KNOB_BANK & 1u) << BTN_KNOB_BANK |
                    (uint32_t)(pos > 0u) << BTN_LEFT | (uint32_t)(pos + 1u < pg_count()) << BTN_RIGHT;
     padled_flush();                            /* (only when a colour changed; between LCD transfers) */
 }

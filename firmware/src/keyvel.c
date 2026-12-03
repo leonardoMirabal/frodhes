@@ -196,6 +196,7 @@ static struct {
     uint8_t vel[KV_NK];                 /* the velocity of each key kv_keys starts */
     uint32_t ctx_q8, ctx_t;             /* CONTEXT: the analog keys' recent velocity x 256, and when last */
     uint8_t ctx_have, last_vel, report, mode;   /* report: CC 41 8 / 9; mode: KV_DEV_* 0..4 */
+    uint8_t ext_raw;                    /* CC 41 10 / 11: external MIDI velocity raw (no TOUCH: the engine tests) */
     uint16_t n_notes, n_buttons;        /* developer, since the mode was set: key presses, button presses */
     uint16_t n_analog, n_fallback;      /* presses that got their reading, and the analog ones that did not */
 } kvm KV_BSS(kvm);
@@ -397,6 +398,7 @@ FR_COLD static void kv_dev_cc(uint32_t cc, uint32_t v)
     }
     if (cc != KV_CC_MODE) return;
     if (v == KV_DEV_REPORT_ON || v == KV_DEV_REPORT_OFF) { kvm.report = v == KV_DEV_REPORT_ON; return; }
+    if (v == KV_DEV_EXTRAW_ON || v == KV_DEV_EXTRAW_OFF) { kvm.ext_raw = v == KV_DEV_EXTRAW_ON; return; }
     if (v == KV_DEV_WAIT1 || v == KV_DEV_WAIT1 + 1u) { kv.wait = (uint8_t)(v - KV_DEV_WAIT1 + 1u); return; }
     if (v == KV_DEV_FLOORS) { for (i = 0; i < KV_NA; i++) kvm.floor_[i] = 0; return; }
     if (v < KV_DEV_NMODE) {             /* a mode: the counters start again */

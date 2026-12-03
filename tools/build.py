@@ -265,6 +265,10 @@ def build_app():
             # audio reads (the KHLON drive's, the voices') keep their cache sets when the code before them changes)
             ro = [n for n in names if n.startswith(".rodata")]
             names = [n for n in names if not n.startswith(".rodata")]
+            # (a line ".rodata.BOARD @ADDR" is that board's own pin, in place of the plain ".rodata" line: the SMK-37's
+            # main loop is larger, so its pin sits one cache way (4096 B) later, the tables on the same cache sets)
+            ro = [n for n in ro if n.split(None, 1)[0] == f".rodata.{BOARD}"] or \
+                 [n for n in ro if n.split(None, 1)[0] == ".rodata"]
             txt = txt.replace("KEEP(*(.text.app_audio)) " + k, "KEEP(*(.text.app_audio)) . = 0x12E0; " + k +
                               "".join(f" . = . + {int(n[1:])};" if n.startswith("+") else f" *(.text.{n})"
                                       for n in names if n))

@@ -42,7 +42,7 @@ FR_COLD static int arp_on(void) { return ARP_MODE != ARP_OFF; }
 
 FR_COLD static void arp_stop_note(void)
 {
-    if (arp_playing < 128u) { eng_q(EV_NOTE_OFF, arp_playing, 0); midi_send(0x80 | MIDI_OUT_CH, arp_playing, 0); }
+    if (arp_playing < 128u) { eng_q(EV_NOTE_OFF, arp_playing, 0); mo_send(0x80 | MIDI_OUT_CH, arp_playing, 0); }
     arp_playing = 255;
 }
 
@@ -138,7 +138,7 @@ FR_COLD static void arp_poll(void)
         uint32_t v, n = arp_next(&v);                                  /* each note at its own key's velocity */
         arp_step_no = step;
         arp_stop_note();
-        eng_q(EV_NOTE_ON, n, v); midi_send(0x90 | MIDI_OUT_CH, n, v);
+        eng_q(EV_NOTE_ON, n, v); mo_send(0x90 | MIDI_OUT_CH, n, vel_out(v));
         arp_playing = (uint8_t)n;
         arp_off_t = now + unit_ms10 * ARP_GATE / 1000u - (ARP_GATE >= 100u ? 2u : 0u);
     }

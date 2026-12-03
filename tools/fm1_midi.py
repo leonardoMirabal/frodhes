@@ -11,6 +11,11 @@ set to CHANNEL 8 (the user's own set-up) hears it as well. FRODHES_MIDI_CH=1..16
     rotate(b)             raw MIDI bytes moved from channel c to c + (channel - 1) (mod 16): a stream whose main
                           channel is 1 (the monkey's) keeps its spread of channels but plays mainly on the channel.
 
+ChannelOut also sends CC 41 10 when it opens: the FM-1 then plays external note velocities raw, not through TOUCH and
+KEY VEL (0.9.17's default), so the tools measure the engine at the velocities they send, as the host tests do
+(tests/host.c). FRODHES_EXTCURVE=1 skips it: the notes go through TOUCH, as a player's keyboard. Not saved; a unit
+before 0.9.17 ignores it.
+
 The FM-1 answers its developer CCs (116 ...) on channel 1 whatever its CHANNEL: the readers ignore the channel."""
 import os
 
@@ -32,6 +37,11 @@ def channel(env=None):
     return ch
 
 
+def _mido():
+    import mido
+    return mido
+
+
 class ChannelOut:
     """a MIDI output whose channel messages go out on one channel (1-based ch; default channel())"""
 
@@ -39,6 +49,8 @@ class ChannelOut:
         self.raw = getattr(port, "raw", port)
         self.ch = channel() if ch is None else int(ch)
         self.name = getattr(self.raw, "name", "?")
+        if not os.environ.get("FRODHES_EXTCURVE"):
+            self.send(_mido().Message("control_change", control=41, value=10))   # (keyvel.h KV_DEV_EXTRAW_ON)
 
     def send(self, msg):
         self.raw.send(msg.copy(channel=self.ch - 1) if hasattr(msg, "channel") else msg)

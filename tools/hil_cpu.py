@@ -52,7 +52,7 @@ app_audio and uac_service in the render, was never in the numbers before); --no-
 (the counters then stay 0 and say only that).
 --bend-sweep: while every scenario plays (and idles), a MIDI pitch bend (0xE0) every 5 ms sweeps -2 .. +2 semitones
 and back (a triangle, 0.5 s each way): each block where the bend changed retunes every sounding Rhodes tine (rhodes.c
-rh_retune), so with --worst this is the bend's CPU gate (VIBES / MARIMBA ignore the bend: their numbers must not move).
+rh_retune) or VIBES / MARIMBA bar (bars.c bar_retune, at the block's end), so with --worst this is the bend's CPU gate.
 The bend goes back to 0 after each scenario.
 --cc-sweep CC[:LO:HI:STEP_MS] (default LO 0, HI 127, STEP_MS 5): the same for a control change: while every scenario
 plays (and idles), CC moves LO .. HI and back (a triangle, 0.5 s each way), one message every STEP_MS ms (only when its

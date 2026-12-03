@@ -278,7 +278,7 @@ static int32_t bar_nz_strike(uint32_t vel)          /* the contact noise a strik
 typedef struct {
     volatile uint8_t ok;                                /* 1: the stamp and the pairs below are whole */
     uint8_t n, ty;                                      /* the key (n - BAR_KEY_LO, clamped as bar_init does), the type */
-    int32_t t, kd, kr;                                  /* rh_tune_t, bar_k_decay, bar_k_rel */
+    int32_t t, kd, kr, b;                               /* rh_tune_t, bar_k_decay, bar_k_rel; the bend the pairs are at */
     int32_t c[BAR_NM][4];                               /* each mode's e0, eps0, e1, eps1 (modes without th: unused) */
 } bar_cc_t;
 static bar_cc_t bar_cc[32] RH_OWN_SECTION(BAR_CC_SEC);
@@ -296,16 +296,17 @@ static void bar_cc_fill(uint32_t slot, uint32_t note)  /* main loop (eng_post): 
     uint32_t n = note < BAR_KEY_LO ? BAR_KEY_LO : note > BAR_KEY_LO + BAR_NKEY - 1u ? BAR_KEY_LO + BAR_NKEY - 1u : note;
     const bar_type_t *ty = &BAR_TYPE[tyi];
     const bar_key_t *k = &BAR_KP[tyi][n - BAR_KEY_LO];
-    int32_t t = rh_tune_t, kd = bar_k_decay, kr = bar_k_rel;
+    int32_t t = rh_tune_t, kd = bar_k_decay, kr = bar_k_rel, b = rh_bend_t, tb = rh_tune_now();   /* the pairs at TUNE x
+                                         * the bend now; a strike after the bend moved retunes in its own block */
     c->ok = 0;
     RING_PUBLISH();
     for (m = 0; m < BAR_NM; m++) {
         const rh_mode_t *km = BAR_KM(k, m);
         if (!km->th) continue;
-        rh_coef(km, km->d, t, m == 1u && !(k->flags & 8u) ? 65536 : kd, &c->c[m][0], &c->c[m][1]);
-        rh_coef(km, km->drel, t, m == 1u || !(ty->flags & 2u) ? 65536 : kr, &c->c[m][2], &c->c[m][3]);
+        rh_coef(km, km->d, tb, m == 1u && !(k->flags & 8u) ? 65536 : kd, &c->c[m][0], &c->c[m][1]);
+        rh_coef(km, km->drel, tb, m == 1u || !(ty->flags & 2u) ? 65536 : kr, &c->c[m][2], &c->c[m][3]);
     }
-    c->n = (uint8_t)(n - BAR_KEY_LO); c->ty = (uint8_t)tyi; c->t = t; c->kd = kd; c->kr = kr;
+    c->n = (uint8_t)(n - BAR_KEY_LO); c->ty = (uint8_t)tyi; c->t = t; c->kd = kd; c->kr = kr; c->b = b;
     RING_PUBLISH();
     c->ok = 1;
 }
@@ -344,6 +345,8 @@ static inline uint32_t bar_vsig(void)
 #undef BAR_VSIG_W
     return h;
 }
+static void bar_relight(bar_voice_t *v, uint32_t m);   /* (the pitch bend, below) */
+static uint8_t bar_rt_due;                          /* a strike started off the bend: bar_retune runs at the block's end */
 #ifdef DINGHY_HOST
 static uint32_t bar_h_fresh;                        /* host: the re-strikes started fresh (frodhes.c host_state "fresh") */
 #endif
@@ -356,9 +359,12 @@ static void bar_init(bar_voice_t *v, uint32_t note, uint32_t vel)
     int32_t tone = bar_pos, s = bar_tube;
     uint32_t q = (uint32_t)tone * (16u * 256u) / 127u, pi = q >> 8, pf = q & 255u;
     const int16_t (*pos)[BAR_NPC] = BAR_PS[k->band];
-    v->k = k; v->sig = bar_vsig();
+    const int32_t tnow = rh_tune_now();             /* the strike starts at the bend (TUNE x bend; rh_tune_t at none) */
+    v->k = k; v->sig = bar_vsig(); v->tn = rh_tune_t; v->tb = v->tb0 = rh_bend_t;
 #if BAR_CC
     const bar_cc_t *cc = bar_cc_find(n - BAR_KEY_LO, tyi);
+    if (cc && cc->b != v->tb) { v->tb = v->tb0 = cc->b; bar_rt_due = 1; }   /* (the pairs at the fill's bend:
+                                                     * bar_retune brings the voice to the bend at the block's end) */
 #endif
     for (m = 0; m < BAR_NM; m++) {
         bar_ms_t *ms = &v->m[m];
@@ -378,10 +384,10 @@ static void bar_init(bar_voice_t *v, uint32_t note, uint32_t vel)
         else
 #endif
         {
-            rh_coef(km, km->d, rh_tune_t, m == 1u && !(k->flags & 8u) ? 65536 : bar_k_decay, &ms->e0, &ms->eps0);   /* key
+            rh_coef(km, km->d, tnow, m == 1u && !(k->flags & 8u) ? 65536 : bar_k_decay, &ms->e0, &ms->eps0);   /* key
                                                          * flag bit3 (MARIMBA below C4, never VIBES): RING scales the
                                                          * strongly coupled tube too (tools/gen_bars.py, the pins' grid) */
-            rh_coef(km, km->drel, rh_tune_t, m == 1u || !(ty->flags & 2u) ? 65536 : bar_k_rel, &ms->e1, &ms->eps1);   /* no
+            rh_coef(km, km->drel, tnow, m == 1u || !(ty->flags & 2u) ? 65536 : bar_k_rel, &ms->e1, &ms->eps1);   /* no
                                                          * damper: drel is the hand mute, never scaled by RELEASE (C5) */
         }
         ms->e = ms->es = ms->e0; ms->eps = ms->epss = ms->eps0;
@@ -523,7 +529,8 @@ static int bar_strike(uint32_t note, uint32_t vel)  /* 0: every voice already wa
 #else
             for (m = BAR_UP0; m < BAR_NM; m++)       /* relight (a fading slot keeps its state); bar_budget() trims */
 #endif
-                if (v->m[m].b) { if (!v->m[m].live) { v->m[m].amp = 0; v->m[m].x1 = v->m[m].x2 = v->m[m].err = 0; }
+                if (v->m[m].b) { if (!v->m[m].live) { v->m[m].amp = 0; v->m[m].x1 = v->m[m].x2 = v->m[m].err = 0;
+                                                       bar_relight(v, m); }
                                  v->m[m].live = 1; v->m[m].fresh = 1; }
             v->m[0].fresh = 1;
             v->lvl0 = v->lvl;                        /* (the key-up's cap from this strike on) */
@@ -1158,6 +1165,81 @@ static void bar_damper_step(bar_voice_t *v)
     }
 }
 
+/* ---- the pitch bend (0.9.17, GitHub #63; engine.c eng_bend_set, +-2 semitones), as rhodes.c rh_retune: at the end of
+ * the block the bend moved (the block's second interrupt on two cores, away from its strikes: the bend plays from the
+ * next block, 5.8 ms after the Rhodes's), every sounding slot of every voice gets the frequency of
+ * (1 + TUNE at its strike)(1 + bend) - 1, its decays (eps) kept, the damper's pair at its crossfade weight, its state
+ * moved to the new frequency at the same amplitude and phase; a slot not sounding is retuned when a strike lights it
+ * again (bar_relight); a new strike starts at the bend (bar_init). Only the sounding slots: all eight of every voice
+ * cost ~400 us a block on the FM-1 */
+static int32_t bar_bend_used;
+static const rh_mode_t *bar_slot_km(const bar_voice_t *v, uint32_t m)   /* the mode a voice's slot m runs */
+{
+#if defined(FR_HQ) && HQB_EXTRA
+    if (m >= BAR_NM) {
+        uint32_t tyi = bar_sub < BAR_NTYPE ? bar_sub : 0u;
+        return &HQB_KEYS[tyi][v->k - BAR_KP[tyi]].m[m - BAR_NM];
+    }
+#endif
+    return BAR_KM(v->k, m);
+}
+static int32_t bar_log2_1p(int32_t b)               /* log2(1 + b) in Q8, b Q30 within the bend's +-0.13 (a series) */
+{
+    int32_t b2 = mul30(b, b), l = b - (b2 >> 1) + mul30(b2, b) / 3;     /* ln(1 + b), Q30 */
+    return (int32_t)(((int64_t)l * 1549082005) >> 52);                  /* x 256 / ln 2 (= 1549082005 / 2^52 x 2^30) */
+}
+/* slot m of voice v to tuning t (Q30), the bend's log2 step dl (Q8: sin theta follows the frequency on the Q32 form's
+ * low modes); keep: a sounding slot's state is moved to the new frequency */
+static void bar_retune_slot(bar_voice_t *v, uint32_t m, int32_t t, int32_t dl, int keep)
+{
+    bar_ms_t *s = &v->m[m];
+    const rh_mode_t *km = bar_slot_km(v, m);
+    int32_t sn, eo = s->e;
+    int64_t c2;
+    if (!km->th) return;
+    c2 = rh_coef_tune(km, t, &sn);                  /* rh_coef's integers: the tuning once for both decays */
+    s->e0 = rh_coef_e(s->eps0, sn, c2); s->e1 = rh_coef_e(s->eps1, sn, c2);
+    s->e = s->e0 + (int32_t)((int64_t)v->w_tgt * (s->e1 - s->e0) >> 15);
+    s->es = s->e;                                   /* (a damper crossfade under way goes on from the new frequency) */
+    if (keep && eo > (1 << 14)) {                   /* x[n] kept, x[n-1] = x cos(th') + (x[n-1] - x cos th) sin th' / sin th
+                                                     * (cos th = 1 - e^2 / 2, sin th' / sin th ~ e' / e); without it a
+                                                     * sweep moved a lone mode's level ~0.02 dB */
+        int32_t inv = (1 << 30) / (eo >> 14);                           /* 2^44 / e, Q14 of the ratio below */
+        int32_t r1 = (int32_t)(((int64_t)(s->e - eo) * inv) >> 14);     /* e' / e - 1, Q30 */
+        int32_t e2o = (int32_t)(((int64_t)eo * eo) >> 32), e2n = (int32_t)(((int64_t)s->e * s->e) >> 32);   /* Q28 */
+        int32_t x1 = s->x1, d = (int32_t)(((int64_t)s->x2 - x1 + (((int64_t)x1 * e2o) >> 29)) >> 1);   /* (/ 2) */
+        s->x2 = (int32_t)(s->x2 + (((int64_t)d * r1) >> 29) - (((int64_t)x1 * (e2n - e2o)) >> 29));   /* (32 x 32
+                                                     * products only: a 64 x 64 one is a library call) */
+    }
+    bar_coefs(s);
+    s->lsin = (int16_t)(keep && s->lo ? s->lsin + dl : bar_lsin(s));   /* (the Q30 form's high modes: computed) */
+}
+static void __attribute__((noinline)) bar_retune(void)
+{
+    const int32_t b = rh_bend_t;
+    uint32_t i, m;
+    if (b == bar_bend_used && !bar_rt_due) return;
+    bar_bend_used = b; bar_rt_due = 0;
+    for (i = 0; i < BAR_NV; i++) {
+        bar_voice_t *v = &bv[i];
+        int32_t t, dl;
+        if (!v->alive || v->tb == b) continue;   /* (a steal fades out this block) */
+        t = v->tn + b + mul30(v->tn, b);
+        dl = bar_log2_1p(b) - bar_log2_1p(v->tb);
+        v->tb = b;
+#ifdef FR_HQ
+        for (m = 0; m < BAR_NMV(v); m++)
+#else
+        for (m = 0; m < BAR_NM; m++)
+#endif
+            if (v->m[m].live) bar_retune_slot(v, m, t, dl, 1);
+    }
+}
+static void bar_relight(bar_voice_t *v, uint32_t m)   /* a slot a re-strike lights (its state 0): at the voice's bend */
+{
+    if (v->tb != v->tb0) bar_retune_slot(v, m, v->tn + v->tb + mul30(v->tn, v->tb), 0, 0);
+}
+
 #if !FR_CHUNK
 /* ---- the output loops (out of line, pointer form): the voice's gain into the mix, = for the block's first voice (no
  * zero pass), += for the others; _rad: + the tube's radiation wt x1 >> 28 (the discs parked open), as bar_x += it
@@ -1461,6 +1543,7 @@ __attribute__((noinline)) static void bar_render(int32_t *mono_out, uint32_t n) 
     bar_held_bits = held;
     bar_active_bits = act;
     bar_starts = 0;                                 /* (the next block's strikes count anew) */
+    bar_retune();                                   /* (the bend from the next block: bar_retune) */
 #ifdef DINGHY_HOST
     bar_h_ms += bar_h_blk_ms; bar_h_mul += bar_h_blk_mul;
 #endif
@@ -1908,6 +1991,7 @@ static void bar_end(void)
     bar_held_bits = held;
     bar_active_bits = act;
     bar_starts = 0;
+    bar_retune();                                   /* (the bend from the next block: bar_retune) */
 #ifdef DINGHY_HOST
     bar_h_ms += bar_h_blk_ms; bar_h_mul += bar_h_blk_mul;
 #endif

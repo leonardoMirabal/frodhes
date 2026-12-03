@@ -36,8 +36,8 @@ static void hqb_init(bar_voice_t *v, uint32_t key, uint32_t tyi, int32_t tone, u
             int64_t b;
             int32_t lf;
             if (!v->hq || !km->th) continue;
-            rh_coef(km, km->d, rh_tune_t, bar_k_decay, &ms->e0, &ms->eps0);
-            rh_coef(km, km->drel, rh_tune_t, !(ty->flags & 2u) ? 65536 : bar_k_rel, &ms->e1, &ms->eps1);
+            rh_coef(km, km->d, rh_tune_now(), bar_k_decay, &ms->e0, &ms->eps0);
+            rh_coef(km, km->drel, rh_tune_now(), !(ty->flags & 2u) ? 65536 : bar_k_rel, &ms->e1, &ms->eps1);
             ms->e = ms->es = ms->e0; ms->eps = ms->epss = ms->eps0;
             b = pi < BAR_NPOS - 1u ? bt[pi] + ((((int64_t)bt[pi + 1u] - bt[pi]) * (int32_t)pf) >> 8) : bt[BAR_NPOS - 1u];
             if (x >= 3u) b = tone > 64 ? (b * ty->tors_db) >> 15 : 0;   /* torsion: off the centreline only */

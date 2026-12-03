@@ -123,6 +123,9 @@ enum {                                  /* CC 41 values (0..4: the scan's mode; 
                                          * (src 0 reading, 1 timed out, 2 let go first, 3 a top key, 4 FIXED / none),
                                          * 36 its wait in ms; then the note-on with its velocity */
     KV_DEV_REPORT_OFF = 9,
+    KV_DEV_EXTRAW_ON = 10,              /* external MIDI note velocities raw, not through TOUCH (the tools that measure
+                                         * the engine at given velocities; not saved, off at power-on) */
+    KV_DEV_EXTRAW_OFF = 11,
     KV_DEV_DRIVE1 = 16,                 /* 16..19: DRIVE 1..4 (1 the weakest driver, the default) */
     KV_DEV_PULL = 20,                   /* no drive: the 10k pull-up's reading */
     KV_DEV_WAIT1 = 24,                  /* 24 / 25: samples per landing 1 / 2 (the lowest is kept) */

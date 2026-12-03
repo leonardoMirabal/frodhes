@@ -136,6 +136,9 @@ typedef struct {
     uint32_t sig;                               /* bar_vsig() at the strike (bar_init): a re-strike starts fresh when
                                                  * the voicing changed since (bar_strike; last: the fields above keep
                                                  * their offsets) */
+    int32_t tn, tb, tb0;                        /* TUNE (rh_tune_t) at the strike: the pitch bend retunes from it
+                                                 * (bar_retune, as rhodes.c v->tn); the bend its sounding slots are
+                                                 * tuned to, the bend at the strike (the slots not sounding) */
 } bar_voice_t;
 
 static bar_voice_t bv[BAR_NV];

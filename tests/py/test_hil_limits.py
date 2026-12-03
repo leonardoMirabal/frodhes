@@ -320,7 +320,7 @@ def test_lfo_shape_square_steeper_than_sine(monkeypatch, fault):
     hs = h
     monkeypatch.setattr(hs, "ENGINE", "vibes")
     P = hs.vp()
-    e = hs.lfo_hz(P["LFO_RATE"]["de"])
+    e = hs.flfo_hz(P["LFO_RATE"]["de"])
     V = hs.VRig("usb", host=1)
     fb = [("FL_TYPE", 1), ("FL_FREQ", 64), ("FL_RESO", 0), ("FL_LFO", 0), ("LFO_SHAPE", 0),
           ("LFO_RATE", P["LFO_RATE"]["de"]), ("LFO_SYNC", 0), ("LFO_RETRIG", 0)]

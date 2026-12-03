@@ -10,7 +10,12 @@
  *             INVERSION, VOICING (close / open / +bass), STRUM; chord_name() names a set of notes for the screen
  *
  * The keys' notes are echoed to USB-MIDI, notes from USB-MIDI are not; every note started is told to the
- * sequencer's recorder (seq.c live_note_on / off). */
+ * sequencer's recorder (seq.c live_note_on / off).
+ *
+ * Velocity (0.9.17): external MIDI notes play even in loudness on every TYPE (frodhes.c fr_ext_vel, ext_vel.h);
+ * TOUCH and KEY VEL shape the unit's own keys only. MIDI out sends the strength back (vel_out, the inverse of the
+ * external table), so a DAW recording played back into the unit sounds the same. The Move and the plugins have no
+ * keys: raw, as before. */
 #include "fr_cold.h"   /* FR_COLD (the cold code: minsize on the firmware) */
 
 #define SRC_KEYS 0u
@@ -90,14 +95,14 @@ FR_COLD static void note_in_on(uint32_t n, uint32_t vel, int echo)
     if (arp_on()) { note_to_arp[n] = 1; arp_in_on(n, vel); return; }
     note_to_arp[n] = 0;
     eng_q(EV_NOTE_ON, n, vel);
-    if (echo) midi_send(0x90 | MIDI_OUT_CH, n, vel);
+    if (echo) mo_send(0x90 | MIDI_OUT_CH, n, vel_out(vel));
 }
 /* rv: the release velocity (MIDI note-off velocity 1..127; 0 = none given: the engines' neutral release) */
 FR_COLD static void note_in_off(uint32_t n, uint32_t rv, int echo)
 {
     if (note_to_arp[n]) { note_to_arp[n] = 0; arp_in_off(n); return; }
     if (!out_quiet_off) eng_q(EV_NOTE_OFF, n, rv);
-    if (echo) midi_send(0x80 | MIDI_OUT_CH, n, rv);
+    if (echo) mo_send(0x80 | MIDI_OUT_CH, n, rv);
 }
 /* a pitch still counted held when the TYPE changed to another engine (or VIBES <-> MARIMBA) was stopped by the change
  * (engine.c eng_switch): pressed again (a MIDI note-on with no note-off between, a second source on it), it is struck

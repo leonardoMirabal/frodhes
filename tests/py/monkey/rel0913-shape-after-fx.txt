@@ -2,6 +2,8 @@
 # an FX press (bypass on, 7026). The bypass crossfade (46 ms) leaves both renders dry in the click check's settled
 # window, so the diff's own reference fell to its floor: 12.0x, plain 1.38x; the same turn without the press 1.6x;
 # 0.9.12 on the same state 11.2x. Not an audio click: tools/monkey.py click_one's bypass-end window.
+# 0.9.17: the FILTER LFO page moved to right after FILTER, so SELECT goes back 11 pages from the SEQUENCER
+# (7002-7012) where it went back one, the turn on the same page as before.
 2462 btn 2
 2474 turn 0 1
 2494 btn 5
@@ -88,9 +90,19 @@
 6969 btn 0
 6992 btn 11
 7001 midi 0xB1 109 86
+7002 turn 0 -1
+7003 turn 0 -1
+7004 turn 0 -1
+7005 turn 0 -1
+7006 turn 0 -1
 7007 midi 0xB1 19 0
-7012 turn 0 -1
+7007 turn 0 -1
+7008 turn 0 -1
+7009 turn 0 -1
+7010 turn 0 -1
+7011 turn 0 -1
 7012 vkey 17 363
+7012 turn 0 -1
 7013 keys 111524944
 7026 btn 2
 7037 midi 0xF8 0 0

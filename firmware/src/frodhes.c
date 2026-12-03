@@ -226,6 +226,19 @@ static void app_idle(void);
 #define LCD_IDLE app_idle
 #endif
 #include "fr_cold.h"     /* FR_COLD: the cold code built for flash, not speed */
+/* FX_C1_SZ: the two-core firmware's core-1 effects functions whose code clang's minsize makes smaller (-Oz for that
+ * function; the same integers: it changes the instructions, not the arithmetic). Core 1 reads every effect's code
+ * from flash on each of its passes over a block (~5) through the 32 KB cache the two cores share, and the chain's
+ * code is about as large as the cache: each line missed costs ~0.7 us, so its code size is its time. 786 B less
+ * (fx_filter, eq_coef, fx_eq, fx_process, rev_plate_run, fx_trem_x, dly_clear_step, xf_pre_c, fx_drive_types,
+ * rev_begin; the others compile the same either way): core 1's work in hil_c1_soak row 277 4382..4400 -> 4245..4266
+ * us median, the whole ISR 2252..2260 -> 2180..2192 (2026-12-03, 2 runs against 3). Never on core 0's code (its
+ * layout stays as measured); empty on every other build. Before "static", as FR_COLD */
+#if FR_C1 && defined(__PI32V2__) && !defined(DINGHY_HOST)
+#define FX_C1_SZ __attribute__((minsize))
+#else
+#define FX_C1_SZ
+#endif
 #include "frodhes_store.h"   /* the flash Frodhes writes, per board, and its allow-list APP_FL_RANGE (store.h) */
 #if FR_OWN_HAL
 #include "../../plugin/src/own_touch.h"   /* the plugin's own-code build: its own TOUCH names, no FM-1 key path */
@@ -255,16 +268,22 @@ static int fr_wd_c1_ok(uint32_t now)            /* the watchdog (platform.c wd_p
 FR_COLD static int host_fl_check(const char *what, uint32_t at, uint32_t n) { (void)what; return FL_GUARD(at, n) ? 0 : -1; }
 #endif
 #if BOARD_SMK37
-/* the SMK-37's versions of the FM-1 HAL's names ui.c uses (smk_input.h has none of them): no TRS input (the MIDI page
- * shows no TRS IN card); DISPLAY BRIGHTNESS as the FM-1's lit duties /16, [0] the keys' (the SMK: the pads' colours,
+/* the SMK-37's versions of the FM-1 HAL's names ui.c uses (smk_input.h has none of them): no TRS input (the MIDI page's
+ * TRS card is TRS OUT, set.trs_off: the notes to the TRS MIDI OUT jack); DISPLAY BRIGHTNESS as the FM-1's lit duties /16, [0] the keys' (the SMK: the pads' colours,
  * frodhes_smk.h smk_leds), [1] the buttons'; fm1_led_build sets the button LEDs' brightness in the HAL (smk_led_dark:
  * the multiplexed LEDs can be lit fully, half or a quarter of the time without a visible flicker) */
-static volatile uint8_t uart_midi_on;           /* (stored by the MIDI page's code, nothing reads it) */
+#ifdef DINGHY_WEB
+static volatile uint8_t uart_midi_on;           /* (the MIDI page's TRS OUT; no jack here) */
+#else
+#define uart_midi_on smk_midi_tx_on             /* the MIDI page's TRS OUT (0.9.17: hal/smk_midi_tx.h; tests/host.c) */
+#endif
 static uint8_t fm1_led_duty[2] = {16u, 16u};
 FR_COLD static void fm1_led_group_ids(uint32_t id0, uint32_t id1) { (void)id0; (void)id1; }   /* (no key LEDs) */
 FR_COLD static void fm1_led_build(void) { smk_led_dark = fm1_led_duty[1] >= 10u ? 0u : fm1_led_duty[1] >= 5u ? 2u : 6u; }
 static uint32_t smk_btn_leds;                   /* the SMK's own buttons' LEDs (KNOB / FADER BANK, < >: smk_leds), as
                                                  * ui_leds' mask of button ids */
+#define SMK_BTN_OWN (1u << BTN_LFO | 1u << BTN_SEL | 1u << BTN_ENV)   /* NOTE REPEAT, SCALE, PARA: the SMK's own
+                                                 * meaning (frodhes_smk.h smk_buttons, 0.9.17), not the FM-1's */
 #endif
 #if defined(RH_PROF_STAGES) && !defined(DINGHY_HOST)
 /* developer build only (APP_DEFS=-DRH_PROF_STAGES ./build.sh; never shipped): where the audio block's time goes.
@@ -314,6 +333,25 @@ static volatile uint32_t prof_st_max[PROF_NST] __attribute__((section(".bss.prof
 #if KV_FM1KA
 #include "fm1_keyadc.h" /* and its part of the scan tick (the hooks keyvel.h maps) */
 #endif
+/* external MIDI velocity through TOUCH and KEY VEL, and back to a strength for MIDI out (notes.c's header) */
+#if defined(DINGHY_PLUGIN) || defined(DINGHY_MOVE)
+#define vel_in(v) (v)
+#define vel_out(v) (v)
+#else
+static uint32_t fr_ext_vel(uint32_t v);         /* (below): an external velocity 1..127, even in loudness */
+FR_COLD static uint32_t vel_in(uint32_t v) { return kvm.ext_raw ? v : fr_ext_vel(v); }
+FR_COLD static uint32_t vel_out(uint32_t v)     /* a note's velocity -> the strength sent: the least that plays it */
+{
+    uint32_t a = 1u, b = 127u;
+    if (kvm.ext_raw) return v;
+    while (a < b) { uint32_t m = (a + b) >> 1; if (fr_ext_vel(m) >= v) b = m; else a = m + 1u; }
+    return a;
+}
+#ifdef DINGHY_HOST
+static void host_ext_raw(int on) { kvm.ext_raw = (uint8_t)on; }   /* tests/host.c */
+#endif
+#endif
+#include "midi_out.h"   /* MIDI out: mo_send (the notes: USB, and the SMK-37's TRS jack); the rest in midi_out.c */
 #include "tempo.c"
 #include "arp.c"
 #include "notes.c"
@@ -689,6 +727,10 @@ FR_COLD static void host_race_check(void)
 static uint32_t lat_o;                          /* the block's frames done before this interrupt (core 1 reads it) */
 static uint8_t lat_solo, lat_whole;             /* this block: the effects on core 0 / CC 10's block */
 static uint32_t lat_ms0;                        /* fm1_ms at the block's first interrupt (tempo.c's phase lock) */
+#ifndef DINGHY_HOST
+static volatile uint32_t lat_blk_t0;            /* the block's start: its first interrupt's entry (TIMER4; core 1's
+                                                 * span, item 46: c1_lat_job) */
+#endif
 #if FR_LAT_TAIL
 static int32_t lat_tl[2u * FR_LAT_TAIL];        /* the tail: the last interrupt's last 32 frames, out at the start of this */
 static uint32_t lat_pe;                         /* the last interrupt's end: its job may still run up to it */
@@ -708,6 +750,17 @@ static void lat_fx(uint32_t o, uint32_t e)      /* core 0: the effects of frames
 #endif
     c1_fxd = e;
 }
+#if DLY_PRE
+/* core 1 waiting for core 0's frames in the block's second job: the delay's reads ahead of its frames (fx.c
+ * dly_pre_step). Not in the first job: its waits overlap core 0's longest interrupt (eng_begin's, the whole ISR's
+ * worst: hil_c1_soak whole_us), and core 1's reads there slowed core 0's voices */
+static int c1_dly_step(void)
+{
+    return fxc_ce == LAT_LB && dly_pre_step();
+}
+#else
+#define c1_dly_step() 0
+#endif
 static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 {
     (void)a;
@@ -724,15 +777,22 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 #endif
 #ifndef DINGHY_HOST
     while (c1_fxd < fxc_ce)
-        if (!c1_stream_step()) { p0 = fm1_ticks(); fr_c1_pause(); i0 += fm1_ticks() - p0; }
+        if (!c1_stream_step() && !c1_dly_step()) { p0 = fm1_ticks(); fr_c1_pause(); i0 += fm1_ticks() - p0; }   /* (the
+                                                 * delay's reads ahead count as work) */
     work += fm1_ticks() - j0 - i0;
     idle += i0;
     if (ce == LAT_LB) {                         /* (the block's last job: its work, the waits of its jobs) */
         if (work > flt_work_max) flt_work_max = work;
         if (idle < flt_idle_min) flt_idle_min = idle;
+        fr_c1_block_span(fm1_ticks() - lat_blk_t0);   /* (item 46: the block's start to its last frame done, the
+                                                 * tail's included. Core 0 writes lat_blk_t0 at the next block's
+                                                 * start only after this job is done: app_audio's lat_pend wait) */
         fr_c1_sync();
     }
 #else
+#if DLY_PRE
+    { uint32_t q; for (q = 0; q < c1h.dpre; q++) c1_dly_step(); }   /* (FRODHES_C1 dpre=N: reads ahead at each job) */
+#endif
     c1_stream_step();                           /* (the host twin: the rest at core 0's ticks and its waits) */
 #endif
 }
@@ -774,6 +834,9 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
 #endif
     if (!o) {
         lat_ms0 = fm1_ms;
+#ifndef DINGHY_HOST
+        lat_blk_t0 = t0;                        /* (before the block's first job is handed over: fr_c1_run) */
+#endif
         lat_whole = fx_reset_req != 0;
         lat_solo = (uint8_t)(lat_whole || !fr_c1_live());
         c1_rdy = 0; c1_fxd = 0;
@@ -872,9 +935,11 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         }
     }
     if (e == LAT_LB) {                          /* the block's end */
-        fr_c1_block_end();                      /* (core 1's busy time per 256-frame block, as the 256-frame build:
-                                                 * sampled per interrupt it counted the job's span from one interrupt's
-                                                 * end to the next, which the tail carries past an interrupt by design) */
+        /* (item 46, core 1's span in the block, comes from its last job: c1_lat_job's fr_c1_block_span. Until
+         * 0.9.17 it was fr_c1_block_end's busy, the job time core 1 finished between two block ends here: with the
+         * tail that is the block before's second job and this block's first, run back to back, so it read the
+         * second interrupt's spacing (5805 us) plus the change in core 0's wait at that interrupt's start, and
+         * crossed 5805 by up to ~100 us on a pass (FM-1, row 277, 2026-12-02: C1_BUSYDIAG, commit 695928410) */
         if (c1_nv > FR_C1_NV1 && !fr_c1_live()) c1_one_core();
         blk_ph[0] = tw_ph; blk_ph[1] = cp_ph; blk_ph[2] = ph_ph; blk_ph[3] = lfo_ph; blk_ph[4] = bar_mot_ph;
         blk_ms = lat_ms0;
@@ -1565,6 +1630,31 @@ FR_COLD static int note_sustained(uint32_t n)
 #else
 #define FR_KEY_VEL(k) kv_vel(k)                  /* the FM-1's keys: their velocity (keyvel.c, TOUCH) */
 #endif
+#if MO_ON
+#include "midi_out.c"                            /* MIDI out: the controllers, the SMK's wheels, the clock (mo_poll) */
+#else
+#define mo_poll() ((void)0)
+#define mo_clock() ((void)0)
+#endif
+#if !defined(DINGHY_PLUGIN) && !defined(DINGHY_MOVE)
+#include "ext_vel.h"                             /* (tools/gen_ext_vel.py) */
+_Static_assert(sizeof EXT_VEL / sizeof EXT_VEL[0] == N_TYPE_N, "ext_vel.h: a table a TYPE");
+/* an external note's velocity (notes.c vel_in; 0.9.17): even in loudness, the same on every TYPE: v1 the engine's
+ * softest, v127 its loudest, each step in between an equal step in dB (the velocity whose level, in the TYPE's
+ * table, is nearest (v - 1) / 126 of the span). TOUCH and KEY VEL are the unit's own keys' (the FM-1's keys,
+ * the SMK-37's keybed): an external keyboard brings its own curve */
+static uint32_t fr_ext_vel(uint32_t v)
+{
+    const uint16_t *t = EXT_VEL[PV(P_TYPE) < N_TYPE_N ? PV(P_TYPE) : 0u];
+    uint32_t want, a = 0, b = 126u;
+    if (v < 1u) v = 1u;
+    if (v > 127u) v = 127u;
+    want = ((v - 1u) * 65535u + 63u) / 126u;
+    while (a < b) { uint32_t m = (a + b) >> 1; if (t[m] >= want) b = m; else a = m + 1u; }   /* the first at or above */
+    if (a && want - t[a - 1u] < t[a] - want) a--;      /* or the one below, if nearer */
+    return a + 1u;
+}
+#endif
 
 /* the settings' auto save (params.c settings_record: the system setup, the sound as last loaded or saved, the tempo
  * set by hand): written 2 s after the record last changed and only when silent (the erase stalls the audio). A knob,
@@ -1635,7 +1725,7 @@ static void midi_note(uint8_t st, uint8_t d1, uint8_t d2)   /* a note on / off (
 {
     uint8_t ty = st & 0xF0u;
     if (set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) return;
-    if (ty == 0x90u && d2) src_on(SRC_MIDI + (d1 & 127u), d1 & 127u, d2, 0);
+    if (ty == 0x90u && d2) src_on(SRC_MIDI + (d1 & 127u), d1 & 127u, vel_in(d2), 0);
     else if (ty == 0x80u) src_off_v(SRC_MIDI + (d1 & 127u), d2 & 127u);   /* its release velocity */
     else if (ty == 0x90u) src_off(SRC_MIDI + (d1 & 127u));                /* a note-on at 0: none */
 }
@@ -1669,13 +1759,14 @@ static void app_idle(void)
     idle_in = 1;
     keys_pass();
     while (midi_get_h(&st, &d1, &d2, 1)) midi_note(st, d1, d2);
+    mo_clock();                                 /* (the MIDI clock out keeps its time through a draw) */
     idle_in = 0;
 }
 #endif
 FR_COLD static void app_main(void)
 {
     uint32_t k;
-    int link = 0, fresh;
+    int link = 0, fresh, mo_held;
     st_tail = (uint8_t *)pr_user;                   /* the record: the settings, then the user presets (set_store.c) */
     st_new = settings_load(&set, sizeof set) == 0;
 #ifdef OLD_OWNER_AT
@@ -1789,9 +1880,11 @@ FR_COLD static void app_main(void)
 
         if (link && !usb_link()) eng_bend_reset();   /* the USB cable out (or the computer let go): no bend left on */
         link = usb_link();
+        mo_held = 0;
         while ((src = midi_get_h(&st, &d1, &d2, lat_mid())) != 0) {   /* USB-MIDI and the TRS jack; the MIDI page's
                                                  * CHANNEL (0 = all) */
             uint8_t ty = st & 0xF0u;
+            if (!mo_held) { mo_held = 1; mo_hold(1); }   /* (what they change is never sent back out: midi_out.h) */
             if (ty == 0x80u || ty == 0x90u) { midi_note(st, d1, d2); continue; }
             if (st < 0xF0u && set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) continue;
             if (ty == 0xB0u) midi_cc(d1, d2);
@@ -1806,6 +1899,7 @@ FR_COLD static void app_main(void)
             else if (st == 0xF2u) tempo_spp((uint32_t)(d1 & 127u) | (uint32_t)(d2 & 127u) << 7, src);   /* Song Position */
             else if (ty == 0xC0u) preset_load(preset_of_pc(d1));
         }
+        if (mo_held) mo_hold(0);
 
 #if !FR_OWN_HAL                                 /* (the plugin has no key LEDs: lit stays 0) */
         for (k = 0; k < NKEYS; k++)             /* LEDs per key: held (the FM-1's key, or its note over MIDI), or its
@@ -1834,6 +1928,7 @@ FR_COLD static void app_main(void)
 #endif
         seq_poll();
         arp_poll();
+        mo_poll();                              /* (midi_out.c: the controls moved, the wheels, the clock) */
         ui_leds(lit, tempo_beat_led() || (arp_on() && arp_n && arp_playing < 128u));
 #if BOARD_SMK37
         smk_leds();
@@ -2128,7 +2223,7 @@ FR_COLD static void host_dump(void)
     static const char *const K[] = {"header", "preset", "page", "vpage", "hint", "msg", "oct", "bpm", "sus", "byp", "arp", "hold",
                                     "arpn", "arpv", "arpends", "chord", "play", "rec", "notes", "savemode", "undo", "undo_preset", "dirty", "ledduty", "bars", "voices", "held", "pitches",
                                     "srcs", "refs", "quiet", "drops", "fxdrv", "label0", "card0", "label1", "card1", "label2", "card2",
-                                    "label3", "card3", "bpm10", "setbpm", "vresp", "pubs", "bpmmarks", "sqtick", "sqreads", "twinc", "lfoinc", "clklock", "sqdirty", "beatsmp", "dlysync", "twph", "cpph", "phph", "lfoph", "motph", "wavn"};
+                                    "label3", "card3", "bpm10", "setbpm", "vresp", "pubs", "bpmmarks", "sqtick", "sqreads", "twinc", "lfoinc", "clklock", "sqdirty", "beatsmp", "dlysync", "twph", "cpph", "phph", "lfoph", "motph", "wavn", "engvel"};
     char key[24], v[128];                 /* (v: rowbox writes up to 72 + NUL: gcc -Wformat-truncation) */
     uint32_t i, k;
     for (i = 0; i < sizeof K / sizeof K[0]; i++) { host_state(K[i], v, sizeof v); printf("@ %u %s %s\n", fm1_ms, K[i], v); }

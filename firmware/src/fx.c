@@ -23,6 +23,9 @@
 #ifndef FX_RAM                                  /* (frodhes.c: FR_RAM, or flash in FR_C1 builds: core 1 runs the effects from XIP) */
 #define FX_RAM FR_RAM
 #endif
+#ifndef FX_C1_SZ                                /* (frodhes.c: minsize on core 1's functions, two-core firmware) */
+#define FX_C1_SZ
+#endif
 #ifndef FX_ENG_K                                /* the engine's level as the level-reading effects see it (engine.c:
                                                  * the bars'); 1 without it */
 #define FX_ENG_K 32768
@@ -69,7 +72,7 @@ enum { FXP_DRIVE, FXP_TW_SW, FXP_TW_DEPTH, FXP_TW_RATE, FXP_TW_MODE, FXP_TW_SHAP
        FXP_EQ_LO, FXP_EQ_MID, FXP_EQ_FREQ, FXP_EQ_HI,       /* the EQ before the drive (fx_eq.c; 64: flat) */
        FXP_N };   /* FXP_RAW: developer bypass of the whole chain (tests) */
 static volatile int32_t fx_p[FXP_N] = {[FXP_DL_FDBK] = 80, [FXP_DL_TONE] = 70, [FXP_LEVEL] = 64, [FXP_CMP_RATIO] = 3,
-                                       [FXP_FL_FREQ] = 127, [FXP_LFO_RATE] = 40, [FXP_DRV_TONE] = 64,
+                                       [FXP_FL_FREQ] = 127, [FXP_LFO_RATE] = 88, [FXP_DRV_TONE] = 64,
                                        [FXP_DRV_MIX] = 127, [FXP_DRV_SW] = 1, [FXP_RV_DECAY] = 64, [FXP_RV_TONE] = 64,
                                        [FXP_RV_TYPE] = 1, [FXP_RV_MOD] = 64, [FXP_EQ_LO] = 64, [FXP_EQ_MID] = 64,
                                        [FXP_EQ_FREQ] = 64, [FXP_EQ_HI] = 64};
@@ -277,7 +280,7 @@ static uint32_t fxf_rd(void)                             /* (read twice: a word 
 }
 #endif
 /* xf_pre / xf_post for a chunk: the dry copy of the chunk, the blend's ramp from the block's start */
-__attribute__((noinline)) static int32_t xf_pre_c(int32_t w, int on, const int32_t *L, const int32_t *R, uint32_t n,
+FX_C1_SZ __attribute__((noinline)) static int32_t xf_pre_c(int32_t w, int on, const int32_t *L, const int32_t *R, uint32_t n,
                                                   int32_t st)
 {
     int32_t w1 = xf_next_s(w, on, n, st);
@@ -502,7 +505,7 @@ __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_
 }
 /* noinline (0.9.5): its six loops get their own registers (inlined into app_audio they reloaded the coefficients'
  * and the buffer's addresses per sample: 43-68 instructions a sample, 34-57 now) */
-static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
+FX_C1_SZ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
 {
     static const uint8_t POLES[7] = {0, 2, 3, 2, 3, 2, 2};   /* TYPE -> poles; the mode (LP HP BP NOTCH) is in the switch below */
 #if FR_CHUNK
@@ -511,7 +514,7 @@ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
     static int32_t k, base, depth;                       /* audio review D6) */
     uint32_t sb, j;
     if (FXC_1) {
-        inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_LFO_INC[fx_p[FXP_LFO_RATE]];
+        inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]];   /* (#68: 0.01 .. 12 Hz) */
         k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]]; base = fx_p[FXP_FL_FREQ] * 516; depth = fx_p[FXP_FL_LFO];
         lfo_shp = fx_p[FXP_LFO_SHAPE];
         type = fx_p[FXP_FL_TYPE]; rest = 0;
@@ -536,7 +539,7 @@ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
     if (rest) return;
     for (sb = fxc_o; sb < fxc_e; sb += 32u) {
 #else
-    uint32_t type = fx_p[FXP_FL_TYPE], inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_LFO_INC[fx_p[FXP_LFO_RATE]], sb, j;
+    uint32_t type = fx_p[FXP_FL_TYPE], inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]], sb, j;
     int32_t k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]], base = fx_p[FXP_FL_FREQ] * 516, depth = fx_p[FXP_FL_LFO];
     uint32_t poles, want;
     int open;
@@ -927,7 +930,7 @@ FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_
  * and its LFO phase is the tremolo's (the wah's pass does not move it) */
 static int32_t wah_xw;
 static uint8_t tw_o RH_SP_SEC(".bss.fx_two");
-__attribute__((noinline)) static void fx_trem_x(const int32_t *m, int32_t *L, int32_t *R, uint32_t n, int32_t sw)
+FX_C1_SZ __attribute__((noinline)) static void fx_trem_x(const int32_t *m, int32_t *L, int32_t *R, uint32_t n, int32_t sw)
 {
 #if FR_CHUNK
     int32_t w1, gl = tw_gl, gr = tw_gr;                 /* (this chunk's start: the tremolo's gains and phase) */
@@ -1865,7 +1868,7 @@ static uint8_t dly_ana;                         /* the old loops last ran ANA: i
 #include "fx_fel.c"
 #undef FEL_PART
 #endif
-__attribute__((noinline)) static void dly_clear_step(void)   /* one block's share of the reset's clearing */
+FX_C1_SZ __attribute__((noinline)) static void dly_clear_step(void)   /* one block's share of the reset's clearing */
 {
     uint32_t c = dly_w - dly_rb, k, p;
     if (c >= DLY_LEN) { dly_rst = 0; return; }
@@ -1972,12 +1975,26 @@ __attribute__((noinline)) static void dly_type(int32_t sw)
  * for the chunk that has some, below); at the last: the make-up, the rows, the tail's end */
 static struct { int32_t sw, last, target, wet, fb, col, depth, ddr; uint8_t quiet, routed, amb, olast; uint32_t w0; int64_t e, m; } dly_c;
 static struct { int32_t sg16; uint32_t n; uint8_t on; } dly_pd;   /* the last block's rows, not yet written */
-static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
+#if DLY_PRE
+/* core 1 waiting for frames (frodhes.c c1_dly_step: the block's second job, its first chunk and settings long done,
+ * fxc_eng latched for ANA's curve): the next 32 frames' reads of a block that may read ahead (dly_tape.c dly_rd_c);
+ * 1 if it ran */
+static int dly_pre_step(void)
 {
-    uint32_t j, o = fxc_o, e = fxc_e;
-    int64_t m0;
-    (void)rst;
-    if (FXC_1) {
+    uint32_t o = dly_pr.rd;
+    if (!dly_pr.ok || o >= dly_pr.n) return 0;
+    dly_rd_c(o, o + 32u, dly_pr.n, dly_c.sw == 2, dly_c.target, dly_c.col, dly_c.fb);
+    return 1;
+}
+#endif
+/* the block's settings and the quiet path (the first chunk's, or fx_pre_c's: DLY_PRE, dly_tape.c) */
+__attribute__((noinline)) static void dly_setup_c(uint32_t n)
+{
+    uint32_t j;
+#if DLY_PRE
+    dly_pr.ok = 0; dly_pr.rd = 0;
+#endif
+    {
         int32_t sw = fx_p[FXP_DL_SW], depth = fx_p[FXP_DL_DEPTH], last = !sw && dly_son;
         uint32_t sync = fx_dly_sync_samples;
         int32_t target = (int32_t)(sync ? sync : FX_DLY_T[fx_p[FXP_DL_TIME]]);
@@ -2005,6 +2022,27 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
         dly_c.depth = depth; dly_c.w0 = dly_w; dly_c.e = dly_c.m = 0;
         dly_wm = 0;
     }
+#if DLY_PRE
+    {   /* the routing below (the first chunk) decided whatever the first chunk's send: DIG / ANA's own loop over the
+         * whole block, so its reads may run ahead (dly_tape.c dly_pre_step) */
+        uint32_t sil = dly_sil;
+        int rs, rq;
+        dly_sil = 0; rs = dly_routed(dly_c.sw, dly_c.target);
+        dly_sil = sil < DLY_LEN ? sil + n : sil; rq = dly_routed(dly_c.sw, dly_c.target);
+        dly_sil = sil;
+        dly_pr.ok = (uint8_t)((dly_c.sw == 1 || dly_c.sw == 2) && !rs && !rq);
+        dly_pr.d0 = dly_d; dly_pr.n = n;
+    }
+#endif
+}
+static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
+{
+    uint32_t j, o = fxc_o, e = fxc_e;
+    int64_t m0;
+    (void)rst;
+    if (FXC_1) {
+        dly_setup_c(n);
+    }
     if (dly_c.quiet) return;
     m0 = dly_c.m;
     if (dly_c.sw)                                       /* the send and the make-up's sums, this chunk */
@@ -2014,6 +2052,15 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
             dly_c.e += (int64_t)a * a + (int64_t)b * b;
             dly_c.m += (int64_t)c * c;
         }
+#if DLY_PRE
+    if (FXC_1 && dly_pr.ok) {                           /* (decided at the setup, from the same state: as below, neither
+                                                         * routing routes; dly_d as it was, before reads ahead) */
+        dly_c.amb = 0; dly_c.routed = 0;
+        dly_c.olast = dly_last;
+        dly_last = (uint8_t)dly_c.sw;
+        dly_c.ddr = dly_pr.d0;
+    } else
+#endif
     if (FXC_1) {
         uint32_t sil = dly_sil;
         dly_sil = 0;                                    /* (the routing with sound in the block) */
@@ -2062,6 +2109,9 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
         sg16 = dly_c.last ? 0 : exp2_q16(dly_sg);
         dly_wk = dly_c.wet; dly_fbk = dly_c.fb;         /* (every path's end of block, as fx_delay_t's one-chunk form) */
         dly_pd.sg16 = sg16; dly_pd.n = n; dly_pd.on = 1;   /* (the rows: the next block's first chunk, dly_flush_c) */
+#if DLY_PRE
+        dly_pr.ok = 0;                                  /* (no read ahead past the block) */
+#endif
     }
 }
 /* the block's rows and the tail's end, once its last chunk is in: run at the next block's first chunk, before anything
@@ -2834,7 +2884,7 @@ static void fxf_chunk(const int32_t *mono, uint32_t o, uint32_t e, uint32_t n)  
     fr_c1_sync();
 }
 #endif
-FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_t n)   /* (into app_audio, as it always was: the 0.9.3 delay fix took it over the inliner's limit, and the mode loop moved) */
+FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_t n)   /* (into app_audio, as it always was: the 0.9.3 delay fix took it over the inliner's limit, and the mode loop moved) */
 {
 #if C1_PRE_C0
     int32_t *const m = fx_m;

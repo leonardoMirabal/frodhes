@@ -31,7 +31,8 @@ def test_channel_default_and_env():
             fm1_midi.channel({"FRODHES_MIDI_CH": bad})
 
 
-def test_channel_out_moves_channel_messages_only():
+def test_channel_out_moves_channel_messages_only(monkeypatch):
+    monkeypatch.setenv("FRODHES_EXTCURVE", "1")         # (no CC 41 10 first: test_channel_out_raw_velocity)
     p = Port()
     o = fm1_midi.ChannelOut(p, 8)
     M = mido.Message
@@ -48,9 +49,22 @@ def test_channel_out_moves_channel_messages_only():
 
 def test_channel_out_env(monkeypatch):
     monkeypatch.setenv("FRODHES_MIDI_CH", "1")
+    monkeypatch.setenv("FRODHES_EXTCURVE", "1")
     p = Port()
     fm1_midi.ChannelOut(p).send(mido.Message("note_on", note=60))
     assert p.sent[0].channel == 0
+
+
+def test_channel_out_raw_velocity(monkeypatch):
+    """opening sends CC 41 10 (external velocities raw: the engine at the tools' velocities); FRODHES_EXTCURVE=1 not"""
+    monkeypatch.delenv("FRODHES_EXTCURVE", raising=False)
+    p = Port()
+    fm1_midi.ChannelOut(p, 8)
+    assert [(m.type, m.control, m.value, m.channel) for m in p.sent] == [("control_change", 41, 10, 7)]
+    monkeypatch.setenv("FRODHES_EXTCURVE", "1")
+    p = Port()
+    fm1_midi.ChannelOut(p, 8)
+    assert p.sent == []
 
 
 def test_rotate():
