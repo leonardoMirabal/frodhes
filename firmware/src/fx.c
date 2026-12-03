@@ -1972,12 +1972,25 @@ __attribute__((noinline)) static void dly_type(int32_t sw)
  * for the chunk that has some, below); at the last: the make-up, the rows, the tail's end */
 static struct { int32_t sw, last, target, wet, fb, col, depth, ddr; uint8_t quiet, routed, amb, olast; uint32_t w0; int64_t e, m; } dly_c;
 static struct { int32_t sg16; uint32_t n; uint8_t on; } dly_pd;   /* the last block's rows, not yet written */
-static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
+#if DLY_PRE
+/* core 1 waiting for frames (frodhes.c c1_lat_job): the next 32 frames' reads of a block that may read ahead
+ * (dly_tape.c dly_rd_c); 1 if it ran. eng: the block's engine latched in fxc_eng (ANA's curve reads it) */
+static int dly_pre_step(int eng)
 {
-    uint32_t j, o = fxc_o, e = fxc_e;
-    int64_t m0;
-    (void)rst;
-    if (FXC_1) {
+    uint32_t o = dly_pr.rd;
+    if (!dly_pr.ok || o >= dly_pr.n || (dly_c.sw == 2 && !eng)) return 0;
+    dly_rd_c(o, o + 32u, dly_pr.n, dly_c.sw == 2, dly_c.target, dly_c.col, dly_c.fb);
+    return 1;
+}
+#endif
+/* the block's settings and the quiet path (the first chunk's, or fx_pre_c's: DLY_PRE, dly_tape.c) */
+__attribute__((noinline)) static void dly_setup_c(uint32_t n)
+{
+    uint32_t j;
+#if DLY_PRE
+    dly_pr.ok = 0; dly_pr.rd = 0;
+#endif
+    {
         int32_t sw = fx_p[FXP_DL_SW], depth = fx_p[FXP_DL_DEPTH], last = !sw && dly_son;
         uint32_t sync = fx_dly_sync_samples;
         int32_t target = (int32_t)(sync ? sync : FX_DLY_T[fx_p[FXP_DL_TIME]]);
@@ -2005,6 +2018,33 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
         dly_c.depth = depth; dly_c.w0 = dly_w; dly_c.e = dly_c.m = 0;
         dly_wm = 0;
     }
+#if DLY_PRE
+    {   /* the routing below (the first chunk) decided whatever the first chunk's send: DIG / ANA's own loop over the
+         * whole block, so its reads may run ahead (dly_tape.c dly_pre_step) */
+        uint32_t sil = dly_sil;
+        int rs, rq;
+        dly_sil = 0; rs = dly_routed(dly_c.sw, dly_c.target);
+        dly_sil = sil < DLY_LEN ? sil + n : sil; rq = dly_routed(dly_c.sw, dly_c.target);
+        dly_sil = sil;
+        dly_pr.ok = (uint8_t)((dly_c.sw == 1 || dly_c.sw == 2) && !rs && !rq);
+        dly_pr.d0 = dly_d; dly_pr.n = n;
+    }
+#endif
+}
+static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
+{
+    uint32_t j, o = fxc_o, e = fxc_e;
+    int64_t m0;
+    (void)rst;
+    if (FXC_1) {
+#if DLY_PRE
+        dly_pr.arm = 0;
+        if (dly_pr.set) dly_pr.set = 0;         /* (fx_pre_c ran it: its reads may be ahead) */
+        else dly_setup_c(n);
+#else
+        dly_setup_c(n);
+#endif
+    }
     if (dly_c.quiet) return;
     m0 = dly_c.m;
     if (dly_c.sw)                                       /* the send and the make-up's sums, this chunk */
@@ -2014,6 +2054,15 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
             dly_c.e += (int64_t)a * a + (int64_t)b * b;
             dly_c.m += (int64_t)c * c;
         }
+#if DLY_PRE
+    if (FXC_1 && dly_pr.ok) {                           /* (decided at the setup, from the same state: as below, neither
+                                                         * routing routes; dly_d as it was, before reads ahead) */
+        dly_c.amb = 0; dly_c.routed = 0;
+        dly_c.olast = dly_last;
+        dly_last = (uint8_t)dly_c.sw;
+        dly_c.ddr = dly_pr.d0;
+    } else
+#endif
     if (FXC_1) {
         uint32_t sil = dly_sil;
         dly_sil = 0;                                    /* (the routing with sound in the block) */
@@ -2062,6 +2111,9 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
         sg16 = dly_c.last ? 0 : exp2_q16(dly_sg);
         dly_wk = dly_c.wet; dly_fbk = dly_c.fb;         /* (every path's end of block, as fx_delay_t's one-chunk form) */
         dly_pd.sg16 = sg16; dly_pd.n = n; dly_pd.on = 1;   /* (the rows: the next block's first chunk, dly_flush_c) */
+#if DLY_PRE
+        dly_pr.ok = 0;                                  /* (no read ahead past the block) */
+#endif
     }
 }
 /* the block's rows and the tail's end, once its last chunk is in: run at the next block's first chunk, before anything
@@ -2078,10 +2130,27 @@ static void dly_flush_c(void)
 }
 /* the block's start, before its first chunk (frodhes.c c1_pre_job: core 1 while core 0 renders chunk 0's voices; or
  * fx_process's first chunk itself): the block before's leftovers */
+#if DLY_PRE
+static volatile uint8_t fx_reset_req;           /* (below: CC 10's request) */
+#endif
 static void fx_pre_c(void)
 {
     dly_flush_c();
 }
+#if DLY_PRE
+/* DLY_PRE (frodhes.c c1_lat_job, after fx_pre_c at the block's start): the delay's settings now, when the first chunk
+ * would find nothing else to do before them: the block armed (its start, not a late job's), not a raw block, not CC
+ * 10's (fx_reset_state), no line clearing pending (dly_clear_step), and not the quiet path (it starts that clearing).
+ * Then core 1's idle reads the block's echoes ahead (dly_pre_step). noinline: c1_hot.txt places it */
+__attribute__((noinline)) static void dly_pre_set(void)
+{
+    if (dly_pr.arm && !dly_pr.set && !fx_p[FXP_RAW] && !fx_reset_req && !dly_rst && (fx_p[FXP_DL_SW] || dly_son || dly_ring || dly_cur == 3)) {
+        dly_setup_c(256u);                              /* (every chunked block is 256 frames: frodhes.c app_audio) */
+        dly_pr.set = 1;
+    }
+    dly_pr.arm = 0;
+}
+#endif
 #else
 static inline __attribute__((always_inline)) void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
 {

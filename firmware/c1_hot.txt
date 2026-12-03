@@ -158,7 +158,7 @@ tp_block_c
 dly_loop_ca
 dly_loop_cd
 fx_delay
-+34  # (0.9.17: fx_delay 34 B smaller, as compiled: the padding keeps the code after it where 0.9.16 measured it)
++1836  # (0.9.17: fx_delay 34 B smaller, as compiled: the padding keeps the code after it where 0.9.16 measured it. 2026-12-03: 1802 B more, dly_setup_c and dly_rd_c out of fx_delay and its loops)
 rv_send_ramp
 exp2_neg
 rev_locut
@@ -187,8 +187,12 @@ tp_mod_c
 rq_in
 +10  # (2026-11-15: its HALL level from rq_st.cur: 10 B smaller; the padding keeps the code after it where 0.9.12's storm passes measured it)
 rev_hqh_run
-+4044  # (2026-11-15: its warm-up reads, 52 B more: the code after it one cache way (4096 B) on, so every
-       # line of it maps to the same set as on 0.9.12's storm passes; 4 KB of flash)
+dly_rd_c     # (2026-12-03: the delay's reads ahead (DLY_PRE) and its block settings, out of dly_loop_ca / cd and fx_delay:
+dly_setup_c  # in the padding's room, so the code after it stays where it was)
+dly_pre_set
++2036  # (2026-11-15: its warm-up reads, 52 B more: the code after it one cache way (4096 B) on, so every
+       # line of it maps to the same set as on 0.9.12's storm passes; 4 KB of flash. 2026-12-03: less dly_rd_c and
+       # dly_setup_c, plus what the code before them shrank: rq_sqrt15 on at 0.9.17's address)
 rq_sqrt15
 rev_inf_run
 rq_ret

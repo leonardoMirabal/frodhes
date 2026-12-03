@@ -384,6 +384,24 @@ static int32_t dly_fbv[256];                           /* each sample's feedback
 static uint8_t dly_wm;                                 /* the rows' write: 0 none, 1 DIG / ANA's clamp, 2 TAPE's curve */
 static uint8_t dly_wp;                                 /* the send's ramp: 0 over the block, 1 TAPE's fade (8 a piece) */
 static int32_t dly_wk_msk;                             /* the send on (-1) or off (0) */
+/* DLY_PRE (the two-core builds' chunks): DIG / ANA's reads, tone and feedback term (dly_loop_c's first pass: the line,
+ * never the block's own input) run ahead of the block's chunks, from its start, while core 1 waits for core 0's voices
+ * (frodhes.c c1_lat_job: dly_pre_step); each chunk then only plays its echoes (the gain and the mix) and reads what is
+ * left. The same reads in the same order: the same integers. fx.c decides it at the block's settings (dly_setup_c:
+ * dly_pr.ok, the routing decided whatever the send) */
+#ifndef DLY_PRE
+#define DLY_PRE (!FR_OWN)
+#endif
+#if DLY_PRE
+static int32_t dly_er[256];                            /* each sample's echo before its gain */
+static struct { volatile uint8_t arm; uint8_t set, ok; uint32_t rd, n; int32_t d0; } dly_pr;   /* arm: core 0 at the
+                                                        * block's start, before its first job (frodhes.c app_audio: the
+                                                        * FR_C1_LAT build), until fx_pre_c or the first chunk: only then
+                                                        * may fx_pre_c take the block's settings (a late job's never: the
+                                                        * next block's settings before its start); set: fx_pre_c ran the settings; ok: reads
+                                                        * may run ahead; rd: the block's reads done up to; d0: dly_d at
+                                                        * the settings */
+#endif
 /* the last chunk: the block's rows, from w0 (dly_w at the block's start), the send ramped from dly_sgk to sg16 */
 #if FR_OWN                                      /* the plugin's own-code build: from dly_own.c, part 3 */
 #define DLY_OWN_PART 3
@@ -418,6 +436,79 @@ __attribute__((noinline)) static void dly_wr_c(uint32_t w0, uint32_t n, int32_t 
     dly_sgk = msk ? sg16 : 0;
 }
 /* dly_loop for a chunk (its reads, dly_wr_c its writes) */
+#if DLY_PRE
+/* dly_loop_c's first pass over frames [o, e) of the block (DLY_PRE: ahead of the chunks, or the chunk's own rest):
+ * each sample's echo (dly_er) and feedback term (dly_fbv); the line's read state on */
+__attribute__((noinline)) static void dly_rd_c(uint32_t o, uint32_t e, uint32_t n, const int tape, int32_t target,
+                                               int32_t col, int32_t fb)
+{
+    uint32_t w = dly_w, wow = dly_wow, flt = dly_flt, j, c = dly_rst ? w - dly_rb : 0x7FFFFFFFu;
+    int32_t dd = dly_d, lp = dly_lp, hp = dly_hp, ek = FX_ENG_K, eg = FX_ENG_G;
+    int32_t f0 = dly_fbk < 0 ? fb : dly_fbk, fs = DLY_WSTEP(f0, fb, n), fq = (f0 << 8) + fs * (int32_t)o, kfb;
+    FX_K32 kcol = col;
+    if (tape)
+        for (j = o; j < e; j++) {
+            int32_t sf;
+            dd += (target - dd) >> 12;
+            wow += 69000u; flt += 690000u;
+            sf = osc_sine(flt);
+            sf = (sf + (int32_t)((uint32_t)sf >> 31)) >> 1;
+            dly_dt[j] = dd + (int32_t)(((int64_t)dd * (osc_sine(wow) * 3 + sf)) >> 25);
+        }
+    for (j = o; j < e; j++) {
+        int32_t d, r, f;
+        uint32_t i;
+        if (tape)
+            d = dly_dt[j];
+        else {
+            dd += PH_CL(target - dd, -256, 256);
+            d = dd;
+        }
+        i = (w - (uint32_t)(d >> 8)) & (DLY_LEN - 1u);
+        if (c <= DLY_LEN) {
+            uint32_t lb = (w - i) & (DLY_LEN - 1u);
+            if (tape) r = DLY_H4C(i, lb, c, d & 255);
+            else {
+                int32_t a0 = ((lb - 1u) & (DLY_LEN - 1u)) < c ? dly_buf[i] : 0;
+                int32_t a1 = (lb & (DLY_LEN - 1u)) < c ? dly_buf[(i - 1u) & (DLY_LEN - 1u)] : 0;
+                r = (a0 + (((a1 - a0) * (d & 255)) >> 8)) << 1;
+            }
+            c++;
+        } else if (tape)
+            r = DLY_H4(i, d & 255);
+        else
+            r = (dly_buf[i] + (((dly_buf[(i - 1u) & (DLY_LEN - 1u)] - dly_buf[i]) * (d & 255)) >> 8)) << 1;
+        lp += (int32_t)(((int64_t)(r - lp) * kcol) >> 15);
+        f = tape ? FX_SCK(lp, ek, eg) : lp;
+        hp += (f - hp + 64) >> 7;
+        f -= hp;
+        fq += fs; kfb = fq >> 8;
+        dly_fbv[j] = (int32_t)(((int64_t)f * kfb) >> 15);
+        w++;
+        dly_er[j] = r;
+    }
+    dly_w = w; dly_wow = wow; dly_flt = flt; dly_d = dd; dly_lp = lp; dly_hp = hp;
+    dly_pr.rd = e;
+}
+static inline __attribute__((always_inline)) void dly_loop_c(int32_t *L, int32_t *R, uint32_t n, const int tape,
+                                                             int32_t target, int32_t col, int32_t fb, int32_t wet,
+                                                             int32_t dgt)
+{
+    uint32_t o = fxc_o, e = fxc_e, j;
+    int32_t dg = dly_dg, ws = DLY_WSTEP(dly_wk, wet, n), wq = (dly_wk << 8) + ws * (int32_t)o;
+    if (dly_pr.rd < e) dly_rd_c(dly_pr.rd > o ? dly_pr.rd : o, e, n, tape, target, col, fb);   /* (the reads not run
+                                                          * ahead: as dly_loop_c's first pass) */
+    for (j = o; j < e; j++) {
+        int32_t r;
+        wq += ws;
+        r = (int32_t)(((int64_t)dly_er[j] * (wq >> 8)) >> 15);
+        DLY_DG_STEP(dg, dgt);
+        L[j] = (int32_t)(((int64_t)L[j] * dg) >> 15) + r; R[j] = (int32_t)(((int64_t)R[j] * dg) >> 15) + r;
+    }
+    dly_dg = dg;
+    dly_wm = 1; dly_wp = 0; dly_wk_msk = -1;
+}
+#else
 static inline __attribute__((always_inline)) void dly_loop_c(int32_t *L, int32_t *R, uint32_t n, const int tape,
                                                              int32_t target, int32_t col, int32_t fb, int32_t wet,
                                                              int32_t dgt)
@@ -486,6 +577,7 @@ static inline __attribute__((always_inline)) void dly_loop_c(int32_t *L, int32_t
     dly_w = w; dly_wow = wow; dly_flt = flt; dly_d = dd; dly_lp = lp; dly_hp = hp; dly_dg = dg;
     dly_wm = 1; dly_wp = 0; dly_wk_msk = -1;
 }
+#endif
 __attribute__((noinline)) static void dly_loop_cd(int32_t *L, int32_t *R, uint32_t n, int32_t target, int32_t col,
                                                   int32_t fb, int32_t wet, int32_t dgt)
 {
