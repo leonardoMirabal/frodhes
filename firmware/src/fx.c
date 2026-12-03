@@ -1976,12 +1976,13 @@ __attribute__((noinline)) static void dly_type(int32_t sw)
 static struct { int32_t sw, last, target, wet, fb, col, depth, ddr; uint8_t quiet, routed, amb, olast; uint32_t w0; int64_t e, m; } dly_c;
 static struct { int32_t sg16; uint32_t n; uint8_t on; } dly_pd;   /* the last block's rows, not yet written */
 #if DLY_PRE
-/* core 1 waiting for frames (frodhes.c c1_lat_job): the next 32 frames' reads of a block that may read ahead
- * (dly_tape.c dly_rd_c); 1 if it ran. eng: the block's engine latched in fxc_eng (ANA's curve reads it) */
-static int dly_pre_step(int eng)
+/* core 1 waiting for frames (frodhes.c c1_dly_step: the block's second job, its first chunk and settings long done,
+ * fxc_eng latched for ANA's curve): the next 32 frames' reads of a block that may read ahead (dly_tape.c dly_rd_c);
+ * 1 if it ran */
+static int dly_pre_step(void)
 {
     uint32_t o = dly_pr.rd;
-    if (!dly_pr.ok || o >= dly_pr.n || (dly_c.sw == 2 && !eng)) return 0;
+    if (!dly_pr.ok || o >= dly_pr.n) return 0;
     dly_rd_c(o, o + 32u, dly_pr.n, dly_c.sw == 2, dly_c.target, dly_c.col, dly_c.fb);
     return 1;
 }
@@ -2040,13 +2041,7 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
     int64_t m0;
     (void)rst;
     if (FXC_1) {
-#if DLY_PRE
-        dly_pr.arm = 0;
-        if (dly_pr.set) dly_pr.set = 0;         /* (fx_pre_c ran it: its reads may be ahead) */
-        else dly_setup_c(n);
-#else
         dly_setup_c(n);
-#endif
     }
     if (dly_c.quiet) return;
     m0 = dly_c.m;
@@ -2133,27 +2128,10 @@ static void dly_flush_c(void)
 }
 /* the block's start, before its first chunk (frodhes.c c1_pre_job: core 1 while core 0 renders chunk 0's voices; or
  * fx_process's first chunk itself): the block before's leftovers */
-#if DLY_PRE
-static volatile uint8_t fx_reset_req;           /* (below: CC 10's request) */
-#endif
 static void fx_pre_c(void)
 {
     dly_flush_c();
 }
-#if DLY_PRE
-/* DLY_PRE (frodhes.c c1_lat_job, after fx_pre_c at the block's start): the delay's settings now, when the first chunk
- * would find nothing else to do before them: the block armed (its start, not a late job's), not a raw block, not CC
- * 10's (fx_reset_state), no line clearing pending (dly_clear_step), and not the quiet path (it starts that clearing).
- * Then core 1's idle reads the block's echoes ahead (dly_pre_step). noinline: c1_hot.txt places it */
-__attribute__((noinline)) static void dly_pre_set(void)
-{
-    if (dly_pr.arm && !dly_pr.set && !fx_p[FXP_RAW] && !fx_reset_req && !dly_rst && (fx_p[FXP_DL_SW] || dly_son || dly_ring || dly_cur == 3)) {
-        dly_setup_c(256u);                              /* (every chunked block is 256 frames: frodhes.c app_audio) */
-        dly_pr.set = 1;
-    }
-    dly_pr.arm = 0;
-}
-#endif
 #else
 static inline __attribute__((always_inline)) void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
 {

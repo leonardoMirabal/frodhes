@@ -385,22 +385,18 @@ static uint8_t dly_wm;                                 /* the rows' write: 0 non
 static uint8_t dly_wp;                                 /* the send's ramp: 0 over the block, 1 TAPE's fade (8 a piece) */
 static int32_t dly_wk_msk;                             /* the send on (-1) or off (0) */
 /* DLY_PRE (the two-core builds' chunks): DIG / ANA's reads, tone and feedback term (dly_loop_c's first pass: the line,
- * never the block's own input) run ahead of the block's chunks, from its start, while core 1 waits for core 0's voices
- * (frodhes.c c1_lat_job: dly_pre_step); each chunk then only plays its echoes (the gain and the mix) and reads what is
- * left. The same reads in the same order: the same integers. fx.c decides it at the block's settings (dly_setup_c:
+ * never the block's own input) run ahead of the block's chunks while core 1 waits for core 0's voices (frodhes.c
+ * c1_dly_step, the FR_C1_LAT block's second job: fx.c dly_pre_step); each chunk then only plays its echoes (the gain
+ * and the mix) and reads what is left. The same reads in the same order: the same integers. fx.c decides it at the block's settings (dly_setup_c:
  * dly_pr.ok, the routing decided whatever the send) */
 #ifndef DLY_PRE
 #define DLY_PRE (!FR_OWN)
 #endif
 #if DLY_PRE
 static int32_t dly_er[256];                            /* each sample's echo before its gain */
-static struct { volatile uint8_t arm; uint8_t set, ok; uint32_t rd, n; int32_t d0; } dly_pr;   /* arm: core 0 at the
-                                                        * block's start, before its first job (frodhes.c app_audio: the
-                                                        * FR_C1_LAT build), until fx_pre_c or the first chunk: only then
-                                                        * may fx_pre_c take the block's settings (a late job's never: the
-                                                        * next block's settings before its start); set: fx_pre_c ran the settings; ok: reads
-                                                        * may run ahead; rd: the block's reads done up to; d0: dly_d at
-                                                        * the settings */
+static struct { uint8_t ok; uint32_t rd, n; int32_t d0; } dly_pr;   /* ok: the block's reads may run ahead (fx.c
+                                                        * dly_setup_c, the first chunk's); rd: its reads done up to; d0:
+                                                        * dly_d at the settings */
 #endif
 /* the last chunk: the block's rows, from w0 (dly_w at the block's start), the send ramped from dly_sgk to sg16 */
 #if FR_OWN                                      /* the plugin's own-code build: from dly_own.c, part 3 */

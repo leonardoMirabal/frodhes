@@ -751,21 +751,12 @@ static void lat_fx(uint32_t o, uint32_t e)      /* core 0: the effects of frames
     c1_fxd = e;
 }
 #if DLY_PRE
-static volatile uint8_t lat_eng;                /* core 0: this block's eng_begin is done (engc_fx set) */
-/* core 1 waiting for frames: the delay's reads ahead (fx.c dly_pre_step), once the block's engine is latched (fxc_eng:
- * by this block's first range, or here from engc_fx once core 0's eng_begin is over: the value the first range
- * latches) */
+/* core 1 waiting for core 0's frames in the block's second job: the delay's reads ahead of its frames (fx.c
+ * dly_pre_step). Not in the first job: its waits overlap core 0's longest interrupt (eng_begin's, the whole ISR's
+ * worst: hil_c1_soak whole_us), and core 1's reads there slowed core 0's voices */
 static int c1_dly_step(void)
 {
-    int eng = c1_fxd != 0u;
-    if (!eng && lat_eng) {
-        fr_c1_sync();
-#ifdef FX_ENG_LVL
-        fxc_eng = engc_fx;
-#endif
-        eng = 1;
-    }
-    return dly_pre_step(eng);
+    return fxc_ce == LAT_LB && dly_pre_step();
 }
 #else
 #define c1_dly_step() 0
@@ -783,9 +774,6 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
     if (!lat_o) { uint32_t q0 = fm1_ticks(); fx_pre_c(); C1PF(55, fm1_ticks() - q0); }
 #else
     if (!lat_o) fx_pre_c();                     /* (the block's start only: it flushes the block before's rows) */
-#endif
-#if DLY_PRE
-    if (!lat_o) dly_pre_set();                  /* (the delay's settings: its reads ahead, c1_dly_step) */
 #endif
 #ifndef DINGHY_HOST
     while (c1_fxd < fxc_ce)
@@ -852,10 +840,6 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         lat_whole = fx_reset_req != 0;
         lat_solo = (uint8_t)(lat_whole || !fr_c1_live());
         c1_rdy = 0; c1_fxd = 0;
-#if DLY_PRE
-        lat_eng = 0;
-        dly_pr.arm = 1;                         /* (fx_pre_c may take the delay's settings: this block's start) */
-#endif
         c1_job.mono = c1_mono; c1_job.n = LAT_LB;
     }
 #if FR_LAT_TAIL
@@ -884,14 +868,7 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         uint32_t te = !fx_p[FXP_RAW] && (!o || (gate_g == 32768 && gate_tgt == 32768));
 #endif
         if (lat_solo || !fr_c1_run(c1_lat_job, 0)) { solo = 1; if (!o) fx_pre_c(); }
-        if (!o) {
-            eng_begin(LAT_LB);
-#if DLY_PRE
-            fr_c1_sync();
-            lat_eng = 1;                        /* (core 1: engc_fx is this block's: c1_dly_step) */
-            fr_c1_sync();
-#endif
-        }
+        if (!o) eng_begin(LAT_LB);
 #if FR_LAT_EV
         else eng_mid(o);                        /* (note-ons with a free voice: from this interrupt's first frame) */
 #endif
