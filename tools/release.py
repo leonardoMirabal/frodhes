@@ -1294,12 +1294,15 @@ def same_tree_run(workflow, sha, limit=50, max_commits=20):
 
 
 RELEASE_INFRA = (".github/workflows/", "tools/ci_gate.sh", "tools/release.py", "tests/py/test_release")
+# v0.9.17: a CI fix after the release commit touched only host tests and tools no build reads (the release PR's CI
+# runs them; step 3 still rebuilds every package and checks its sha256)
+HOST_TEST_ONLY = ("tests/", "tools/test_map.py", "tools/gen_ext_vel.py")
 
 
 def release_infra(path):
-    """a file of the release machinery only (workflows, the ci gate, this tool and their tests): changing it after the
-    release commit changes nothing that ships, and --after-merge's step 3 still rebuilds and checks every sha256"""
-    return path.startswith(RELEASE_INFRA)
+    """a file of the release machinery (workflows, the ci gate, this tool and their tests) or a host test / a tool no
+    build reads: changing it after the release commit changes nothing that ships, and --after-merge's step 3 still rebuilds and checks every sha256"""
+    return path.startswith(RELEASE_INFRA + HOST_TEST_ONLY)
 
 
 CI_NEED = ("host", "generators-macos")   # ci.yml's jobs that must succeed (tools/ci_gate.sh's CI_GATE_JOBS)
