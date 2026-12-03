@@ -16,8 +16,8 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = os.path.join(ROOT, "build", "host", "frodhes")
 OUT = os.path.join(ROOT, "build", "ext_vel")
-TYPES = [("STAGE", 80, 10), ("SUITCASE", 80, 38), ("FELT", 80, 64), ("DYNO", 80, 90), ("VIBES", 79, 40),
-         ("MARIMBA", 79, 110), ("WHURLI", 80, 115)]   # in TYPE order (params.c N_TYPE_LONG)
+TYPES = [("STAGE", 80, 10), ("SUITCASE", 80, 38), ("FELT", 80, 64), ("DYNO", 80, 90), ("VIBES", 79, 0),
+         ("MARIMBA", 79, 127), ("WHURLI", 80, 115)]   # in TYPE order (params.c N_TYPE_LONG)
 KEYS = (53, 60, 72)
 STEP = 700
 
