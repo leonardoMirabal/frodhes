@@ -265,11 +265,21 @@ def marimba(J, a, out):
         np.savez_compressed(os.path.join(td, "marimba-" + "".join(c if c.isalnum() else "_" for c in nm) + ".npz"),
                             usb=u.astype(np.float32), jack=np.asarray(j, np.float32), fs=FS)
     rep["tails_ok"] = all(q.get("ok") for q in rep["tails"].values())
-    # idle: everything off, 3 s; USB exact zero, the jack at the codec-muted floor
+    # idle: everything off, 3 s; USB exact zero, the jack at the codec-muted floor, measured right before and right
+    # after it (3 s each, back to back): the session's silent takes are minutes away, and the interface's analog
+    # floor drifts more than the gate's 1 dB in that time (0.9.17 T2: the muted takes -92.1 .. -95.4 dB, USB exact
+    # zero in every take, the idle failing +2.3 and -1.5 dB re their median on two runs of the same build)
     J.r.dry()
-    u, j = J.both(3.0, [])
-    rep["idle"] = idle_judge(int(np.count_nonzero(u)), db(j), band_db(j, 8000, 20000),
-                             [rep[k]["silence"] for k in ("st77", "st77_again", "marimba")])
+    brk = []
+    for k in range(3):
+        u_, j_ = J.both(3.0, [])
+        if k == 1:
+            u, j = u_, j_
+        else:
+            brk.append(dict(jack_db=db(j_), jack_hf_db=band_db(j_, 8000, 20000), usb_nonzero=int(np.count_nonzero(u_))))
+    rep["idle_bracket"] = brk
+    rep["idle"] = idle_judge(int(np.count_nonzero(u)) + sum(q["usb_nonzero"] for q in brk), db(j),
+                             band_db(j, 8000, 20000), brk)
     rep["idle_ok"] = rep["idle"]["ok"]
     J.r.dry = dry0
     J.r.dry()
@@ -295,8 +305,8 @@ def marimba(J, a, out):
 
 
 def idle_judge(usb_nonzero, jack_db, jack_hf_db, silences):
-    """the idle gate: USB exact zero and the jack at the session's muted floor. The reference is the
-    median of the session's silent takes (all exact zero on USB): one 3 s take of the interface's analog floor
+    """the idle gate: USB exact zero and the jack at the muted floor. The reference is the median of the given
+    silent takes (all exact zero on USB; marimba(): the 3 s takes right before and after the idle one): one 3 s take of the interface's analog floor
     wanders by ~2 dB (0.9.7 T2: -91.3 / -90.9 / -93.2 dB, the same digital zero), so a single take as the reference
     failed a silent FM-1. Noise from the FM-1 (a dither left on, hiss) raises the 8-20 kHz band too: gated as well."""
     ref = float(np.median([q["jack_db"] for q in silences]))
