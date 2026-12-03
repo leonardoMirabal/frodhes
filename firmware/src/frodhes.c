@@ -226,6 +226,19 @@ static void app_idle(void);
 #define LCD_IDLE app_idle
 #endif
 #include "fr_cold.h"     /* FR_COLD: the cold code built for flash, not speed */
+/* FX_C1_SZ: the two-core firmware's core-1 effects functions whose code clang's minsize makes smaller (-Oz for that
+ * function; the same integers: it changes the instructions, not the arithmetic). Core 1 reads every effect's code
+ * from flash on each of its passes over a block (~5) through the 32 KB cache the two cores share, and the chain's
+ * code is about as large as the cache: each line missed costs ~0.7 us, so its code size is its time. 786 B less
+ * (fx_filter, eq_coef, fx_eq, fx_process, rev_plate_run, fx_trem_x, dly_clear_step, xf_pre_c, fx_drive_types,
+ * rev_begin; the others compile the same either way): core 1's work in hil_c1_soak row 277 4382..4400 -> 4245..4266
+ * us median, the whole ISR 2252..2260 -> 2180..2192 (2026-12-03, 2 runs against 3). Never on core 0's code (its
+ * layout stays as measured); empty on every other build. Before "static", as FR_COLD */
+#if FR_C1 && defined(__PI32V2__) && !defined(DINGHY_HOST)
+#define FX_C1_SZ __attribute__((minsize))
+#else
+#define FX_C1_SZ
+#endif
 #include "frodhes_store.h"   /* the flash Frodhes writes, per board, and its allow-list APP_FL_RANGE (store.h) */
 #if FR_OWN_HAL
 #include "../../plugin/src/own_touch.h"   /* the plugin's own-code build: its own TOUCH names, no FM-1 key path */

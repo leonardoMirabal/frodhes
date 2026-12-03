@@ -23,6 +23,9 @@
 #ifndef FX_RAM                                  /* (frodhes.c: FR_RAM, or flash in FR_C1 builds: core 1 runs the effects from XIP) */
 #define FX_RAM FR_RAM
 #endif
+#ifndef FX_C1_SZ                                /* (frodhes.c: minsize on core 1's functions, two-core firmware) */
+#define FX_C1_SZ
+#endif
 #ifndef FX_ENG_K                                /* the engine's level as the level-reading effects see it (engine.c:
                                                  * the bars'); 1 without it */
 #define FX_ENG_K 32768
@@ -277,7 +280,7 @@ static uint32_t fxf_rd(void)                             /* (read twice: a word 
 }
 #endif
 /* xf_pre / xf_post for a chunk: the dry copy of the chunk, the blend's ramp from the block's start */
-__attribute__((noinline)) static int32_t xf_pre_c(int32_t w, int on, const int32_t *L, const int32_t *R, uint32_t n,
+FX_C1_SZ __attribute__((noinline)) static int32_t xf_pre_c(int32_t w, int on, const int32_t *L, const int32_t *R, uint32_t n,
                                                   int32_t st)
 {
     int32_t w1 = xf_next_s(w, on, n, st);
@@ -502,7 +505,7 @@ __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_
 }
 /* noinline (0.9.5): its six loops get their own registers (inlined into app_audio they reloaded the coefficients'
  * and the buffer's addresses per sample: 43-68 instructions a sample, 34-57 now) */
-static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
+FX_C1_SZ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
 {
     static const uint8_t POLES[7] = {0, 2, 3, 2, 3, 2, 2};   /* TYPE -> poles; the mode (LP HP BP NOTCH) is in the switch below */
 #if FR_CHUNK
@@ -927,7 +930,7 @@ FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_
  * and its LFO phase is the tremolo's (the wah's pass does not move it) */
 static int32_t wah_xw;
 static uint8_t tw_o RH_SP_SEC(".bss.fx_two");
-__attribute__((noinline)) static void fx_trem_x(const int32_t *m, int32_t *L, int32_t *R, uint32_t n, int32_t sw)
+FX_C1_SZ __attribute__((noinline)) static void fx_trem_x(const int32_t *m, int32_t *L, int32_t *R, uint32_t n, int32_t sw)
 {
 #if FR_CHUNK
     int32_t w1, gl = tw_gl, gr = tw_gr;                 /* (this chunk's start: the tremolo's gains and phase) */
@@ -1865,7 +1868,7 @@ static uint8_t dly_ana;                         /* the old loops last ran ANA: i
 #include "fx_fel.c"
 #undef FEL_PART
 #endif
-__attribute__((noinline)) static void dly_clear_step(void)   /* one block's share of the reset's clearing */
+FX_C1_SZ __attribute__((noinline)) static void dly_clear_step(void)   /* one block's share of the reset's clearing */
 {
     uint32_t c = dly_w - dly_rb, k, p;
     if (c >= DLY_LEN) { dly_rst = 0; return; }
@@ -2834,7 +2837,7 @@ static void fxf_chunk(const int32_t *mono, uint32_t o, uint32_t e, uint32_t n)  
     fr_c1_sync();
 }
 #endif
-FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_t n)   /* (into app_audio, as it always was: the 0.9.3 delay fix took it over the inliner's limit, and the mode loop moved) */
+FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_t n)   /* (into app_audio, as it always was: the 0.9.3 delay fix took it over the inliner's limit, and the mode loop moved) */
 {
 #if C1_PRE_C0
     int32_t *const m = fx_m;
