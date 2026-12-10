@@ -485,7 +485,8 @@ class Release:
                  and not (self.a.host_ci and n != "gate_r")]   # (--host-ci: the release PR's CI runs the rest)
         if self.a.host_ci:
             ev.append("--host-ci: make test, make pytest and ci_move.sh by GitHub CI on the release PR (every job green "
-                      "before the merge); gate_r (not in CI) and the builds here")
+                      "before the merge); gate_r (not in CI), the builds, then gate_m and gate_h here (a sound change re-saves "
+                      "their baselines before the PR)")
         if cache and cache.get("rerun"):    # the tests of what changed since the ancestor's run
             tests = [("pytest-changed", [PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", *cache["rerun"]])] + tests
         for name, cmd in tests + [("build", ["./build.sh", "--c1", "--release", self.ver])]:
@@ -509,6 +510,11 @@ class Release:
                 ev.append(line)
                 self.step3_pass("ci_move", f"on {self.head[:10]}: {line}")
             ev.append(self.move_build())
+            if self.a.host_ci and "gate_m" not in passed:   # (0.9.18: the PR went red on Gate M, left to CI)
+                for n, c in (("gate_m", [PY, "tools/gate_m.py"]), ("gate_h", [PY, "tools/gate_h.py"])):
+                    _, o = sh(c, timeout=3600)
+                    ev.append(f"{n}: exit 0 ({tail(o, 1)[:100]})")
+                self.step3_pass("gate_m", f"on {self.head[:10]}: gate_m, gate_h exit 0")
         else:
             ev.append("the Move: no move/ in this tree (no Move package)")
         if cache and cache.get("sha256"):   # the builds always run (minutes): they must be the recorded ones
@@ -770,12 +776,15 @@ class Release:
         # commit of it) is the same code: reuse it instead of waiting ~38 min for a second run on main's new sha
         ev.append(same_tree_run("ci.yml", self.head)
                   or wait_run("ci.yml", self.head, ok=("success", "skipped"), need=CI_NEED))
+        # every package built green before the tag (0.9.18: tagged, then release.yml's MPC build never got a runner):
+        # ci.yml's mpc above, the four plugin platforms here (plugin.yml on the release PR, the same tree)
+        ev.append(same_tree_run("plugin.yml", self.head)
+                  or wait_run("plugin.yml", self.head, ok=("success", "skipped"), need=PLUGIN_NEED))
         sh(["git", "tag", "-a", tag, "-m", f"Frodhes {self.ver}"])
         sh(["git", "push", "origin", tag])
         ev.append(f"tag {tag} pushed")
         # ci passed on this commit or on one with its tree, so release.yml's ci-gate (the same tree rule) skips the
-        # fallback tests (its generators-macos job
-        # is "skipped"): toolchain + build + publish only
+        # fallback tests (its host job is "skipped"): toolchain + build + publish only
         ev.append(wait_run("release.yml", self.head, ok=("success", "skipped")))
         d = tempfile.mkdtemp(prefix="frodhes-rel-", dir=os.path.join(ROOT, "build"))
         try:
@@ -1302,7 +1311,7 @@ def same_tree_run(workflow, sha, limit=50, max_commits=20):
         except ValueError:
             v = None
         jobs = [(j.get("name"), j.get("conclusion")) for j in (v or {}).get("jobs", [])]
-        if not v or v.get("conclusion") != "success" or not jobs or not jobs_green(jobs, CI_NEED if workflow == "ci.yml" else ()):
+        if not v or v.get("conclusion") != "success" or not jobs or not jobs_green(jobs, RUN_NEED.get(workflow, ())):
             print(f"   {workflow} run {rid} on {h[:10]} has tree {tree[:10]} but is not all green ({jobs}): "
                   "not reused", flush=True)
             continue
@@ -1328,7 +1337,9 @@ def release_infra(path):
     return path.startswith(RELEASE_INFRA + HOST_TEST_ONLY)
 
 
-CI_NEED = ("host", "generators-macos")   # ci.yml's jobs that must succeed (tools/ci_gate.sh's CI_GATE_JOBS)
+CI_NEED = ("host", "mpc")   # ci.yml's jobs that must succeed (tools/ci_gate.sh's CI_GATE_JOBS)
+PLUGIN_NEED = ("macos", "windows", "linux x86_64", "linux aarch64")   # plugin.yml's package jobs
+RUN_NEED = {"ci.yml": CI_NEED, "plugin.yml": PLUGIN_NEED}
 
 
 def jobs_green(jobs, need=(), ok=("success", "skipped")):

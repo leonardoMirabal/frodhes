@@ -73,4 +73,5 @@ def test_the_wrappers_use_it():
     for wf in (".github/workflows/ci.yml", ".github/workflows/release.yml"):
         lines = [ln for ln in text(wf).splitlines() if "pytest" in ln and "tests/py/" in ln and "pip" not in ln
                  and not ln.lstrip().startswith("#")]
-        assert lines and all("tools/pytest_run.py" in ln for ln in lines), lines
+        # (release.yml has none since 0.9.18: its host fallback runs make pytest; ci.yml keeps several)
+        assert (lines or wf.endswith("release.yml")) and all("tools/pytest_run.py" in ln for ln in lines), lines

@@ -12,7 +12,7 @@ import yaml
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GATE = os.path.join(ROOT, "tools", "ci_gate.sh")
 SHA = "0123456789abcdef0123456789abcdef01234567"
-GREEN = [{"name": "host", "conclusion": "success"}, {"name": "generators-macos", "conclusion": "success"}]
+GREEN = [{"name": "host", "conclusion": "success"}, {"name": "mpc", "conclusion": "success"}]
 
 # The fake gh: `gh run list --commit` answers the next line of list.jsonl (the last one repeats), `gh run list
 # --status success` (the same-tree scan) answers recent.json, `gh run view <id>` answers view-<id>.json or view.json,
@@ -105,7 +105,7 @@ def test_success_wins_over_a_second_running_run(tmp_path):
 
 def test_jobs_not_all_green_runs_the_tests(tmp_path):
     for i, jobs in enumerate(([{"name": "host", "conclusion": "success"}],                      # macOS job missing
-                              [GREEN[0], {"name": "generators-macos", "conclusion": "skipped"}],
+                              [GREEN[0], {"name": "mpc", "conclusion": "skipped"}],
                               [])):
         d = tmp_path / str(i)
         d.mkdir()
@@ -166,7 +166,7 @@ def test_same_tree_needs_success_every_job_and_a_known_tree(tmp_path):
         ([row(20, "completed", "success", sha=PR)], {SHA: TREE}, None),                 # PR's tree unknown
         ([row(20, "completed", "success", sha=PR)], {PR: TREE}, None),                  # SHA's tree unknown
         ([row(20, "completed", "success", sha=PR)], {SHA: TREE, PR: TREE},              # a job skipped
-         {20: [GREEN[0], {"name": "generators-macos", "conclusion": "skipped"}]}),
+         {20: [GREEN[0], {"name": "mpc", "conclusion": "skipped"}]}),
     ]
     for i, (recent, trees, views) in enumerate(cases):
         d = tmp_path / str(i)
@@ -182,13 +182,13 @@ def test_release_workflow_wiring():
     assert wf["permissions"] == {"contents": "write", "actions": "read", "pages": "write"}
     assert "tools/ci_gate.sh" in j["ci-gate"]["steps"][-1]["run"]
     assert j["ci-gate"]["outputs"]["passed"] == "${{ steps.gate.outputs.passed }}"
-    assert j["generators-macos"]["if"] == "needs.ci-gate.outputs.passed != 'true'"
+    assert "generators-macos" not in j          # (0.9.18: the tables are checked on Linux arm64; the MPC build is ci's)
     cond = " ".join(j["release"]["if"].split())
     assert cond == ("!cancelled() && needs.ci-gate.result == 'success' && needs.web.result == 'success' && "
                     "needs.move.result == 'success' && needs.plugin.result == 'success' && needs.mpc.result == 'success' && "
                     "(needs.ci-gate.outputs.passed == 'true' "
-                    "|| (needs.generators-macos.result == 'success' && needs.host.result == 'success'))")
-    assert j["release"]["needs"] == ["ci-gate", "generators-macos", "host", "web", "move", "plugin", "mpc"]
+                    "|| needs.host.result == 'success')")
+    assert j["release"]["needs"] == ["ci-gate", "host", "web", "move", "plugin", "mpc"]
     # the fallback host tests: their own job on ci.yml's arm64 runner; the build stays on x86_64 (the JieLi toolchain)
     assert j["host"]["if"] == "needs.ci-gate.outputs.passed != 'true'" and j["host"]["needs"] == "ci-gate"
     assert j["host"]["runs-on"] == "ubuntu-24.04-arm" and j["release"]["runs-on"] == "ubuntu-latest"
@@ -215,13 +215,14 @@ def test_release_workflow_wiring():
     assert 'cp "build/frodhes-$V-c1.fwsc" "build/frodhes-$V.fwsc"' in b0      # frodhes.fwsc / frodhes-X.Y.Z.fwsc = it
     assert "build/publish/frodhes-c1.fwsc" in pub                              # the hub's name for the same file
     ci = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", "ci.yml")))["jobs"]
-    assert set(ci) >= {"host", "generators-macos"}                                     # ci_gate.sh's jobs
+    assert set(ci) >= {"host", "mpc"} and "generators-macos" not in ci    # ci_gate.sh's jobs
+    assert "python3 mpc/build.py --target all" in " ".join(s.get("run", "") for s in ci["mpc"]["steps"])
     # the host tests on arm64 in 5 jobs (the scripts, 4 pytest shards); `host` green only when all are
     assert ci["host-scripts"]["runs-on"] == ci["host-pytest"]["runs-on"] == "ubuntu-24.04-arm"
     assert ci["host-pytest"]["strategy"]["matrix"]["shard"] == [1, 2, 3, 4]
     assert ci["host"]["needs"] == ["changes", "docs", "host-scripts", "host-pytest"] and ci["host"]["if"] == "always()"
     # a Markdown-only pull request runs the docs job alone; every other job (the required ones too) needs code
-    for j in ("host-scripts", "host-pytest", "generators-macos", "web", "move"):
+    for j in ("host-scripts", "host-pytest", "mpc", "web", "move"):
         assert ci[j]["needs"] == "changes" and ci[j]["if"] == "needs.changes.outputs.code == 'true'", j
     assert ci["docs"]["if"] == "needs.changes.outputs.code == 'false'"
     assert 'test "${{ needs.docs.result }}" = success' in " ".join(s.get("run", "") for s in ci["host"]["steps"])
@@ -680,7 +681,7 @@ def _job(name, conclusion, steps):
     ([_job("host-pytest 1/4", "cancelled", 0), _job("web", "cancelled", 0)], False),
     ([_job("host", "success", 5)], False),
 ])
-def test_runner_retry_reruns_only_jobs_never_started(jobs, rerun, tmp_path):
+def test_runner_retry_reruns_only_jobs_never_started(jobs, rerun, tmp_path):  # (no --run-conclusion: the old rule)
     import sys
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import runner_retry
@@ -691,6 +692,34 @@ def test_runner_retry_reruns_only_jobs_never_started(jobs, rerun, tmp_path):
     assert p.returncode == 0 and p.stdout.startswith("rerun:" if rerun else "no rerun:"), p.stdout + p.stderr
 
 
+@pytest.mark.parametrize("jobs, concl, wf, rerun", [
+    # 0.9.18's release run: mpc cancelled with no runner, no job failed, the run failed: rerun
+    ([_job("mpc", "cancelled", 0), _job("move", "success", 6), _job("release", "skipped", 0)], "failure", "release", True),
+    # 0.9.18's PR run: generators-macos cancelled with no runner, ci's host (the aggregator) failed: rerun
+    ([_job("mpc", "cancelled", 0), _job("host", "failure", 3), _job("move", "success", 6)], "failure", "ci",
+     True),
+    # release.yml's host is a real test job, not an aggregator: no rerun
+    ([_job("mpc", "cancelled", 0), _job("host", "failure", 3)], "failure", "release", False),
+    # a real failure next to ci's host: no rerun
+    ([_job("move", "failure", 6), _job("mpc", "cancelled", 0), _job("host", "failure", 3)], "failure", "ci",
+     False),
+    # cancelled by hand or by a newer push: the run concluded cancelled, never rerun
+    ([_job("mpc", "cancelled", 0)], "cancelled", "release", False),
+    # only the aggregator failed (nothing never started): no rerun
+    ([_job("host", "failure", 3)], "failure", "ci", False),
+])
+def test_runner_retry_with_the_run_conclusion(jobs, concl, wf, rerun, tmp_path):
+    import sys
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import runner_retry
+    assert runner_retry.decide(jobs, concl, wf)[0] is rerun
+    f = tmp_path / "jobs.json"
+    f.write_text(json.dumps({"jobs": jobs}))
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "runner_retry.py"), str(f), "--run-conclusion", concl,
+                        "--workflow", wf], capture_output=True, text=True)
+    assert p.returncode == 0 and p.stdout.startswith("rerun:" if rerun else "no rerun:"), p.stdout + p.stderr
+
+
 def test_runner_retry_wiring():
     rr = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", "runner-retry.yml")))
     cond = " ".join(rr["jobs"]["retry"]["if"].split())
@@ -698,5 +727,7 @@ def test_runner_retry_wiring():
     steps = rr["jobs"]["retry"]["steps"]
     assert steps[0]["uses"].startswith("actions/checkout")
     body = steps[-1]["run"]
-    assert "/attempts/$ATTEMPT/jobs" in body and "tools/runner_retry.py jobs.json" in body
+    assert "/attempts/$ATTEMPT/jobs" in body and 'tools/runner_retry.py jobs.json --run-conclusion "$CONCLUSION" --workflow "$WORKFLOW"' in body
+    env = rr["jobs"]["retry"]["steps"][-1]["env"]
+    assert env["CONCLUSION"] == "${{ github.event.workflow_run.conclusion }}" and env["WORKFLOW"] == "${{ github.event.workflow_run.name }}"
     assert body.index("grep -q '^rerun:'") < body.index("gh run rerun")

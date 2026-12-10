@@ -24,10 +24,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
         run: |
           set -eu
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" > jobs.json
-          python3 tools/runner_retry.py jobs.json | tee decision.txt
+          python3 tools/runner_retry.py jobs.json --run-conclusion "$CONCLUSION" --workflow "$WORKFLOW" | tee decision.txt
           if grep -q '^rerun:' decision.txt; then
             echo "rerun attempt $((ATTEMPT + 1)) of 3"
             gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"

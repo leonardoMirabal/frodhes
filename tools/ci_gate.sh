@@ -14,7 +14,7 @@ SHA="${1:-$GITHUB_SHA}"
 WF="${CI_WORKFLOW:-ci.yml}"
 WAIT="${CI_GATE_WAIT_S:-2400}"
 POLL="${CI_GATE_POLL_S:-30}"
-REQ="${CI_GATE_JOBS:-host generators-macos}"
+REQ="${CI_GATE_JOBS:-host mpc}"
 OUT="${GITHUB_OUTPUT:-/dev/null}"
 
 decide() {  # $1 true|false, $2 message

@@ -529,7 +529,7 @@ def test_no_session_links_in_the_repo():
 
 M, Q, OTHER = "m" * 40, "a" * 40, "b" * 40      # main's merge commit M has the PR head Q's tree
 TREE = "7" * 40
-GREEN_JOBS = [{"name": "host", "conclusion": "success"}, {"name": "generators-macos", "conclusion": "success"}]
+GREEN_JOBS = [{"name": "host", "conclusion": "success"}, {"name": "mpc", "conclusion": "success"}]
 
 
 def gh_shell(trees, runs, views, calls):
@@ -588,7 +588,7 @@ def test_different_tree_waits_for_a_run_on_the_sha(monkeypatch):
     ([ci_row(4, M)], {}, {M: TREE}),                                                # the sha itself: wait_run's job
     ([ci_row(4, Q)], {}, {M: TREE}),                                                # Q's tree unknown
     ([ci_row(4, Q)], {"4": {"conclusion": "success", "url": "u", "jobs": [GREEN_JOBS[0], {
-        "name": "generators-macos", "conclusion": "skipped"}]}}, {M: TREE, Q: TREE}),  # a job not green
+        "name": "mpc", "conclusion": "skipped"}]}}, {M: TREE, Q: TREE}),  # a job not green
     ([ci_row(4, Q)], {"4": {"conclusion": "success", "url": "u", "jobs": []}}, {M: TREE, Q: TREE}),  # no jobs
 ])
 def test_same_tree_needs_everything_green(monkeypatch, runs, views, trees):
@@ -598,11 +598,11 @@ def test_same_tree_needs_everything_green(monkeypatch, runs, views, trees):
 
 def test_same_tree_a_skipped_docs_job_is_reused(monkeypatch):
     # ci.yml skips docs on a code change: v0.9.12's step 7 waited (and stopped) on it; required jobs must still succeed
-    jobs = [{"name": "host", "conclusion": "success"}, {"name": "generators-macos", "conclusion": "success"},
+    jobs = [{"name": "host", "conclusion": "success"}, {"name": "mpc", "conclusion": "success"},
             {"name": "docs", "conclusion": "skipped"}]
     assert rel.jobs_green([(j["name"], j["conclusion"]) for j in jobs], rel.CI_NEED)
-    assert not rel.jobs_green([("host", "success"), ("generators-macos", "skipped")], rel.CI_NEED)
-    assert not rel.jobs_green([("host", "success"), ("docs", "failure"), ("generators-macos", "success")], rel.CI_NEED)
+    assert not rel.jobs_green([("host", "success"), ("mpc", "skipped")], rel.CI_NEED)
+    assert not rel.jobs_green([("host", "success"), ("docs", "failure"), ("mpc", "success")], rel.CI_NEED)
     assert not rel.jobs_green([("host", "success")], rel.CI_NEED)                       # a required job missing
 
 
@@ -771,6 +771,28 @@ def test_after_merge_tags_main_without_pushing_it(tree, monkeypatch, capsys):
     assert "./build.sh --c1 --release 0.9.3" in calls
     assert " 7  publish        done" in o and " 4  FM-1           skipped  --after-merge" in o
     assert "release asset sha256" in o
+
+
+def test_after_merge_tags_only_after_every_package_built(tree, monkeypatch, capsys):
+    """0.9.18: tagged, then release.yml's MPC build never got a runner. The tag waits for ci.yml (its mpc job:
+    RUN_NEED) and plugin.yml (the four platforms) green on the release's tree; a plugin run not green: no tag"""
+    assert rel.RUN_NEED["ci.yml"] == ("host", "mpc")
+    assert rel.RUN_NEED["plugin.yml"] == ("macos", "windows", "linux x86_64", "linux aarch64")
+    after_merge_tree(tree)
+    calls, seen = [], []
+    monkeypatch.setattr(rel, "sh", merged_shell(str(tree), calls))
+    monkeypatch.setattr(rel, "same_tree_run", lambda wf, sha: seen.append(wf) or None)
+
+    def wait(wf, sha, **kw):
+        seen.append((wf, kw.get("need")))
+        if wf == "plugin.yml":
+            raise rel.Stop("plugin.yml run: macos cancelled")
+        return f"{wf} green"
+    monkeypatch.setattr(rel, "wait_run", wait)
+    assert rel.main(["0.9.3", "--after-merge", "--no-emulator", "--yes"]) == 1
+    assert ("plugin.yml", rel.PLUGIN_NEED) in seen and ("ci.yml", rel.CI_NEED) in seen
+    assert not [c for c in calls if "tag -a" in c or "push origin v0.9.3" in c]
+    assert "plugin.yml run: macos cancelled" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("kw,why", [(dict(tree_head="T2"), "is not the release commit"),
