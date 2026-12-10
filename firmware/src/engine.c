@@ -47,6 +47,7 @@ static const int32_t FX_ENG_LV[2][3] = {{32768, 32768, 0}, {BAR_FX_K, BAR_MIX_G,
 
 static volatile uint8_t eng_want;              /* main loop: the engine of the TYPE last set */
 static volatile uint8_t eng_want_sub;          /* main loop: its bar type (bar_sub follows it in eng_switch) */
+static int32_t eng_keyup_b;                    /* KN_KEYUP_B[NOISE] (params.c, before BK_NOISE): the bars' key-up knock */
 static volatile uint8_t eng_cur;               /* ISR: the engine running */
 static uint8_t eng_swapping;                   /* ISR: this block fades the old engine out */
 #if FR_CHUNK
@@ -156,13 +157,13 @@ static void eng_bar_knob(uint32_t k, uint32_t v)
     case BK_WEIGHT: bar_mass = KN_MASS[eng_want_sub][c]; bar_massi = KN_MASSI[eng_want_sub][c]; break;
     case BK_RING: bar_k_decay = (int32_t)DECAY_K[c]; bar_ring = (int32_t)c; break;
     case BK_DAMPER: bar_k_rel = (int32_t)DECAY_K[c]; bar_mute = (int32_t)c * 258; break;   /* MUTE: no-damper types */
-    case BK_NOISE:                  /* params.c sets rh_thump / rh_felt first. The Rhodes levels did not fit the bars
+    case BK_NOISE:                  /* params.c sets rh_thump / rh_felt / eng_keyup_b first. The Rhodes levels did not fit the bars
                                      * (audit 2026-10-17): the contact noise came out 75 dB under the note (exactly 0
                                      * at the default), so it is 48 dB up (NOISE 127: about -25 dB re the note, the
                                      * default -50); the damper's knock struck the bar as hard as a v100 RUBBER mallet
                                      * (louder than the strike at 127, louder than the note it damps), so it is 30 dB
                                      * down and a felt (SOFT) pulse: the default -31 .. -40 dB re the strike */
-        bar_nz = (int32_t)KN_NZ[eng_want_sub][c] << 8; bar_thump = rh_thump >> 5; bar_felt = rh_felt; break;
+        bar_nz = (int32_t)KN_NZ[eng_want_sub][c] << 8; bar_thump = eng_keyup_b; bar_felt = rh_felt; break;   /* (#72: the knock's own law) */
     case BK_MOT_ON: bar_mot_on = (uint8_t)(v != 0); break;
     case BK_MOT_DEPTH: bar_mot_depth = (uint8_t)c; break;
     case BK_MOT_SHAPE: bar_mot_shape = (uint8_t)c; break;

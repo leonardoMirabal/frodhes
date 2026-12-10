@@ -174,7 +174,7 @@ static volatile int32_t bar_k_decay = 65536, bar_k_rel = 65536;   /* DECAY_K[RIN
 static void bar_cc_fill(uint32_t slot, uint32_t note);
 #endif
 static volatile int32_t bar_ring = 64;              /* RING raw 0..127 (BAR_RINGG: the keys with flag bit4) */
-static volatile int32_t bar_thump, bar_felt;        /* KN_THUMP / KN_FELT[NOISE]: the damper's knock and felt noise */
+static volatile int32_t bar_thump, bar_felt;        /* KN_KEYUP_B / KN_FELT[NOISE]: the damper's knock and felt noise */
 static volatile int32_t bar_mute = 0;               /* MUTE (P_RELEASE, RELEASE * 258), Q15: on a type without a damper
                                                      * the key-up damper weight's scale (0 = rings out): bar_mute_w */
 static volatile uint8_t bar_mot_on, bar_mot_depth, bar_mot_shape;   /* TREM/WAH = MOTOR, DEPTH, SHAPE (0..127) */

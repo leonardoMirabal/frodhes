@@ -356,7 +356,7 @@ static volatile int32_t rh_ham = 65536;        /* Q16: contact-rate multiplier (
 static volatile int32_t rh_k_decay = 65536;    /* Q16: 1/S of the sustain T60 (DECAY) */
 static volatile int32_t rh_k_rel = 65536;      /* Q16: 1/S of the release T60 (RELEASE) */
 static volatile int32_t rh_tune_t;             /* Q30: 2^(c/1200) - 1 (TUNE) */
-static volatile int32_t rh_thump, rh_felt;     /* Q15: damper thump force, felt-noise level (NOISE) */
+static volatile int32_t rh_thump, rh_felt;     /* Q15: damper thump force re the force left (KN_KEYUP), felt-noise level (NOISE) */
 /* the voicing a strike bakes into its voice (rh_init: TYPE, TONE, BARK, BELL, HAMMER, DECAY, RELEASE, TUNE, SPREAD;
  * HQ on the Move) as one 32-bit signature (FNV-1a over the words). A re-strike compares it with the voice's own
  * (v->sig): equal, it superposes as always (sample for sample the same); changed (a knob turned while the note rang,
@@ -376,17 +376,15 @@ static inline uint32_t rh_vsig(void)
     return h;
 }
 /* the key-up thump never louder than the note it ends (2026-10-25: a fixed thump was up to 12 dB over a soft note
- * with the FM-1's real key velocity, 30 dB at NOISE 127: "I press a key and get 2 sounds"): its force is capped at
- * RH_THUMP_CAP x the strike's force (the note's own velocity law, v->pamp) x the level left (lvl / lvl0), Q15. A loud
- * note let go early keeps NOISE's thump; a soft or a decayed one gets a thump in proportion. Release velocity (S5)
- * scales it after the cap (x0.6 .. 1.4). tests/py/test_release_never_louder.py */
+ * with the FM-1's real key velocity, 30 dB at NOISE 127: "I press a key and get 2 sounds"): its force is
+ * rh_thump = KN_KEYUP[NOISE] (tools/gen_fx_tables.py: 0.05 at the default 48, 0.1 at 127, the most the rule leaves)
+ * x the strike's force (the note's own velocity law, v->pamp) x the level left (lvl / lvl0), Q15. Release velocity
+ * (S5) scales it after (x0.6 .. 1.4). tests/py/test_release_never_louder.py. Until 0.9.17 it was min(KN_THUMP, a 0.05
+ * cap) and the cap won from NOISE 8 up, so the knob did nothing (#72; tests/py/test_noise_keyoff.py) */
 /* the felt noise at the key-up the same way: in full down to a note left at RH_FELT_FULL of the full force, in
  * proportion below */
 #ifndef RH_FELT_FULL
 #define RH_FELT_FULL 16384
-#endif
-#ifndef RH_THUMP_CAP
-#define RH_THUMP_CAP 1638                      /* 0.05 */
 #endif
 static uint32_t rh_lfsr = 0xACE1u;
 /* the key-down knock (S11, IMPLEMENTATION-v3 §5.7): the hammer's force pulse itself, heard through the mechanism (the
@@ -1949,9 +1947,9 @@ static void rh_events(void)                     /* the block's start (rh_render,
                     if (rh_pedal_w && rh_thump && !v->ptab) {  /* the felt lands on the tine: a soft knock */
                         uint32_t key = v->rd ? (v->note < RH_KEY_LO ? 0u : v->note > RH_KEY_LO + RH_NKEY - 1u ? RH_NKEY - 1u : (uint32_t)v->note - RH_KEY_LO)
                                    : (uint32_t)(v->k - RH_KEYS);
-                        int32_t th = rh_thump > 32767 ? 32767 : rh_thump;
-                        int32_t cap = (int32_t)(((uint32_t)rh_left(v) * RH_THUMP_CAP) >> 15);
-                        th = mul15(th > cap ? cap : th, v->rgain);   /* the cap, then the release velocity's x0.6..1.4 */
+                        int32_t th = (int32_t)(((uint32_t)rh_left(v) * (uint32_t)rh_thump) >> 15);   /* NOISE's share
+                                                         * of the force left (<= 32768 x 3277: fits) */
+                        th = mul15(th, v->rgain);                   /* the release velocity's x0.6..1.4 */
                         if (rh_pedal_w < 32768) th = mul15(th, rh_pedal_w);   /* a half pedal: the felt lands as
                                                          * lightly as it damps (0.9.13, x0.6 .. 0.9; up: as before) */
 #ifdef DINGHY_HOST

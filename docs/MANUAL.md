@@ -304,7 +304,7 @@ The instrument's own pages: on an electric piano type there are two, right after
 | --- | --- | --- |
 | K1 | **DECAY** | How long a held note rings |
 | K2 | **RELEASE** | How fast the damper stops a note when you let go |
-| K3 | **NOISE** | The instrument's mechanical sounds: the damper's soft knock and the felt's sound when you let go, a soft thud when the sustain pedal (or REC's latch) goes down or up, and (on SUITCASE, EARLY FELT and BELL DYNO, not on STAGE 77) the hammer's thunk as a key is struck. The key-up and pedal sounds follow the note: they are always under it, quieter after a soft or a faded note, so letting go never makes the sound louder. 0 is none |
+| K3 | **NOISE** | The instrument's mechanical sounds: the damper's soft knock and the felt's sound when you let go, a soft thud when the sustain pedal (or REC's latch) goes down or up, and (on SUITCASE, EARLY FELT and BELL DYNO, not on STAGE 77) the hammer's thunk as a key is struck. The key-up and pedal sounds follow the note: they are always under it, quieter after a soft or a faded note, so letting go never makes the sound louder. Turning NOISE up makes the key-up knock louder (at 127 about twice the default's); 0 is none |
 | K4 | **TUNE** | Fine tuning, ±50 cents |
 
 The VOICE settings (and TYPE, TUNE, SPREAD) apply from the next strike: a note that is already ringing keeps the
@@ -890,7 +890,7 @@ a real one does).
 | --- | --- | --- |
 | K1 | **RING** | How long a struck bar rings: from a quarter to about four times the normal time |
 | K2 | **DAMPER** | How firmly the damper stops the notes when you let go: soft lets them fade, firm stops them short |
-| K3 | **NOISE** | The mallet's contact and the damper's touch (at the key-up always under the note) |
+| K3 | **NOISE** | The mallet's contact and the damper's touch (at the key-up always under the note; louder as NOISE goes up) |
 | K4 | **TUNE** | Fine tuning, ±50 cents (many vibraphones are tuned to A = 442 Hz: +8) |
 
 **The pedal** works like the electric piano's sustain: **REC** (hold, or tap to latch) or a sustain pedal over MIDI (CC 64,

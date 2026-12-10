@@ -544,7 +544,7 @@ static void param_apply(uint32_t id)
     case P_HAMMER: rh_ham = (int32_t)RH_HAM_LAW(v); eng_bar_knob(BK_WEIGHT, (uint32_t)v); break;
     case P_DECAY: rh_k_decay = (int32_t)DECAY_K[v]; eng_bar_knob(BK_RING, (uint32_t)v); break;   /* k = 1/S, S = 2^((v-64)/32): higher = longer */
     case P_RELEASE: rh_k_rel = rel_k(v); eng_bar_knob(BK_DAMPER, (uint32_t)v); break;
-    case P_NOISE: rh_thump = KN_THUMP[v]; rh_felt = KN_FELT[v]; rh_knock = KN_KNOCK[v]; rh_pnz = KN_PEDAL[v]; eng_bar_knob(BK_NOISE, (uint32_t)v); break;
+    case P_NOISE: rh_thump = KN_KEYUP[v]; eng_keyup_b = KN_KEYUP_B[v]; rh_felt = KN_FELT[v]; rh_knock = KN_KNOCK[v]; rh_pnz = KN_PEDAL[v]; eng_bar_knob(BK_NOISE, (uint32_t)v); break;
     case P_SPREAD: rh_spread = v; break;                              /* (S13; the Rhodes, at each strike) */
     case P_DL_TONE: fx_set(FXP_DL_TONE, v); break;
     case P_PH_SW: fx_set(FXP_PH_SW, v); break;
