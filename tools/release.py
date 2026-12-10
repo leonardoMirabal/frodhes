@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """One command for a whole Frodhes release (AGENTS.md section 9), stopping at the first failure.
 
-    tools/release.py [patch|minor|X.Y.Z] [--dry-run] [--no-device [--device-done JSON]] [--full] [--no-emulator] [--yes]
+    tools/release.py [patch|minor|X.Y.Z] [--dry-run] [--no-device [--device-done JSON]] [--move-host-only REASON] [--full] [--no-emulator] [--yes]
                      --plugin-tested "macos windows linux-x86_64 linux-aarch64"   (the release commit's plugin record)
     tools/release.py X.Y.Z --after-merge [--no-emulator] [--yes]   after the release PR's merge: tag and publish
     tools/release.py [X.Y.Z] --verify-only      step 9 alone, against a published release (read-only)
@@ -296,6 +296,10 @@ def parse_args(argv):
                          + " (spaces or commas): the release commit's \"Plugin tested:\" line, which release.yml's "
                          "tools/plugin_asset.sh reads; without all of them tools/release_assets.sh keeps the release "
                          "a draft, so step 5 refuses to commit")
+    ap.add_argument("--move-host-only", metavar="REASON",
+                    help="the Move device is unavailable: its package ships tested on the host only (ci_move.sh, "
+                         "make test-move, Gate M), as the SMK-37 and MPC packages always do; the release commit "
+                         "names REASON and the device tiers not run (a \"move\" record, when given, still wins)")
     ap.add_argument("--no-emulator", action="store_true", help="skip publishing the web emulator")
     ap.add_argument("--yes", action="store_true", help="publish without the prompt")
     ap.add_argument("--no-step3-cache", action="store_true",
@@ -610,10 +614,13 @@ class Release:
             ev += tm["lines"]
             if self.has_move():
                 need, why = self.move_tiers()
-                if need:                       # (this step runs the FM-1 only: a Move device run comes as a record)
+                if need and self.a.move_host_only:
+                    self.move_host(need, why)
+                elif need:                     # (this step runs the FM-1 only: a Move device run comes as a record)
                     raise Stop(f"the Move's device tiers {need} are needed ({why}): run tools/release_devices.py, "
                                "then --no-device --device-done JSON with its \"move\" section")
-                self.move_ok, self.move_line = True, why
+                else:
+                    self.move_ok, self.move_line = True, why
             fw = f"build/frodhes-{self.ver}-c1.fwsc"   # the FM-1 package (two cores)
             _, o = sh(f"echo y | {PY} tools/fm1_install.py {fw}", timeout=600)
             ev.append(f"installed {fw}: {tail(o, 1)}")
@@ -1014,6 +1021,8 @@ class Release:
                            f"release's Move package's {self.move_sha}")
             self.move_ok, self.move_line = True, why
             return
+        if m is None and self.a.move_host_only:
+            return self.move_host(need, why)
         if m is None:
             raise Stop(f"--device-done {self.a.device_done}: the Move's device tiers {need} are needed ({why}) and "
                        "there is no \"move\" section")
@@ -1028,6 +1037,13 @@ class Release:
         self.move_ok = True
         self.move_line = (f"tested on this exact tarball (sha256 equal), tiers {'+'.join(done)} (needed "
                           f"{'+'.join(need)}): " + "; ".join(m.get("runs", [])))
+
+    def move_host(self, need, why):
+        """--move-host-only: the Move device unavailable; the package ships on the host's Move tests (step 3), the
+        device tiers named as not run"""
+        self.move_ok = True
+        self.move_line = (f"host only ({self.a.move_host_only}): ci_move.sh, make test-move, Gate M; device tiers "
+                          f"{'+'.join(need)} not run ({why})")
 
     def move_lines(self):
         """step 4: the Move's tiers and its record, for the log"""
@@ -1078,7 +1094,14 @@ class Release:
                     self.log("with the FM-1 this step runs, in order:\n"
                              + "\n".join(device_plan(self.ver or "X.Y.Z", tm["need"])))
                     if self.has_move() and not self.a.verify_only:
-                        self.move_ok, self.move_line = False, "--no-device without --device-done"
+                        need, why = self.move_tiers()
+                        if self.a.move_host_only:
+                            if need:
+                                self.move_host(need, why)
+                            else:
+                                self.move_ok, self.move_line = True, why
+                        else:
+                            self.move_ok, self.move_line = False, "--no-device without --device-done"
                         self.log("\n".join(self.move_lines() + [
                             "the Move's record: tools/release_devices.py (M7-04), then --no-device --device-done "
                             "JSON with a \"move\" section {sha256, tiers, runs}"]))
