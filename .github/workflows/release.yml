@@ -37,10 +37,10 @@ permissions:
   actions: read                      # ci-gate reads the ci runs
   pages: write                       # tools/pages_wait.sh reads the Pages builds (and asks for one if none started)
 jobs:
-  # ci.yml already runs every host test (host + generators-macos) on each push to main. If ci passed on exactly this
+  # ci.yml already runs every host test (host) and the MPC build (mpc) on each push to main. If ci passed on exactly this
   # commit (waiting up to 40 min if it is still running), or on a commit with the identical git tree (the PR's head,
   # when this tag is on GitHub's merge commit of it: the same code), the release skips its own copy of the tests; if
-  # ci failed, never ran or timed out, the fallback jobs below (host, generators-macos) run them here, and a failure stops the
+  # ci failed, never ran or timed out, the fallback job below (host) runs them here, and a failure stops the
   # release before the build and publish.
   ci-gate:
     runs-on: ubuntu-latest
@@ -53,20 +53,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: sh tools/ci_gate.sh "$GITHUB_SHA"
-  generators-macos:                  # fallback only: the tables regenerate byte for byte (macOS, as ci.yml)
-    needs: ci-gate
-    if: needs.ci-gate.outputs.passed != 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - run: pip install Pillow numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest
-      - shell: bash                  # (one run; its -v lines show the deterministic test PASSED, not SKIPPED)
-        run: |
-          python tools/pytest_run.py -v -rs -- tests/py/test_gen_bars.py tests/py/test_marimba_calib.py | tee gen.txt
-          grep -q 'test_gen_bars.py::test_deterministic_and_up_to_date PASSED' gen.txt
   host:                              # fallback only: every host test (ci.yml's host job, on the same arm64 runner)
     needs: ci-gate
     if: needs.ci-gate.outputs.passed != 'true'
@@ -153,14 +139,14 @@ jobs:
             build/mpc/Frodhes-*-mpc-aarch64.zip
           if-no-files-found: error
   release:
-    needs: [ci-gate, generators-macos, host, web, move, plugin, mpc]
-    # runs when ci passed on this commit (the fallback jobs skipped) or when both fallback jobs passed, and the
+    needs: [ci-gate, host, web, move, plugin, mpc]
+    # runs when ci passed on this commit (the fallback job skipped) or when the fallback job passed, and the
     # emulator built and passed its selftest. x86_64: the JieLi toolchain (tools/get_toolchain.sh) runs on nothing else
     if: >-
       !cancelled() && needs.ci-gate.result == 'success' && needs.web.result == 'success' &&
       needs.move.result == 'success' && needs.plugin.result == 'success' && needs.mpc.result == 'success' &&
       (needs.ci-gate.outputs.passed == 'true' ||
-       (needs.generators-macos.result == 'success' && needs.host.result == 'success'))
+       needs.host.result == 'success')
     runs-on: ubuntu-latest
     outputs:
       move: ${{ steps.move-pkg.outputs.shipped }}   # 'true' when the release carries the Move package (job release-json)
@@ -326,8 +312,8 @@ jobs:
   # release-json, the repository from the origin remote), checks that the URL downloads, commits it to main and
   # pushes. Schwung Manager reads it from main (raw.githubusercontent.com/<repo>/main/release.json) to show the
   # version and install or update. Safe to rerun; an older tag never moves release.json back.
-  # NEEDS a push to main that main's protection lets through. main requires the checks host, web and
-  # generators-macos for everyone, so a push with the workflow's own token (contents: write, above) is refused. With
+  # NEEDS a push to main that main's protection lets through. main requires the checks host, web, mpc
+  # and move for everyone, so a push with the workflow's own token (contents: write, above) is refused. With
   # the repository secret RELEASE_JSON_DEPLOY_KEY (the private half of a deploy key with write access, the key allowed
   # to bypass main's rules in a ruleset) the job pushes with that key. Without the key the job does not push: it writes
   # and checks release.json, shows it in the log and as the artifact release-json, and a notice says to commit it to

@@ -113,11 +113,12 @@ jobs:
           test "${{ needs.changes.result }}" = success
           if [ "${{ needs.changes.outputs.code }}" = false ]; then test "${{ needs.docs.result }}" = success; exit; fi
           test "${{ needs.host-scripts.result }}" = success && test "${{ needs.host-pytest.result }}" = success
-  # The engines' tables are generated on macOS (Accelerate); their regeneration must give the committed headers byte
-  # for byte on every machine (the solver-sensitive stages are pinned: rhodes_pins.json, bars_fe_pins.json,
-  # bars_pins.json). The host job checks it on Linux arm64; this one on macOS, with the same numpy / scipy as the
-  # development machine. It is required: a failure fails the run.
-  generators-macos:
+  # The Akai MPC plugin must build on every code pull request (mpc/build.py: arm32 + arm64, validated, zipped), as
+  # release.yml builds it from the tag: 0.9.18's tag went out before its MPC build had ever run, and that build's
+  # runner never came. macOS: the host the tested builds come from (zig 0.15.2 gives other bytes on a Linux host).
+  # The engines' tables regenerate byte for byte in the host job (Linux arm64, tests/py/test_gen_bars.py).
+  # It is required: a failure fails the run.
+  mpc:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
@@ -125,14 +126,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.14'
-      - run: pip install Pillow numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest
-      # one run: its -v lines show the deterministic test PASSED (not SKIPPED: the committed header is the full
-      # form), instead of a second run of test_gen_bars.py for it
-      - shell: bash
+          python-version: '3.12'
+      - name: zig 0.15.2, the version the MPC build was checked with
         run: |
-          python tools/pytest_run.py -v -rs -- tests/py/test_gen_bars.py tests/py/test_marimba_calib.py | tee gen.txt
-          grep -q 'test_gen_bars.py::test_deterministic_and_up_to_date PASSED' gen.txt
+          python3 -m pip install ziglang==0.15.2
+          Z=$(python3 -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')
+          "$Z" version | grep -q '^0\.15\.2$'
+          echo "ZIG=$Z" >> "$GITHUB_ENV"
+      - name: build the MPC plugin (the SDK at its pinned commit)
+        run: |
+          python3 mpc/build.py --target all -j4
+          shasum -a 256 build/mpc/frodhes-mpc.zip
       # a failure stops the run: every other job cancelled at once (the user, 2026-11-15); `host` still reads the
       # failure, and runner-retry never reruns a job that ran (tests/py/test_release_workflow_logic.py)
       - name: on a failure, cancel the whole run

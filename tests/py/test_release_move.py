@@ -71,6 +71,17 @@ def test_dry_run_builds_the_move_and_lists_its_tiers(mtree, monkeypatch, capsys)
     assert not [c for c in calls if " push" in c or "tag -a" in c or "gh release" in c]
 
 
+def test_host_ci_runs_gate_m_and_gate_h_here(mtree, monkeypatch, capsys):
+    """--host-ci leaves make test / make pytest / ci_move.sh to the PR's CI, but Gate M and Gate H run here after the
+    Move build (0.9.18: the PR went red on Gate M after a sound change)"""
+    calls = []
+    monkeypatch.setattr(rel, "sh", move_shell(str(mtree), calls))
+    assert rel.main(["patch", "--dry-run", "--host-ci", "--no-device", "--no-emulator"]) == 0
+    gm, gh = " ".join([rel.PY, "tools/gate_m.py"]), " ".join([rel.PY, "tools/gate_h.py"])
+    assert gm in calls and gh in calls and calls.index("make -s move MOVE_VER=0.9.3") < calls.index(gm)
+    assert f"env PY={rel.PY} sh tools/ci_move.sh" not in calls
+
+
 def test_dry_run_checks_the_move_record(mtree, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(rel, "sh", move_shell(str(mtree), []))
     assert rel.main(["patch", "--dry-run", "--no-device", "--no-emulator", "--device-done", done(tmp_path / "d.json")]) == 0
