@@ -55,6 +55,7 @@ struct frp_gui {
     double pk_t[2];
     uint8_t own_notes[128];          /* the keyboard's own notes (shown at once, before the app reports them) */
     int loc_fxl[FRT_NR];             /* the lamps' memory when the host keeps none (FRP_UI_FX_LAST: the instance's) */
+    int loc_drv;                     /* the DRIVE lamp's: the TYPE it had before OFF (the window's own, 0: none) */
     /* the platform view (frp_gui_client) */
     frg_client cl;
     const uint32_t *tpx;             /* the view's buffer the canvas was last copied into */
@@ -147,6 +148,19 @@ static void fx_toggle(frp_gui_t *g, int tab)
     if (v) { fx_last_note(g, tab, v); set_once(g, id, 0); return; }
     last = fx_last(g, tab);
     set_once(g, id, last > 0 && last <= hi_of(id) ? last : 1);
+}
+/* a left-panel lamp (#73): MOTOR and COMP on <-> off; DRIVE off <-> the TYPE it had (its first when none was seen),
+ * and with its amount at 0 the amount the panel's DRIVE starts at (ui.c fx_wake), so the click is heard. EQ has no
+ * switch (its lamp only shows it set away from flat) */
+static void fx_toggle_l(frp_gui_t *g, int tab)
+{
+    int id = tab == FRT_MOTOR ? FRP_MOT_ON : tab == FRT_COMP ? FRP_CMP_SW : tab == FRT_DRIVE ? FRP_DRV_SW : -1, v;
+    if (id < 0) return;
+    v = g->m.p[id];
+    if (tab != FRT_DRIVE) { set_once(g, id, !v); return; }
+    if (v && g->m.p[FRP_DRIVE]) { g->loc_drv = v; set_once(g, id, 0); return; }
+    if (!v) set_once(g, id, g->loc_drv > 0 && g->loc_drv <= hi_of(id) ? g->loc_drv : 1);
+    if (!g->m.p[FRP_DRIVE]) set_once(g, FRP_DRIVE, 40);
 }
 static int default_of(frp_gui_t *g, int id)
 {
@@ -701,7 +715,10 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
             return;
         case FRW_TAB_L: m->tab_l = w.id; return;
         case FRW_TAB_R: m->tab_r = w.id; return;
-        case FRW_LAMP: fx_toggle(g, w.id); return;   /* (the page shown stays) */
+        case FRW_LAMP:                               /* (the page shown stays) */
+            if (w.id < FRT_NR) fx_toggle(g, w.id);
+            else fx_toggle_l(g, w.id - FRT_NR);
+            return;
         case FRW_PAGER:
             if (w.id == FRUI_PL_PAGER) m->pl_page = clampi(m->pl_page + (x >= w.x + w.w * 0.5f ? 1 : -1), 0, frui_preset_pages(m) - 1);
             else m->page_rv = x >= w.x + w.w * 0.5f;

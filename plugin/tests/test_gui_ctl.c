@@ -172,6 +172,22 @@ int main(void)
     CHECK(h.v[FRP_BARK] == 64 && h.gestures_open == 0, "double-click: the default (%d), gestures closed (%d)",
           h.v[FRP_BARK], h.gestures_open);
 
+    {   /* issue 72: every knob of the voice panel answers a drag (NOISE included) */
+        static const int ids[] = {FRP_TONE, FRP_BARK, FRP_BELL, FRP_HAMMER, FRP_DECAY, FRP_RELEASE, FRP_NOISE};
+        unsigned k;
+        for (k = 0; k < sizeof ids / sizeof ids[0]; k++) {
+            float kx, ky;
+            int found = fh_find(frp_gui_frui(ctl), FRW_KNOB, ids[k], &kx, &ky) >= 0, v0;
+            CHECK(found, "voice knob %d is drawn", ids[k]);
+            if (!found) continue;
+            h.v[ids[k]] = 10; cl->tick(cl->ctx); paint();
+            v0 = h.v[ids[k]];
+            ev(FRG_DOWN, FRG_LEFT, 0, kx, ky, 0, 0); ev(FRG_MOVE, 0, 0, kx, ky - 50.f, 0, 0);
+            ev(FRG_MOVE, 0, 0, kx, ky - 100.f, 0, 0); ev(FRG_UP, FRG_LEFT, 0, kx, ky - 100.f, 0, 0);
+            CHECK(h.v[ids[k]] > v0, "voice knob %d: drag up 100 px %d -> %d", ids[k], v0, h.v[ids[k]]);
+        }
+    }
+
     /* the right-click menu: DEFAULT, MIDI LEARN */
     h.v[FRP_BARK] = 3;
     ev(FRG_DOWN, FRG_RIGHT, 0, x, y, 0, 0); ev(FRG_UP, FRG_RIGHT, 0, x, y, 0, 0);
@@ -474,7 +490,38 @@ int main(void)
         CHECK(k >= 0 && frui_widget_get(u, k)->w >= 20.f && frui_widget_get(u, k)->h >= 20.f,
               "REVERB's lamp is a hit target of 20 px square or more");
         for (j = 0, na = 0; j < frui_widget_count(u); j++) na += frui_widget_get(u, j)->kind == FRW_LAMP;
-        CHECK(na == FRT_NR, "the right panel's six tabs have one, the left panel's none (%d)", na);
+        CHECK(na == FRT_NR + 2, "the right panel's six tabs have one, the left panel's COMP and DRIVE (no MOTOR on "
+              "this TYPE, EQ has no switch) (%d)", na);
+        CHECK(fh_find(u, FRW_LAMP, FRUI_LAMP_ID(0, FRT_EQ), &x, &y) < 0, "EQ's lamp is no switch");
+        {   /* #73: the left panel's lamps switch too, the page shown stays */
+            int tl = frp_gui_model(ctl)->tab_l;
+            h.v[FRP_CMP_SW] = 1; h.v[FRP_DRV_SW] = 3; h.v[FRP_DRIVE] = 50; cl->tick(cl->ctx); paint();
+            fh_find(u, FRW_LAMP, FRUI_LAMP_ID(0, FRT_COMP), &x, &y);
+            ev(FRG_DOWN, FRG_LEFT, 0, x, y, 0, 0); ev(FRG_UP, FRG_LEFT, 0, x, y, 0, 0);
+            CHECK(h.v[FRP_CMP_SW] == 0 && frp_gui_model(ctl)->tab_l == tl && h.gestures_open == 0,
+                  "COMP's lamp: off (%d), the page unchanged", h.v[FRP_CMP_SW]);
+            cl->tick(cl->ctx); paint();
+            ev(FRG_DOWN, FRG_LEFT, 0, x, y, 0, 0); ev(FRG_UP, FRG_LEFT, 0, x, y, 0, 0);
+            CHECK(h.v[FRP_CMP_SW] == 1, "and on again (%d)", h.v[FRP_CMP_SW]);
+            cl->tick(cl->ctx); paint();
+            fh_find(u, FRW_LAMP, FRUI_LAMP_ID(0, FRT_DRIVE), &x, &y);
+            ev(FRG_DOWN, FRG_LEFT, 0, x, y, 0, 0); ev(FRG_UP, FRG_LEFT, 0, x, y, 0, 0);
+            CHECK(h.v[FRP_DRV_SW] == 0, "DRIVE's lamp: off (%d)", h.v[FRP_DRV_SW]);
+            cl->tick(cl->ctx); paint();
+            ev(FRG_DOWN, FRG_LEFT, 0, x, y, 0, 0); ev(FRG_UP, FRG_LEFT, 0, x, y, 0, 0);
+            CHECK(h.v[FRP_DRV_SW] == 3 && h.v[FRP_DRIVE] == 50, "and on: its TYPE restored (%d), the amount kept (%d)",
+                  h.v[FRP_DRV_SW], h.v[FRP_DRIVE]);
+            h.v[FRP_DRIVE] = 0; cl->tick(cl->ctx); paint();   /* (its TYPE on, the amount 0: the lamp is out) */
+            ev(FRG_DOWN, FRG_LEFT, 0, x, y, 0, 0); ev(FRG_UP, FRG_LEFT, 0, x, y, 0, 0);
+            CHECK(h.v[FRP_DRV_SW] == 3 && h.v[FRP_DRIVE] == 40, "DRIVE at amount 0: on with the panel's starting amount "
+                  "(TYPE %d, amount %d)", h.v[FRP_DRV_SW], h.v[FRP_DRIVE]);
+            h.v[FRP_TYPE] = FRN_T_VIBES; h.v[FRP_MOT_ON] = 1; cl->tick(cl->ctx); paint();
+            CHECK(fh_find(u, FRW_LAMP, FRUI_LAMP_ID(0, FRT_MOTOR), &x, &y) >= 0, "VIBES: MOTOR's lamp is a switch");
+            ev(FRG_DOWN, FRG_LEFT, 0, x, y, 0, 0); ev(FRG_UP, FRG_LEFT, 0, x, y, 0, 0);
+            CHECK(h.v[FRP_MOT_ON] == 0, "MOTOR's lamp: off (%d)", h.v[FRP_MOT_ON]);
+            h.v[FRP_TYPE] = 0; h.v[FRP_CMP_SW] = 0; h.v[FRP_DRV_SW] = 0; h.v[FRP_DRIVE] = 0; h.v[FRP_MOT_ON] = 0;
+            cl->tick(cl->ctx); paint();
+        }
         tr = frp_gui_model(ctl)->tab_r; b0 = h.gesture_begins;
         ev(FRG_DOWN, FRG_LEFT, 0, lx, ly, 0, 0); ev(FRG_UP, FRG_LEFT, 0, lx, ly, 0, 0);
         CHECK(h.v[FRP_RV_TYPE] == 0 && h.gesture_begins == b0 + 1 && h.gestures_open == 0 && frp_gui_model(ctl)->tab_r == tr,

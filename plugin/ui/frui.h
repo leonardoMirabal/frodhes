@@ -78,8 +78,10 @@ typedef void (*frui_text_fn)(void *ctx, const frui_model *m, int id, char *val, 
 enum { FRW_KNOB, FRW_SEG, FRW_MENU, FRW_TAB_L, FRW_TAB_R, FRW_BUTTON, FRW_PAGER, FRW_PRESET, FRW_KEYS, FRW_FADER, FRW_CTX,
        FRW_CCMAP, FRW_ITEM, FRW_PITEM, FRW_LAMP };   /* FRW_ITEM: an item of the open menu (id: the option's value);
                                             * FRW_PITEM: a preset in the PRESETS sheet (id: its index in pl); FRW_LAMP:
-                                            * a right-panel tab's lamp (id: the tab, FRT_*), a click switches its
-                                            * effect on or off */
+                                            * an effect tab's lamp (id: FRUI_LAMP_ID), a click switches its effect
+                                            * on or off */
+#define FRUI_LAMP_ID(right, tab) ((right) ? (tab) : FRT_NR + (tab))   /* a lamp's id: the right panel's tab, the left
+                                            * panel's after them */
 enum { FRB_PREV, FRB_NEXT, FRB_SAVE, FRB_UNDO, FRB_TYPE_PREV, FRB_TYPE_NEXT, FRB_GEAR, FRB_CLOSE, FRB_SUSTAIN, FRB_FX,
        FRB_BPM_DOWN, FRB_BPM_UP, FRB_LEARN_RESET, FRB_UPDATE, FRB_UPDATE_RAIL };   /* FRB_UPDATE (SETTINGS) and
                                                                                      * FRB_UPDATE_RAIL: UPDATE / INSTALL */
