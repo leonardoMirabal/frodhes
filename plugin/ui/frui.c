@@ -820,14 +820,15 @@ static void tabs(frui *u, int right, float x, float y, float w)
         }
         /* (BYPASS: every effect's lamp out; MOTOR is the instrument's own, never bypassed) */
         lamp_h(u, cx + 2.5f, cy, 2.5f, eff_on(m, i, right) && (!m->fx_bypass || (!right && i == FRT_MOTOR)),
-               right && is_hover(u, FRW_LAMP, i));
+               (right || i != FRT_EQ) && is_hover(u, FRW_LAMP, FRUI_LAMP_ID(right, i)));
         anchor(u, FRA_TAB, i, cx, mid(u, cy, 10.5f));
         tx(u, cx + 11.f, mid(u, cy, 10.5f), T_TAB, 0, names[i],
            i == sel ? C_TEXT : is_hover(u, kind, i) ? frui_mix(C_TEXT2, C_TEXT, 0.5f) : C_TEXT2);
         reg(u, kind, i, cx - gap * 0.5f, y, cw + gap, 44.f);
         /* the effects' lamps are switches: a 20 px square round the lamp, over the tab's area (registered after it, so
-         * it is hit first), ending where the name starts */
-        if (right) reg(u, FRW_LAMP, i, cx - 9.f, cy - 10.f, 20.f, 20.f);
+         * it is hit first), ending where the name starts. EQ's only shows it set away from flat: it has no switch (#73:
+         * the left panel's from 0.9.18, the right panel's from 0.9.14) */
+        if (right || i != FRT_EQ) reg(u, FRW_LAMP, FRUI_LAMP_ID(right, i), cx - 9.f, cy - 10.f, 20.f, 20.f);
         cx += cw + gap;
     }
     hair_h(u, x + 1.f, x + w - 1.f, y + 44.f, FRUI_RGB(32, 32, 34));

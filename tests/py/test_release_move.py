@@ -49,8 +49,8 @@ def mtree(tree):  # noqa: F811
     return tree
 
 
-def done(path, fm1=FW, move=TAR, mtiers=("MIN",), flat=False, nomove=False):
-    f = dict(sha256=fm1, tiers=["T1"], runs=["hil_scan --tier must"])
+def done(path, fm1=FW, move=TAR, mtiers=("MIN",), flat=False, nomove=False, ftiers=("T1",)):
+    f = dict(sha256=fm1, tiers=list(ftiers), runs=["hil_scan --tier must"])
     m = dict(sha256=move, tiers=list(mtiers), runs=["move_hil cpu + crackle", "device_null"])
     rec = f if flat else dict(fm1=f, **({} if nomove else dict(move=m)))
     path.write_text(json.dumps(rec))
@@ -137,6 +137,29 @@ def test_release_commit_records_the_move_only_when_tested(mtree, monkeypatch, tm
         for f in ("a-other.md", "b-thing.md"):                        # (put back for the next round)
             (mtree / "docs" / "changes" / f).write_text("## Changes\n- x.\n")
         (mtree / "docs" / "releases" / "v0.9.3.md").unlink()
+
+
+def test_move_host_only(mtree, monkeypatch, tmp_path):
+    """--move-host-only REASON (2026-12-10, the Move device unavailable): the Move package ships on the host's Move
+    tests, as the SMK-37 and MPC packages do; the release commit names the reason and the device tiers not run. A
+    "move" record, when given, still wins; without the flag a needed Move run still stops"""
+    monkeypatch.setattr(rel, "sh", move_shell(str(mtree), [], changed=["firmware/src/rhodes.c"]))
+
+    def mk(*extra, nomove=True):
+        r = rel.Release(rel.parse_args(["0.9.3", "--no-device", "--device-done", done(tmp_path / "d.json", nomove=nomove,
+                                                                                    ftiers=("T1", "T2")), *extra]))
+        r.ver, r.prev, r.sha, r.move_sha = "0.9.3", "v0.9.2", FW, TAR
+        return r
+    with pytest.raises(rel.Stop, match="there is no \"move\" section"):
+        mk().device_done()
+    r = mk("--move-host-only", "no Move device")
+    r.device_done()
+    assert r.move_ok is True and r.move_line.startswith("host only (no Move device): ci_move.sh, make test-move, "
+                                                        "Gate M; device tiers MIN not run (MIN: ")
+    r = mk("--move-host-only", "no Move device", nomove=False)
+    r.device_done()
+    assert r.move_line.startswith("tested on this exact tarball")
+    assert rel.main(["patch", "--dry-run", "--no-device", "--no-emulator", "--move-host-only", "no Move device"]) == 0
 
 
 def test_verify_expects_the_move_always(monkeypatch):

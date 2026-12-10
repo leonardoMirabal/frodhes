@@ -246,8 +246,15 @@ def main():
     assert all(0 <= h - 32768 <= 65535 for h in ham)
     out.append(arr("KN_HAM_O", "uint16_t", [h - 32768 for h in ham], 8))
     out.append("#define KN_HAM(v) ((uint32_t)KN_HAM_O[v] + 32768u)\n")
-    # NOISE knob: damper-thump force (Q15 re the v = 127 strike) and felt-noise level (Q15 output): -60 + 36 v/127 dB
-    out.append(arr("KN_THUMP", "uint16_t", [0] + [int(round(32767 * 10 ** ((-60 + 36 * v / 127 - 6) / 20) * 40)) for v in range(1, 128)], 12))
+    # NOISE knob: the felt-noise level (Q15 output): -60 + 36 v/127 dB (the damper thump's law below, KN_KEYUP)
+    # the key-up thump's force (#72, 0.9.18), Q15 of the force the note has left (rhodes.c rh_left, bars.c bar_left): the
+    # never-louder rule's room (tests/py/test_release_never_louder.py) at NOISE 127, the 0.9.5 caps at the default 48
+    # (so 48 sounds as before), the NOISE law's slope (36 dB over the knob) below it. Until 0.9.17 the thump was
+    # min(KN_THUMP, the cap) and the cap won from NOISE 8 up: the knob did nothing
+    kt = [0] + [32767 * 10 ** ((-60 + 36 * v / 127 - 6) / 20) * 40 for v in range(1, 128)]
+    for name, at48, at127 in (("KN_KEYUP", 1638, 3277), ("KN_KEYUP_B", 819, 5000)):
+        out.append(arr(name, "uint16_t", [0] + [int(round(at48 * kt[v] / kt[48] if v <= 48 else
+                                                          at48 * (at127 / at48) ** ((v - 48) / 79))) for v in range(1, 128)], 12))
     out.append(arr("KN_FELT", "uint16_t", [0] + [int(round(32767 * 10 ** ((-60 + 36 * v / 127 - 20) / 20))) for v in range(1, 128)], 12))
     # the key-down knock (S11, rhodes.c rh_knock_strike): the strike's force pulse into the mix at the NOISE level - 10 dB
     # (Q15 re full scale at the v = 127 strike's peak force)

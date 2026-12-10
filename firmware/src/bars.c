@@ -575,12 +575,11 @@ static void bar_start_pend(bar_voice_t *v)          /* a stolen voice is gone: s
     if (rel >= 2u) { v->held = 0; bar_set_damper(v, rel == 3u ? 32768 : bar_mute_w(bar_pedal_w)); }
 }
 
-/* the key-up never louder than the note it ends (as rhodes.c RH_THUMP_CAP / RH_FELT_FULL, 2026-10-25): the felt's
- * knock is capped at BAR_THUMP_CAP x the strike's force x the level left, the felt noise in full down to a note left
- * at BAR_FELT_FULL of the full force. tests/py/test_release_never_louder.py */
-#ifndef BAR_THUMP_CAP
-#define BAR_THUMP_CAP 819                       /* 0.025 */
-#endif
+/* the key-up never louder than the note it ends (as rhodes.c rh_thump / RH_FELT_FULL, 2026-10-25): the felt's knock
+ * is bar_thump = KN_KEYUP_B[NOISE] (0.025 at the default 48, 0.15 at 127, the most the rule leaves) x the strike's
+ * force x the level left, the felt noise in full down to a note left at BAR_FELT_FULL of the full force.
+ * tests/py/test_release_never_louder.py. Until 0.9.17 it was min(the knock, a 0.025 cap) and the cap won at every
+ * NOISE, so the knob did nothing (#72; tests/py/test_noise_keyoff.py) */
 #ifndef BAR_FELT_FULL
 #define BAR_FELT_FULL 32768
 #endif
@@ -639,11 +638,10 @@ static void bar_note_off(uint32_t note)
             bar_set_damper(v, bar_mute_w(bar_pedal_w));
             if (!bar_has_damper()) continue;                 /* no felt: no knock, no felt noise (C6) */
             if (bar_pedal_w && bar_thump && !v->ptab) {      /* the felt lands on the bar: a soft knock */
-                int32_t cap = (int32_t)(((uint32_t)bar_left(v) * BAR_THUMP_CAP) >> 15);
+                int32_t cap = (int32_t)(((uint32_t)bar_left(v) * (uint32_t)bar_thump) >> 15);   /* NOISE's share */
                 cap = (int32_t)(((int64_t)cap * bar_knock_reach(v)) >> 15);   /* (the strike's mallet) */
                 v->ptab = v->pthump;
-                v->pamp = bar_thump > 32767 ? 32767 : bar_thump;
-                if (v->pamp > cap) v->pamp = cap;
+                v->pamp = cap;
                 if (bar_pedal_w < 32768) v->pamp = (v->pamp * bar_pedal_w) >> 15;   /* a half pedal: the felt lands as
                                                      * lightly as it damps (0.9.13, x0.6 .. 0.9; up: as before) */
 #ifdef DINGHY_HOST

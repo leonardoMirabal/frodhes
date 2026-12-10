@@ -114,7 +114,7 @@ selftest (Chromium and WebKit) on every pull request.
 Releases are one command:
 
 ```sh
-tools/release.py [patch|minor|X.Y.Z] [--dry-run] [--no-device [--device-done FILE]] [--full] [--no-emulator] [--yes]
+tools/release.py [patch|minor|X.Y.Z] [--dry-run] [--no-device [--device-done FILE]] [--move-host-only REASON] [--full] [--no-emulator] [--yes]
                  --plugin-tested "macos windows linux-x86_64 linux-aarch64"
 ```
 
@@ -130,6 +130,9 @@ It stops at the first failure and ends with a table of every step (done, skipped
    - only when an engine or the DSP changed, or with `--full`: the full sound scan, and the CPU, scan and jack tests
      on the Rhodes, VIBES and MARIMBA (and the MARIMBA sample-back);
    - `--device-done FILE` records FM-1 runs already made on the same build, checked by its sha256;
+   - `--move-host-only REASON`: the Move device is unavailable, so the Move package ships tested on the host only
+     (`tools/ci_move.sh`, `make test-move`, Gate M), as the SMK-37 and MPC packages do; the release commit names the
+     reason and the Move device tiers that did not run;
 5. checks the docs' links (no version in them: they link `releases/latest`), assembles the fragments into
    `docs/releases/vX.Y.Z.md` and commits it with the fragments removed; the commit's `Plugin tested:` line comes from
    `--plugin-tested` and must name all four plugin platforms (the release workflow attaches only those packages, and

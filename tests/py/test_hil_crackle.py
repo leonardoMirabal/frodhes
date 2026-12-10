@@ -642,7 +642,9 @@ def test_track_a_difference_only_in_the_bass_is_no_event():
 
 
 # ---- 0.9.7 (T19): the repeat detector against the music's own plateaus ------------------------------------------
-HOST_PLATEAUS = ((3049, 501), (3049, 502), (3049, 503), (3061, 501), (3061, 503))
+# (3061, 504) in place of 501 from 0.9.18: the #72 key-up knock moved the music, and 501 / 502 now hold two equal
+# frames of the music's own on a slope at 20.5 s (the detector unchanged; the user's yes, 2026-12-10)
+HOST_PLATEAUS = ((3049, 501), (3049, 502), (3049, 503), (3061, 504), (3061, 503))
 
 
 @pytest.mark.parametrize("seed,lead", HOST_PLATEAUS)
