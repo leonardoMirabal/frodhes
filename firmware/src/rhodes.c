@@ -377,10 +377,11 @@ static inline uint32_t rh_vsig(void)
 }
 /* the key-up thump never louder than the note it ends (2026-10-25: a fixed thump was up to 12 dB over a soft note
  * with the FM-1's real key velocity, 30 dB at NOISE 127: "I press a key and get 2 sounds"): its force is
- * rh_thump = KN_KEYUP[NOISE] (tools/gen_fx_tables.py: 0.05 at the default 48, 0.1 at 127, the most the rule leaves)
- * x the strike's force (the note's own velocity law, v->pamp) x the level left (lvl / lvl0), Q15. Release velocity
- * (S5) scales it after (x0.6 .. 1.4). tests/py/test_release_never_louder.py. Until 0.9.17 it was min(KN_THUMP, a 0.05
- * cap) and the cap won from NOISE 8 up, so the knob did nothing (#72; tests/py/test_noise_keyoff.py) */
+ * rh_thump = KN_KEYUP[NOISE] (tools/gen_fx_tables.py: 0.05 at the default 48 and below as before; above 48 up to
+ * 0.9 at 127, 0.9.19: a knock heard as part of the note's ending, under the note) x the strike's force (the note's
+ * own velocity law, v->pamp) x the level left (lvl / lvl0), Q15. Release velocity (S5) scales it after (x0.6 .. 1.4).
+ * tests/py/test_release_never_louder.py. Until 0.9.17 it was min(KN_THUMP, a 0.05 cap) and the cap won from NOISE 8
+ * up, so the knob did nothing (#72; tests/py/test_noise_keyoff.py) */
 /* the felt noise at the key-up the same way: in full down to a note left at RH_FELT_FULL of the full force, in
  * proportion below */
 #ifndef RH_FELT_FULL
@@ -1948,7 +1949,7 @@ static void rh_events(void)                     /* the block's start (rh_render,
                         uint32_t key = v->rd ? (v->note < RH_KEY_LO ? 0u : v->note > RH_KEY_LO + RH_NKEY - 1u ? RH_NKEY - 1u : (uint32_t)v->note - RH_KEY_LO)
                                    : (uint32_t)(v->k - RH_KEYS);
                         int32_t th = (int32_t)(((uint32_t)rh_left(v) * (uint32_t)rh_thump) >> 15);   /* NOISE's share
-                                                         * of the force left (<= 32768 x 3277: fits) */
+                                                         * of the force left (<= 32768 x 29333: fits) */
                         th = mul15(th, v->rgain);                   /* the release velocity's x0.6..1.4 */
                         if (rh_pedal_w < 32768) th = mul15(th, rh_pedal_w);   /* a half pedal: the felt lands as
                                                          * lightly as it damps (0.9.13, x0.6 .. 0.9; up: as before) */

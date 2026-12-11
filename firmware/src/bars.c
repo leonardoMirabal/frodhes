@@ -576,8 +576,9 @@ static void bar_start_pend(bar_voice_t *v)          /* a stolen voice is gone: s
 }
 
 /* the key-up never louder than the note it ends (as rhodes.c rh_thump / RH_FELT_FULL, 2026-10-25): the felt's knock
- * is bar_thump = KN_KEYUP_B[NOISE] (0.025 at the default 48, 0.15 at 127, the most the rule leaves) x the strike's
- * force x the level left, the felt noise in full down to a note left at BAR_FELT_FULL of the full force.
+ * is bar_thump = KN_KEYUP_B[NOISE] (0.025 at the default 48 and below as before; above 48 up to 1.26 at 127, 0.9.19:
+ * the Rhodes' knock level; capped at 65535, pamp's ceiling as HQ's, which bar_force's 32-bit product takes) x the
+ * strike's force x the level left, the felt noise in full down to a note left at BAR_FELT_FULL of the full force.
  * tests/py/test_release_never_louder.py. Until 0.9.17 it was min(the knock, a 0.025 cap) and the cap won at every
  * NOISE, so the knob did nothing (#72; tests/py/test_noise_keyoff.py) */
 #ifndef BAR_FELT_FULL
@@ -640,6 +641,7 @@ static void bar_note_off(uint32_t note)
             if (bar_pedal_w && bar_thump && !v->ptab) {      /* the felt lands on the bar: a soft knock */
                 int32_t cap = (int32_t)(((uint32_t)bar_left(v) * (uint32_t)bar_thump) >> 15);   /* NOISE's share */
                 cap = (int32_t)(((int64_t)cap * bar_knock_reach(v)) >> 15);   /* (the strike's mallet) */
+                if (cap > 65535) cap = 65535;               /* (KN_KEYUP_B over 1.0 at NOISE 127: pamp's ceiling) */
                 v->ptab = v->pthump;
                 v->pamp = cap;
                 if (bar_pedal_w < 32768) v->pamp = (v->pamp * bar_pedal_w) >> 15;   /* a half pedal: the felt lands as
