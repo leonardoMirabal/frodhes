@@ -37,14 +37,14 @@ enum { UHE_NONE, UHE_DEV8, UHE_ADDR, UHE_DEV18, UHE_CFG9, UHE_CFG, UHE_PICK, UHE
 static uint8_t uh_cfg[256];                             /* a configuration descriptor (cut short if longer) */
 static uint8_t uh_rx[64 + 4] __attribute__((aligned(32)));
 static struct {
-    uint8_t want, state, mps0, dev, in_ep, out_mps, steady, hub, hub_ports, hub_mps, msg, last_err, tries;
+    uint8_t want, state, mps0, dev, in_ep, out_mps, steady, hub, hub_ports, hub_mps, msg, last_err, tries, strikes;
     volatile uint8_t run, stop, lost;
     uint8_t idle, err_n, clk_n, tx_n, tx_err;           /* (TIMER5) tx_n: events in the packet out, not yet taken */
     uint32_t tx_t;
     uint16_t chans;                                     /* (TIMER5) channels with a note or a pedal seen */
     uint8_t dd[18];                                     /* the last device descriptor read */
     char name[17];                                      /* its product string, ASCII */
-    uint32_t t, hub_t, until;
+    uint32_t t, hub_t, until, run_t;
     uint32_t connects, pkts, events, held, faults, ctl_err, tx_pkts, tx_drop;
 } uh;
 
@@ -301,6 +301,7 @@ static void uh_start(const uhd_midi_t *m)
     mo_r = mo_w;                                        /* (nothing stale for the device; TIMER5 does not drain yet) */
     if (m->in_ep)
         sie_wr(S_RXCSR1, 0x20);                         /* ReqPkt */
+    uh.run_t = fm1_ms;
     RING_PUBLISH();
     uh.run = 1;
     uh_out_on = m->out_ep != 0;                         /* (frodhes.c USB_OUT_OPEN: midi_out_event fills the ring) */
@@ -390,8 +391,14 @@ static void uh_task(uint32_t now)
     if (uh.lost) {                                      /* TIMER5 gave up: unplugged, a stall, errors */
         uh.lost = 0;
         uh.faults++;
-        uh.msg = UHM_LOST;
+        uh.strikes = now - uh.run_t < 2000u ? (uint8_t)(uh.strikes + 1u) : 0u;
         uh_host_up();                                   /* (a clean controller: look again) */
+        uh.msg = UHM_LOST;
+        if (uh.strikes >= 3u) {                         /* lost three times within 2 s of starting: not again until
+                                                         * it is unplugged (no reset loop) */
+            uh.state = UH_DONE;
+            uh.msg = UHM_NOMIDI;
+        }
         return;
     }
     if (uh.state == UH_RUN || now - uh.t < 20u)
@@ -403,6 +410,7 @@ static void uh_task(uint32_t now)
             uh.state = UH_LOOK;
             uh.tries = 0;
             uh.hub = 0;
+            uh.strikes = 0;
         }
         return;
     }
