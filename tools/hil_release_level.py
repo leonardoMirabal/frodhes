@@ -21,7 +21,10 @@ The rule, per release (the key-up, or the pedal-up), on each source: the level 0
 10 ms RMS window and the peak, must not exceed the level just before it (the loudest 10 ms RMS window and the peak in
 the 50 ms before) by more than +0.5 dB; and no new onset after it (the 10 ms RMS envelope rising >= 6 dB over its
 lowest point since the release, to within 10 dB of the level before it and 10 dB over the take's floor: a damper's
-knock well under the note is the NOISE knock, information, its rise reported).
+knock well under the note is the NOISE knock, information, its rise reported). Above NOISE 48 (0.9.19) the key-up
+knock is turned up on purpose, to a knock heard as part of the note's ending at 127: the three limits grow linearly
+from 0.5 / 0.5 / 6 dB at 48 to 6.2 / 7.5 / 12 at 127 (limits(); tests/py/test_release_never_louder.py's law, the
+onset rise by the same +6 dB as its onset limit).
 The jack's level rows count only where the note stands >= 12 dB over the jack's own floor (the median 10 ms RMS in
 the idle 200..20 ms before the note): under it, the jack's hiss against its hiss, the level rule is judged on USB
 alone (the exact digital path; the report says "under the jack floor: judged on USB" with USB's numbers); a release
@@ -62,6 +65,15 @@ TAIL = 0.8                            # s after the last release
 TOL_DB = 0.5                          # the rule: after <= before + 0.5 dB
 PRE, POST, GUARD, WIN, HOP = 0.050, 0.600, 0.012, 0.010, 0.0025
 ONSET_RISE, ONSET_REL, ONSET_FLOOR = 6.0, 10.0, 10.0   # dB (see the docstring)
+TOP_DB = (6.2, 7.5, 12.0)             # RMS, peak, onset-rise limits at NOISE 127 (0.9.19: the audible key-up knock)
+
+
+def limits(noise=None):
+    """(RMS, peak, onset rise) limits in dB for a take at NOISE noise: TOL_DB / TOL_DB / ONSET_RISE up to 48 (and
+    with no NOISE given), then linear to TOP_DB at 127 (as tests/py/test_release_never_louder.py: the player turns
+    the key-up knock up on purpose above 48)"""
+    f = max(0, (noise or 0) - 48) / 79.0
+    return tuple(a + (b - a) * f for a, b in zip((TOL_DB, TOL_DB, ONSET_RISE), TOP_DB))
 JACK_MIN_DB = 12.0                    # the jack's level rows count with the note this far over the jack's floor
 JACK_PEAK_MIN_DB = 25.0               # the jack's dPeak counts with the note's peak this far over the jack's hiss peak
 HISS_IDLE = (0.40, 0.12)              # s before each note-on: the idle the jack's hiss peak is measured in
@@ -96,8 +108,12 @@ def floor_db(x, fs, t0=0.02, t1=0.25):
     return float(_db(r.max())) if len(r) else -96.0
 
 
-def judge_release(x, fs, t_up, floor=-96.0, tol_db=TOL_DB, pre=PRE, post=POST, guard=GUARD):
-    """one release at t_up (s, on x's clock): the levels before / after, the onset check, ok"""
+def judge_release(x, fs, t_up, floor=-96.0, tol_db=TOL_DB, pre=PRE, post=POST, guard=GUARD, noise=None):
+    """one release at t_up (s, on x's clock): the levels before / after, the onset check, ok. noise: the take's
+    NOISE (limits(); None: tol_db and ONSET_RISE)"""
+    tol_pk, o_rise = tol_db, ONSET_RISE
+    if noise is not None:
+        tol_db, tol_pk, o_rise = limits(noise)
     _, rb, pb = envelope(x, fs, t_up - guard - pre, t_up - guard)
     ta, ra, pa = envelope(x, fs, t_up, t_up + post)
     if not len(rb) or not len(ra):
@@ -107,7 +123,7 @@ def judge_release(x, fs, t_up, floor=-96.0, tol_db=TOL_DB, pre=PRE, post=POST, g
     e = _db(ra)
     lo = np.minimum.accumulate(e)
     rise = e - lo
-    hit = np.flatnonzero((rise >= ONSET_RISE) & (e >= b_rms - ONSET_REL) & (e >= floor + ONSET_FLOOR))
+    hit = np.flatnonzero((rise >= o_rise) & (e >= b_rms - ONSET_REL) & (e >= floor + ONSET_FLOOR))
     k = int(np.argmax(rise))
     res = dict(before_rms=round(b_rms, 2), after_rms=round(a_rms, 2), before_peak=round(b_pk, 2),
                after_peak=round(a_pk, 2), d_rms=round(a_rms - b_rms, 2), d_peak=round(a_pk - b_pk, 2),
@@ -116,11 +132,12 @@ def judge_release(x, fs, t_up, floor=-96.0, tol_db=TOL_DB, pre=PRE, post=POST, g
     lv = []
     if res["d_rms"] > tol_db:
         lv.append(f"RMS {res['d_rms']:+.1f} dB after the release")
-    if res["d_peak"] > tol_db:
+    if res["d_peak"] > tol_pk:
         lv.append(f"peak {res['d_peak']:+.1f} dB after the release")
     on = [f"a new onset {res['onset_ms']:.0f} ms after the release"] if res["onset_ms"] is not None else []
     res.update(level_ok=not lv, onset_ok=not on, level_why="; ".join(lv), level_judged=True,
-               rms_ok=res["d_rms"] <= tol_db, peak_ok=res["d_peak"] <= tol_db, peak_judged=True)
+               rms_ok=res["d_rms"] <= tol_db, peak_ok=res["d_peak"] <= tol_pk, peak_judged=True,
+               tol_rms=round(tol_db, 2), tol_peak=round(tol_pk, 2))
     res.update(ok=not (lv or on), why="; ".join(lv + on))
     return res
 
@@ -142,7 +159,7 @@ def apply_jack_floor(usb_rows, jack_rows, min_db=JACK_MIN_DB, peak_min_db=JACK_P
             if po is None or po >= peak_min_db:
                 continue
             r["peak_judged"] = False
-            pk_ok = u is not None and "d_peak" in u and u["d_peak"] <= TOL_DB
+            pk_ok = u is not None and "d_peak" in u and u["d_peak"] <= u.get("tol_peak", TOL_DB)
             lv = [] if r.get("rms_ok", True) else [f"RMS {r['d_rms']:+.1f} dB after the release"]
             note = (f"the peak judged on USB (the note's peak {po:.1f} dB over the jack's hiss peak, "
                     f"< {peak_min_db:g}; jack dPeak {r['d_peak']:+.1f} dB)"
@@ -213,7 +230,8 @@ def plan_text(a):
         L.append(f"  {name:22s} {dur:5.1f} s  {len(ccs):3d} setup CCs  {sum(e[1] == 'on' for e in ev):2d} notes  "
                  f"{len(rel):2d} releases" + ("  + the pedal case" if any(r[3] == "pedal" for r in rel) else ""))
     L.append(f"rule: per release, 0..{1000 * POST:.0f} ms after it (10 ms RMS and the peak) <= the {1000 * PRE:.0f} ms "
-             f"before + {TOL_DB} dB, no new onset; USB and the jack")
+             f"before + {TOL_DB} dB, no new onset (NOISE over 48: the limits grow to {TOP_DB[0]:g} / {TOP_DB[1]:g} / "
+             f"{TOP_DB[2]:g} dB at 127); USB and the jack")
     return "\n".join(L)
 
 
@@ -275,7 +293,13 @@ def hiss_peak(x, fs, ons, length=POST, idle=HISS_IDLE):
     return float(_db(np.median(pk)))
 
 
-def judge_take(x, fs, ev, rel, clock):
+def take_noise(name):
+    """a plan take's NOISE from its name ('STAGE 77 NOISE 127'), None if it has none"""
+    n = name.rsplit("NOISE ", 1)
+    return int(n[1]) if len(n) == 2 and n[1].isdigit() else None
+
+
+def judge_take(x, fs, ev, rel, clock, noise=None):
     fl = floor_db(x, fs, 0.02, LEAD - 0.05)
     out, ons = [], {}
     for label, t_on, t_rel, kind in rel:
@@ -285,7 +309,7 @@ def judge_take(x, fs, ev, rel, clock):
     for label, t_on, t_rel, kind in rel:
         on_rec = ons[t_on]
         t_up = on_rec + (t_rel - t_on) * (1.0 + clock[1])
-        r = judge_release(x, fs, t_up, floor=fl)
+        r = judge_release(x, fs, t_up, floor=fl, noise=noise)
         nf = note_floor(x, fs, on_rec)
         r.update(label=label, kind=kind, t_up=round(t_up, 3), floor_db=round(nf, 1),
                  over_floor=round(r["before_rms"] - nf, 1) if "before_rms" in r else None, hiss_peak_db=round(hp, 1),
@@ -319,7 +343,7 @@ def run(a, log=print):
                     if x is None:
                         continue
                     fit = HC.clock_fit(x, ev, fs, rate=dev.clock.get(src))
-                    fl, rows = judge_take(x, fs, ev, rel, (fit["lag"], fit["rate"]))
+                    fl, rows = judge_take(x, fs, ev, rel, (fit["lag"], fit["rate"]), take_noise(name))
                     T["src"][src] = dict(floor_db=round(fl, 1), clock=fit, releases=rows)
                 if "jack" in T["src"]:
                     apply_jack_floor(T["src"].get("usb", {}).get("releases"), T["src"]["jack"]["releases"])
@@ -373,7 +397,7 @@ def rejudge(d):
                     continue
                 rt = float(z["rate"]) if "rate" in z.files and float(z["rate"]) else None
                 fit = HC.clock_fit(x, ev, fs, rate=rt)
-                fl, rows = judge_take(x, fs, ev, rl, (fit["lag"], fit["rate"]))
+                fl, rows = judge_take(x, fs, ev, rl, (fit["lag"], fit["rate"]), take_noise(name))
                 T["src"][src] = dict(floor_db=round(fl, 1), clock=fit, releases=rows)
             elif name in old and src in old[name]["src"]:
                 T["src"][src] = old[name]["src"][src]

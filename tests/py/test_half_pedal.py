@@ -7,7 +7,7 @@ electric pianos (rhodes.c) and VIBES (bars.c). Before, a half pedal gave them at
   (the felt scaled once: after a knock it reads the knock's force, already scaled);
 - the pedal up is unchanged (Gate R: every render without a half pedal is byte-identical);
 - no louder after the key-up at a half pedal (test_release_never_louder.py's rule and windows, every TYPE, NOISE 48
-  and 127, the six velocities x three keys)."""
+  and 127, the six velocities x three keys; its limits grow with NOISE above 48, 0.9.19's audible knock)."""
 import os
 import re
 import sys
@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
 from hostrun import FS, ROOT, run  # noqa: E402,F401
-from test_release_never_louder import KEYS, ONSET_DB, TOL_DB, TYPES, VELS, check_at, slots  # noqa: E402
+from test_release_never_louder import KEYS, TYPES, VELS, check_at, limits, slots  # noqa: E402
 
 HALF = 50
 
@@ -68,9 +68,10 @@ def test_half_pedal_never_louder_after_key_up(ty, noise):
         ev += [f"{t_on} midi 0x90 {k} {v}", f"{t_up} midi 0x80 {k} 0"]
     r = run(f"hpl-{name}-{noise}", ev, sl[-1][1] + 1400)
     x = (r.L.astype(float) + r.R.astype(float)) / 2.0
+    tr, tp, to = limits(noise)
     bad = []
     for (_, t_up, _), (v, k) in zip(sl, notes):
         rr, rp, on = check_at(x, t_up, 600, k)
-        if rr > TOL_DB or rp > TOL_DB or on > ONSET_DB:
+        if rr > tr or rp > tp or on > to:
             bad.append(f"v{v} key {k}: 10 ms RMS {rr:+.1f} dB, peak {rp:+.1f} dB, onset {on:+.1f} dB")
     assert not bad, f"{name} NOISE {noise} half pedal:\n" + "\n".join(bad)

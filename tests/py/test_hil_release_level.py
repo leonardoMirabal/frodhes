@@ -217,3 +217,16 @@ def test_the_after_window_starts_at_the_key_up():
     assert r["ok"] and r["d_peak"] < 0, r
     x[int((tu + 0.003) * FS)] = 0.02 * R.FS_LSB
     assert not R.judge_release(x, FS, tu, floor=-96.0)["ok"]
+
+
+def test_limits_grow_with_noise_above_48():
+    """0.9.19: NOISE above 48 turns the key-up knock up on purpose; the limits grow linearly from the rule's at 48
+    (and with no NOISE) to TOP_DB at 127, as test_release_never_louder.py's"""
+    assert R.limits() == R.limits(0) == R.limits(48) == (R.TOL_DB, R.TOL_DB, R.ONSET_RISE)
+    assert R.limits(127) == pytest.approx(R.TOP_DB)
+    assert R.take_noise("STAGE 77 NOISE 127") == 127 and R.take_noise("BELL DYNO NOISE 48") == 48
+    assert all(R.take_noise(n) in R.NOISES for n, *_ in R.plan())
+    x, tu = R.synth("swell", FS, f0=261.6)                       # the tail 4 dB over the note, no new onset
+    assert not R.judge_release(x, FS, tu, floor=-84.0, noise=48)["ok"]
+    r = R.judge_release(x, FS, tu, floor=-84.0, noise=127)
+    assert r["ok"] and r["tol_rms"] == R.TOP_DB[0] and r["tol_peak"] == R.TOP_DB[1], r
