@@ -258,10 +258,25 @@ static int fr_wd_c1_ok(uint32_t now)            /* the watchdog (platform.c wd_p
 #endif
 #define APP_TAIL_EARLY FR_TAIL_EARLY
 #endif
+#ifndef FR_USB_HOST
+#define FR_USB_HOST 0                           /* 1: the USB-C port can be the host of a USB-MIDI keyboard (usb_host.c;
+                                                 * the MIDI page's USB HOST). Experimental: APP_DEFS=-DFR_USB_HOST=1 */
+#endif
+#if FR_USB_HOST && (defined(DINGHY_HOST) || FR_OWN_HAL || BOARD_SMK37)
+#undef FR_USB_HOST
+#define FR_USB_HOST 0                           /* (the FM-1's own USB port only) */
+#endif
+#if FR_USB_HOST
+static void uh_poll(void);
+#define USB_HOST_POLL() uh_poll()               /* (usb.c usb_poll, TIMER5, while the port is not the computer's) */
+#endif
 #if FR_OWN_HAL
 #include "../../plugin/src/own_hal.c"       /* the plugin's own-code build: its own hardware layer */
 #else
 #include "platform.c"
+#endif
+#if FR_USB_HOST
+#include "usb_host.c"
 #endif
 #if defined(DINGHY_HOST) && !defined(HOST_FL_CHECK)
 /* (the web build: no flash log; a place the firmware's allow-list refuses fails as on the device) */
@@ -1509,6 +1524,34 @@ FR_COLD static void midi_cc(uint32_t cc, uint32_t v)
         return;
     }
 #endif
+#if FR_USB_HOST
+    if (cc == 116u && v == 33u) {                      /* developer: the USB host's record (usb_host.c), CC 100 id /
+                                                        * 101-102 value from item 50 (as CC 116 = 31's: one query at a
+                                                        * time): the state, the last enumeration step that failed,
+                                                        * connects, losses, control errors, packets, events (14 bits),
+                                                        * packets held, low speed, EP0 size, the IN endpoint, the hub's
+                                                        * address, then the last device descriptor (18 items) */
+        uint32_t w[30], k, t1;
+        w[0] = uh.state; w[1] = uh.last_err; w[2] = uh.connects; w[3] = uh.faults; w[4] = uh.ctl_err;
+        w[5] = uh.pkts; w[6] = uh.events; w[7] = uh.held; w[8] = uh.ls; w[9] = uh.mps0; w[10] = uh.in_ep;
+        w[11] = uh.hub;
+        for (k = 0; k < 18u; k++) w[12u + k] = uh.dd[k];
+        for (k = 0; k < 30u; k++) {
+            t1 = fm1_ticks();
+            while (usb.config && mo_w - mo_r > MQ - 3u && fm1_ticks() - t1 < 50000u * FM1_TICKS_PER_US)
+                fm1_wdt_feed();
+            usb_health_send(50u + k, w[k] & 16383u);
+        }
+        return;
+    }
+    if (cc == 116u && v == 34u) {                      /* developer: the port a USB host for 2 minutes, then the computer's
+                                                        * again (a test with the cable moved by hand) */
+        uh.until = fm1_ms + 120000u;
+        if (!uh.until) uh.until = 1;
+        uh_switch(1);
+        return;
+    }
+#endif
     if (cc == 116u) {                                  /* profiler query: CC 116 -> CC 116/117 = max audio us (MSB, LSB
                                                         * of us / 4), CC 118 = this block's (us / 32), CC 115 = voices shed
                                                         * (mod 128); then the max resets */
@@ -1858,6 +1901,19 @@ FR_COLD static void app_main(void)
         }
 #endif
         platform_poll();
+#if FR_USB_HOST
+        uh_task(fm1_ms);
+        if (uh.msg) {                           /* the host's news, in the footer */
+            static const char *const UHM_TXT[] = {"", "USB HOST: PLUG IN", "USB: COMPUTER", "", "USB HOST: NOT MIDI",
+                                                  "USB HOST: NO ANSWER", "USB HOST: HUB, NO MIDI", "USB HOST: UNPLUGGED",
+                                                  "USB HOST: LOW SPEED HUB"};
+            uint32_t m = uh.msg;
+            uh.msg = 0;
+            if (m == UHM_PLAY) ui_say(uh.name[0] ? uh.name : "USB HOST: MIDI");
+            else if (m < sizeof UHM_TXT / sizeof UHM_TXT[0]) ui_say(UHM_TXT[m]);
+            ui_mark(E_CARDS);
+        }
+#endif
 
         keys_pass();
 #if BOARD_SMK37

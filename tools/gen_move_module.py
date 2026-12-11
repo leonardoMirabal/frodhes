@@ -326,8 +326,8 @@ def model():
     rows_l = re.findall(r"\{([^{}]*)\}", re.search(r"PAGE_LAB\[PG_N\]\[4\] = \{(.*?)\n\};", ui, re.S).group(1))
     order = [p.strip() for p in re.search(r"PG_ORDER\[PG_NORD\] = \{(.*?)\};", ui, re.S).group(1).split(",")]
     assert len(titles) == len(pg_enum) == len(rows_s) == len(rows_l), "ui.c's page tables disagree"
-    lab_tok = {"UI_TRS_LAB": "TRS IN", "UI_LEDS_LAB": "LEDS", "UI_SUSLED_LAB": "SUSTAIN LEDS"}      # (the FM-1's: the SMK-37 leaves them empty)
-    slot_tok = {"UI_TRS": "S_TRS", "UI_LEDS": "S_LEDS", "UI_SUSLED": "S_SUSLED"}
+    lab_tok = {"UI_TRS_LAB": "TRS IN", "UI_LEDS_LAB": "LEDS", "UI_SUSLED_LAB": "SUSTAIN LEDS", "UI_MIDI4_LAB": "VERSION"}      # (the FM-1's: the SMK-37 leaves them empty)
+    slot_tok = {"UI_TRS": "S_TRS", "UI_LEDS": "S_LEDS", "UI_SUSLED": "S_SUSLED", "UI_MIDI4": "S_VERSION"}
     pages = {}
     for i, pg in enumerate(pg_enum):
         cards = [slot_tok.get(t.strip(), t.strip()) for t in rows_s[i].split(",")]

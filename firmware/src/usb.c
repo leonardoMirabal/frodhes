@@ -1813,11 +1813,16 @@ static inline __attribute__((always_inline)) void uac_tick(uint32_t n)
 #endif
 #endif
 
+#ifndef USB_HOST_POLL
+#define USB_HOST_POLL() ((void)0)                       /* (Frodhes: the port as a USB host, usb_host.c uh_poll) */
+#endif
 static void usb_poll(void)                              /* TIMER5 ISR, 2 kHz */
 {
     uint32_t iu, it, ir;
-    if (!usb.up)
+    if (!usb.up) {
+        USB_HOST_POLL();
         return;
+    }
     if (fm1_usb_sof_take()) {                           /* SOF pending: not a reliable "host is there", */
                                                         /* it keeps firing with the cable out */
         usb.sof_seen++;
