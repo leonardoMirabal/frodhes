@@ -18,6 +18,3 @@ accepted plugin/src/own_touch.h 154e763eb90aff9f
 accepted plugin/src/own_touch.h af8024dbb07e1501
 accepted plugin/src/own_touch.h c2298ab3fad7de88
 accepted plugin/src/own_touch.h fb9e8fc2dea0a4c1
-todo firmware/src/dly_own.c 5bf0f98c2bb34cdf
-todo firmware/src/dly_own.c a14a7e1d27f6d011
-todo firmware/src/dly_own.c df4b9f0a3ba10387
