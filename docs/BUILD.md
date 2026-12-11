@@ -154,7 +154,8 @@ serves it, and only then publishes the release, so both appear at the same momen
 ## Developer MIDI CCs
 
 These CCs are for testing and development. They are listed in the manual's CC table too; here is what each does in
-full.
+full. The desktop plugin, the MPC build and the Move ignore 2-4, 8-11, 41, 42, 114, 116 and 119 (their test routes
+pass them on: `FRODHES_PLUGIN_TEST` in the plugin, the `dev_midi` / `dev_play` keys and `dev_cc` 1 on the Move).
 
 | CC | What it does |
 | --- | --- |

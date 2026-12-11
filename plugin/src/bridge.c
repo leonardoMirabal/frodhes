@@ -27,11 +27,14 @@
  *   fm1  ms, and at 48 kHz the FM-1's own USB resampler, firmware/src/uac_fir.h (160 / 147, 12 taps a phase, the knee
  *        and the 16-bit clamp of usb.c uac_tap48): the FM-1's USB stream at 48 kHz bit for bit (latency 487); other
  *        rates as ms but through the windowed sinc. The plugin before the oversampler, kept to compare with.
- *   raw  (or any other value) the shipping time and output; only what every test mode also does: CC 119 is passed on.
- * CC 119, the device's developer switch RAW (the effects and the limiter bypassed: the output can pass 0 dBFS), is
- * dropped in the plugins (desktop and MPC) as they ship (slot_bridge.h SB_CC_DROP, after MIDI learn: a learned CC 119
- * still works): a controller or a host that sends it must not unprotect the output. In any test mode it reaches the app, for the renders that compare with the host build and the tests of the
- * engine alone (tools/plugin_dist.py, tests/py/test_plugin_voices.py: FRODHES_PLUGIN_TEST=raw).
+ *   raw  (or any other value) the shipping time and output; only what every test mode also does: the developer /
+ *        test CCs are passed on.
+ * The device's developer / test CCs (slot_bridge.h SB_CC_DEV: 2-4, 8-11, 41-42, 114, 116, 119; 119 is RAW, the
+ * effects and the limiter bypassed: the output can pass 0 dBFS; 10 resets every effect's state) are dropped in the
+ * plugins (desktop and MPC) as they ship (SB_CC_DROP, after MIDI learn: a learned one still works): a controller
+ * or a host that sends them must not unprotect the output or reach the device's test switches. In any test mode they
+ * reach the app, for the renders that compare with the host build and the tests of the engine alone
+ * (tools/plugin_dist.py, tests/py/test_plugin_voices.py: FRODHES_PLUGIN_TEST=raw).
  *
  * The engine. An instance holds one slot (bridge.h): the HQ build, 24 voices on every engine. (Until the plugin became
  * HQ only it held a CLASSIC slot too, the FM-1's 10-voice build, behind a parameter ENGINE: a state that names
@@ -96,7 +99,7 @@ struct frp_inst {
     _Atomic uint32_t peak[2];            /* the output's peak since the last read (float bits) */
     _Atomic uint8_t notes[128];          /* the keys held (velocity) */
     int active, r48, mode, tmode, omode;
-    int raw;                             /* CC 119 (RAW) passed on: a test mode only (the header) */
+    int raw;                             /* the developer / test CCs passed on: a test mode only (the header) */
     uint32_t lat;                        /* the latency the host is told */
     uint32_t e0;                         /* the app's frame at the activation (exact) */
     frp_os_t os;

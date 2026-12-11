@@ -398,7 +398,7 @@ release velocity, pitch bend, CC 64, the parameter CCs and program change. CHAN 
 listens to (ALL by default).
 
 The sequencer's and the chords' CCs (43-46, 56-63) do nothing on the Move. The arpeggiator's (52-55) work, as on the
-FM-1.
+FM-1. The FM-1's developer and test CCs (2-4, 8-11, 41, 42, 114, 116 and 119) are ignored too.
 
 **The tempo is the Move's.** Frodhes follows the Move's transport: its clock and Start / Stop or, when no clock comes,
 its transport and beat position. The synced rates (TEMPO's TRSYNC, PHSYNC, DLSYNC, the chorus SYNC, the VIBES

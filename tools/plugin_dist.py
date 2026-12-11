@@ -16,8 +16,9 @@ The hosts, offline at 44.1 kHz, every event at its frame:
   au     Apple's AU host (AVAudioEngine, tools/plugin_au_render.swift): the script as MIDI; the bundle is registered
          for this process only (AudioComponentRegister: nothing is installed)
 The controllers reach the app as on the FM-1: CC 111 (FXOFF), 119 (RAW), 80 (TYPE), 40 (RESPONSE). The plugin keeps
-them (plugin/src/slot_bridge.h SB_CC_DROP drops the sequencer's, the arpeggiator's and the chords'; and 119 as it
-ships: every format here runs with FRODHES_PLUGIN_TEST=raw, which passes it on and changes nothing else).
+them (plugin/src/slot_bridge.h SB_CC_DROP drops the sequencer's, the arpeggiator's and the chords'; and the developer
+/ test CCs, 119 among them, as it ships: every format here runs with FRODHES_PLUGIN_TEST=raw, which passes them on and
+changes nothing else).
 
 Engines: "hq" plays the plugin's sound (nothing set). The plugin is HQ only (24 voices on every engine): "classic",
 ENGINE CLASSIC on the builds that had it, is refused.

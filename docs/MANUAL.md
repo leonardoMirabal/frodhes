@@ -1321,6 +1321,9 @@ what each one does.
 On the Move the same CCs reach Frodhes through Schwung's track, except the sequencer's and the chords'
 (43–46, 56–63), which do nothing there ([MOVE.md](MOVE.md), "MIDI and tempo").
 
+The desktop plugin (CLAP, VST3 and AU), the MPC and the Move ignore CCs 2–4, 8–11, 41, 42, 114, 116 and 119:
+they belong to the FM-1 and its test tools.
+
 On the computer the FM-1 is called **Frodhes FM-1** (an SMK-37 running Frodhes: **Frodhes SMK-37 Pro**, Frodhes
 SMK-37 Elite or Frodhes MKE-P37): its MIDI port, its audio input and the USB device list all carry that name. During
 an install it shows up under another name for a moment; that is normal. After an update from an older Frodhes, a DAW

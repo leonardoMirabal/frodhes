@@ -133,7 +133,9 @@ the CLAP gui extension's window creation (`plugin/gui_clap.c`), and the entry's 
 still running (Windows: the check's thread holds the DLL until it ends).
 
 Not in this build: the FM-1's sequencer, arpeggiator and chord buttons (their CCs are ignored, as on the Move), the
-host's transport start / stop, presets in the host's browser.
+host's transport start / stop, presets in the host's browser. The FM-1's developer and test CCs (2-4, 8-11, 41, 42, 114,
+116 and 119: `slot_bridge.h` SB_CC_DEV) are ignored as the plugin ships, in the MPC build too; any test mode
+(`FRODHES_PLUGIN_TEST`) passes them on for the test tools. A CC learned for a parameter is the user's and works.
 
 ## Windows and Linux builds
 
