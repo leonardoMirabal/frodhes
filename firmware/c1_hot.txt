@@ -210,6 +210,8 @@ fx_width
 .rodata @0x2029390  # (2026-11-27: pinned at 0.9.14's address: the screen's SEQUENCER fix grew the rest of .text 278 B, the
                     # tables one step on (KH_G 0x20369d4 -> 0x2036ae4) and row 277's worst +200 .. 470 us (app / whole
                     # ISR); with padding, every main-loop change moved them. Before: +4016, after the a14 merge)
+.rodata.usbhost @0x202A390  # (2026-12-11: the experimental USB host build (FR_USB_HOST): its code grew the rest of
+                    # .text past 0x2029390; one cache way (4096 B) later, every table on the FM-1's cache sets)
 .rodata.smk37 @0x202A390  # (2026-12-02: the SMK-37's two-core build, its own pin: MIDI out (midi_out.c, the TRS jack's
                     # controllers and clock) grew its main loop past 0x2029390; one cache way (4096 B) later, every
                     # table on the same cache set as the FM-1's. tools/build.py: ".rodata.BOARD" over ".rodata")
