@@ -107,6 +107,7 @@ typedef struct frp_slot_api {
     int (*putx)(int kind, uint32_t at_q8, uint32_t a, int32_t v);   /* an exact event (bridge.h: Time): at_q8 the app
                                           * frame it is for (the FIFO's frame count: efr) x 256, modulo 2^32 */
     void (*set_exact)(int on);           /* the step's order: 1 exact, 0 ms (the test modes) */
+    void (*set_raw)(int on);             /* 1: CC 119 (the developer switch RAW) reaches the app (a test mode); 0: dropped */
     uint32_t (*efr)(void);               /* the app frame the next read gives (frames read since the boot) */
     uint32_t (*efw)(void);               /* the first app frame of the next block to render */
 } frp_slot_api_t;

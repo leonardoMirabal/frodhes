@@ -27,6 +27,11 @@
  *   fm1  ms, and at 48 kHz the FM-1's own USB resampler, firmware/src/uac_fir.h (160 / 147, 12 taps a phase, the knee
  *        and the 16-bit clamp of usb.c uac_tap48): the FM-1's USB stream at 48 kHz bit for bit (latency 487); other
  *        rates as ms but through the windowed sinc. The plugin before the oversampler, kept to compare with.
+ *   raw  (or any other value) the shipping time and output; only what every test mode also does: CC 119 is passed on.
+ * CC 119, the device's developer switch RAW (the effects and the limiter bypassed: the output can pass 0 dBFS), is
+ * dropped in the plugins (desktop and MPC) as they ship (slot_bridge.h SB_CC_DROP, after MIDI learn: a learned CC 119
+ * still works): a controller or a host that sends it must not unprotect the output. In any test mode it reaches the app, for the renders that compare with the host build and the tests of the
+ * engine alone (tools/plugin_dist.py, tests/py/test_plugin_voices.py: FRODHES_PLUGIN_TEST=raw).
  *
  * The engine. An instance holds one slot (bridge.h): the HQ build, 24 voices on every engine. (Until the plugin became
  * HQ only it held a CLASSIC slot too, the FM-1's 10-voice build, behind a parameter ENGINE: a state that names
@@ -91,6 +96,7 @@ struct frp_inst {
     _Atomic uint32_t peak[2];            /* the output's peak since the last read (float bits) */
     _Atomic uint8_t notes[128];          /* the keys held (velocity) */
     int active, r48, mode, tmode, omode;
+    int raw;                             /* CC 119 (RAW) passed on: a test mode only (the header) */
     uint32_t lat;                        /* the latency the host is told */
     uint32_t e0;                         /* the app's frame at the activation (exact) */
     frp_os_t os;
@@ -211,6 +217,7 @@ int frp_inst_activate(frp_inst_t *in, double rate)
     int fm1 = test && !strcmp(test, "fm1"), nhb;
     if (!(rate >= RS_MIN && rate <= RS_MAX)) return -1;
     in->tmode = fm1 || (test && !strcmp(test, "ms")) ? T_MS : T_EXACT;
+    in->raw = test && *test;
     in->mode = rate == 44100.0 ? M441 : rate == 48000.0 ? M48 : MANY;
     in->omode = fm1 && in->mode != MANY ? O_FM1 : frp_os_family(rate, &nhb) >= 0 && !fm1 ? O_OS : O_SINC;
     in->r48 = in->omode == O_FM1 && in->mode == M48;
@@ -239,6 +246,7 @@ int frp_inst_activate(frp_inst_t *in, double rate)
     if (in->s) {
         uint32_t a;
         in->s->set_exact(in->tmode == T_EXACT);
+        in->s->set_raw(in->raw);
         block_start(in);                 /* (what the UI queued: the instance is not active yet) */
         park_flush(in);                  /* (what stayed parked at the deactivation) */
         in->s->drain();                  /* (what the main thread queued while inactive) */
