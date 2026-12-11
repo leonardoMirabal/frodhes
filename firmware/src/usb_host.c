@@ -1,23 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Frodhes USB MIDI host (FR_USB_HOST, the FM-1 only; frodhes.c includes this after platform.c): the USB-C port, asked
- * to (uh_switch from the MIDI page), stops being the computer's device and becomes the host of one class-compliant
- * USB-MIDI keyboard or controller, plugged in directly or behind one hub. Its notes, controllers, pitch bend, clock and
- * transport go into the same ring as USB-MIDI and the TRS jack (cable 0: they count as USB). Every start is a device:
- * the choice is not saved, the update loader and the USB rescue never see this file.
+ * to (uh_switch: OCT- and OCT+ held together for a second, ui.c), stops being the computer's device and becomes the host
+ * of one class-compliant USB-MIDI device (full speed), plugged in directly or behind one hub: a keyboard or controller
+ * (its notes, controllers, pitch bend, clock and transport go into the same ring as USB-MIDI and the TRS jack, cable 0:
+ * they count as USB) and / or a sound module (what Frodhes sends to USB-MIDI goes to it: the keys, the sequencer, the
+ * arpeggiator). Every start is a device: the choice is not saved, the update loader and the USB rescue never see this
+ * file.
  *
  *   main loop (uh_task)   the switch both ways; with nothing running: waits for a device on the line (100 ms steady),
  *                         resets the bus and enumerates it with blocking control transfers (each with a timeout,
- *                         the watchdog fed; the audio ISR runs on), then hands the IN endpoint to TIMER5.
+ *                         the watchdog fed; the audio ISR runs on), then hands the endpoints to TIMER5.
  *   TIMER5 (uh_poll)      via usb.c usb_poll (USB_HOST_POLL) while usb.up is 0: only once uh.run is set. Asks the
  *                         endpoint for a packet, takes it when it came, filters each event (usb_host_desc.h) into the
  *                         ring; leaves the packet in the endpoint while the ring is too full (the device is NAKed).
- *                         Unplugged (16 idle polls), a stall or 16 errors: the notes and pedals it held are released
- *                         (CC 64 0 + CC 123 on each channel it used), uh.lost for the main loop.
+ *                         OUT: the USB-MIDI out ring, a packet at a time, its slots given back once the device took
+ *                         it. Unplugged (16 idle polls), a stall or 16 errors: the notes and pedals it held are
+ *                         released (CC 64 0 + CC 123 on each channel it used), uh.lost for the main loop.
  *
  * The register model is the controller's own MUSB-style byte map (usb.c S_*, the host registers below), its host
- * programming model the public MUSB one (CSR0 SetupPkt / ReqPkt / StatusPkt; RxType, RxInterval). Not done (yet): MIDI
- * out to the device, low speed behind a hub, nested hubs. The port gives no 5 V: the device needs its own power, a
- * powered hub, or a powered OTG adapter. */
+ * programming model the public MUSB one (CSR0 SetupPkt / ReqPkt / StatusPkt; RxType, RxInterval). Not supported, as
+ * the reference firmware: low-speed devices (NOT SUPPORTED), nested hubs, SysEx either way. The port gives no 5 V: the
+ * device needs its own power, a powered hub, or a powered OTG adapter. */
 #include "usb_host_desc.h"
 
 /* hub port status (wPortStatus | wPortChange << 16): connection, enabled, low speed, connection changed, reset done */
@@ -28,20 +31,21 @@
 #define UHP_C_RESET (1u << 20)
 enum { S_DEVCTL = 15, S_TXTYPE = 24, S_TXIVAL = 25, S_RXTYPE = 26, S_RXIVAL = 27 };
 enum { UH_OFF, UH_LOOK, UH_RUN, UH_DONE };              /* DONE: this attach was tried: wait for the line to go */
-enum { UHM_NONE, UHM_ON, UHM_OFF, UHM_PLAY, UHM_NOMIDI, UHM_SILENT, UHM_HUB, UHM_LOST, UHM_LSHUB };
+enum { UHM_NONE, UHM_ON, UHM_OFF, UHM_PLAY, UHM_NOMIDI, UHM_SILENT, UHM_HUB, UHM_LOST, UHM_LOW };
 enum { UHE_NONE, UHE_DEV8, UHE_ADDR, UHE_DEV18, UHE_CFG9, UHE_CFG, UHE_PICK, UHE_SETCFG, UHE_HUB };   /* last_err */
 
 static uint8_t uh_cfg[256];                             /* a configuration descriptor (cut short if longer) */
 static uint8_t uh_rx[64 + 4] __attribute__((aligned(32)));
 static struct {
-    uint8_t want, state, ls, mps0, dev, in_ep, steady, hub, hub_ports, hub_mps, msg, last_err, tries;
+    uint8_t want, state, mps0, dev, in_ep, out_mps, steady, hub, hub_ports, hub_mps, msg, last_err, tries;
     volatile uint8_t run, stop, lost;
-    uint8_t idle, err_n, clk_n;
+    uint8_t idle, err_n, clk_n, tx_n, tx_err;           /* (TIMER5) tx_n: events in the packet out, not yet taken */
+    uint32_t tx_t;
     uint16_t chans;                                     /* (TIMER5) channels with a note or a pedal seen */
     uint8_t dd[18];                                     /* the last device descriptor read */
     char name[17];                                      /* its product string, ASCII */
     uint32_t t, hub_t, until;
-    uint32_t connects, pkts, events, held, faults, ctl_err;
+    uint32_t connects, pkts, events, held, faults, ctl_err, tx_pkts, tx_drop;
 } uh;
 
 /* ---------------------------------------------------- main loop: control transfers --- */
@@ -175,7 +179,7 @@ static uint32_t uh_probe(uint32_t addr, uint32_t depth, uhd_midi_t *m)
         return UHM_NOMIDI;
     }
     if (uhd_is_hub(uh.dd)) {
-        if (depth || uh.ls)
+        if (depth)
             return UHM_NOMIDI;
         if (uh_ctl(addr, 0x00, 9, uh_cfg[5], 0, 0, 0) < 0) {
             uh.last_err = UHE_HUB;
@@ -185,7 +189,7 @@ static uint32_t uh_probe(uint32_t addr, uint32_t depth, uhd_midi_t *m)
         uh.hub_mps = uh.mps0;
         return uh_hub_scan();
     }
-    if (!uhd_pick(uh_cfg, total, uh.ls ? UHD_LOW : UHD_FULL, m)) {
+    if (!uhd_pick(uh_cfg, total, m)) {
         uh.last_err = UHE_PICK;
         return UHM_NOMIDI;
     }
@@ -224,7 +228,7 @@ static uint32_t uh_hub_port(uint32_t p, uhd_midi_t *m)
     if (!(s & UHP_CONN))
         return UHM_HUB;
     if (s & UHP_LOW)
-        return UHM_LSHUB;                               /* a low-speed device behind the hub: not supported */
+        return UHM_LOW;                                 /* a low-speed device: not supported */
     uh_port_feature(1, 4, p);                           /* SET_FEATURE(PORT_RESET) */
     for (t = fm1_ms; !((s = uh_port(p)) & UHP_C_RESET); uh_wait(10))   /* C_PORT_RESET */
         if (fm1_ms - t > 500u)
@@ -271,21 +275,35 @@ static void uh_start(const uhd_midi_t *m)
 {
     sie_wr(S_FADDR, uh.dev);
     sie_wr(S_INDEX, 1);
-    fm1_usb_ep_rxbuf(1, uh_rx);
-    sie_wr(S_RXMAXP, 0xFF);                             /* (as the device driver's EP1: the DMA's maximum) */
-    sie_wr(S_RXCSR1, 0x90);                             /* ClrDataTog | FlushFIFO */
-    sie_wr(S_RXCSR2, 0);
-    sie_wr(S_RXTYPE, (uint32_t)m->in_type << 4 | m->in_ep);
-    sie_wr(S_RXIVAL, m->in_type == 3u ? m->in_ival : 0u);   /* interrupt: the polling interval; bulk: no NAK limit */
+    if (m->in_ep) {
+        fm1_usb_ep_rxbuf(1, uh_rx);
+        sie_wr(S_RXMAXP, 0xFF);                         /* (as the device driver's EP1: the DMA's maximum) */
+        sie_wr(S_RXCSR1, 0x90);                         /* ClrDataTog | FlushFIFO */
+        sie_wr(S_RXCSR2, 0);
+        sie_wr(S_RXTYPE, (uint32_t)m->in_type << 4 | m->in_ep);
+        sie_wr(S_RXIVAL, m->in_type == 3u ? m->in_ival : 0u);   /* interrupt: the polling interval; bulk: no NAK limit */
+    }
+    if (m->out_ep) {                                    /* EP1's TX half: its own DMA slot (ep1tx, usb.c) */
+        fm1_usb_ep_txbuf(1, ep1tx);
+        sie_wr(S_TXMAXP, 0xFF);
+        sie_wr(S_TXCSR1, 0x48);                         /* ClrDataTog | FlushFIFO */
+        sie_wr(S_TXCSR2, 0x20);                         /* Mode: TX */
+        sie_wr(S_TXTYPE, (uint32_t)m->out_type << 4 | m->out_ep);
+        sie_wr(S_TXIVAL, m->out_type == 3u ? m->out_ival : 0u);
+    }
     fm1_usb_ep_enable(1u << 1);
     uh.in_ep = m->in_ep;
-    uh.idle = uh.err_n = 0;
+    uh.out_mps = m->out_mps;
+    uh.idle = uh.err_n = uh.tx_n = uh.tx_err = 0;
     uh.chans = 0;
     uh.lost = uh.stop = 0;
     uh.connects++;
-    sie_wr(S_RXCSR1, 0x20);                             /* ReqPkt */
+    mo_r = mo_w;                                        /* (nothing stale for the device; TIMER5 does not drain yet) */
+    if (m->in_ep)
+        sie_wr(S_RXCSR1, 0x20);                         /* ReqPkt */
     RING_PUBLISH();
     uh.run = 1;
+    uh_out_on = m->out_ep != 0;                         /* (frodhes.c USB_OUT_OPEN: midi_out_event fills the ring) */
 }
 
 /* the port as a host, nothing enumerated */
@@ -302,7 +320,6 @@ static void uh_host_up(void)
     fm1_usb_ep_enable(0x1Fu);
     sie_wr(S_FADDR, 0);
     sie_wr(S_DEVCTL, 0x03);                             /* Session | HostReq */
-    uh.ls = 0;
     uh.hub = 0;
     uh.steady = 0;
     uh.state = UH_LOOK;
@@ -314,8 +331,11 @@ static void uh_connect(void)
 {
     uhd_midi_t m;
     uint32_t r = UHM_SILENT, k;
-    uh.ls = (sie_rd(S_DEVCTL) & 0x20u) != 0;            /* LSDev */
-    fm1_usb_low_speed(uh.ls);
+    if (sie_rd(S_DEVCTL) & 0x20u) {                     /* LSDev: a low-speed device, not supported */
+        uh.msg = UHM_LOW;
+        uh.state = UH_DONE;
+        return;
+    }
     for (k = 0; k < 4u && r == UHM_SILENT; k++) {
         sie_wr(S_POWER, 0x08);                          /* Reset: SE0 on the bus */
         uh_wait(50);
@@ -359,7 +379,6 @@ static void uh_task(uint32_t now)
                 fm1_wdt_feed();
             uh.run = 0;
         }
-        fm1_usb_low_speed(0);
         fm1_usb_off();
         uh.state = UH_OFF;
         usb.detached = 0;                               /* usb_retry makes the port the computer's again (<= 1 s) */
@@ -435,7 +454,54 @@ static void uh_end(void)                                /* the device is gone: w
             uh_push(0x0Bu | (0xB0u | c) << 8 | 123u << 16);          /* CC 123: all notes off */
         }
     uh.chans = 0;
+    uh_out_on = 0;
     uh.run = 0;
+    mo_r = mo_w;
+}
+
+/* the OUT endpoint (TIMER5, INDEX 1): the packet out taken (TxPktRdy clear, no error) gives its ring slots back;
+ * a NAK keeps it going; an error retries it (16 at most) and a device that takes nothing for 500 ms loses it (the
+ * input goes on); a stall ends the session. Then the next packet: whole events, up to the endpoint's size */
+static void uh_tx(void)
+{
+    uint32_t c, n = 0, p;
+    if (uh.tx_n) {
+        c = sie_rd(S_TXCSR1);
+        if (c & 0x20u) {                                /* RxStall */
+            uh_end();
+            uh.lost = 1;
+            return;
+        }
+        if ((c & 0x04u) && ++uh.tx_err < 16u) {         /* Error: send it again */
+            sie_wr(S_TXCSR1, 0x01);
+            return;
+        }
+        if ((c & 0x03u) && !(c & 0x04u) && fm1_ms - uh.tx_t < 500u)
+            return;                                     /* (TxPktRdy / FIFO not empty: not taken yet) */
+        if (c & 0x07u) {                                /* given up: dropped, the FIFO flushed */
+            sie_wr(S_TXCSR1, 0x08);
+            uh.tx_drop++;
+        } else {
+            uh.tx_pkts++;
+        }
+        RING_PUBLISH();
+        mo_r += uh.tx_n;
+        uh.tx_n = uh.tx_err = 0;
+    }
+    while (mo_r + n / 4u != mo_w && n + 4u <= uh.out_mps) {
+        p = midi_out_q[(mo_r + n / 4u) % MQ];
+        ep1tx[n] = (uint8_t)p;
+        ep1tx[n + 1u] = (uint8_t)(p >> 8);
+        ep1tx[n + 2u] = (uint8_t)(p >> 16);
+        ep1tx[n + 3u] = (uint8_t)(p >> 24);
+        n += 4u;
+    }
+    if (!n)
+        return;
+    uh.tx_n = (uint8_t)(n / 4u);
+    uh.tx_t = fm1_ms;
+    fm1_usb_ep_send(1, ep1tx, n);
+    sie_wr(S_TXCSR1, 0x01);                             /* TxPktRdy */
 }
 
 static void uh_poll(void)
@@ -456,6 +522,10 @@ static void uh_poll(void)
     }
     uh.idle = 0;
     sie_wr(S_INDEX, 1);
+    if (uh.out_mps)
+        uh_tx();
+    if (!uh.run || !uh.in_ep)
+        return;
     c = sie_rd(S_RXCSR1);
     if ((c & 0x40u) || ((c & 0x04u) && ++uh.err_n >= 16u)) {   /* RxStall, or Error 16 times */
         uh_end();

@@ -2,7 +2,7 @@
 /* The USB host's descriptor parser and input filter (firmware/src/usb_host_desc.h) on the computer: the configurations
  * of class-compliant USB-MIDI devices as the USB-MIDI 1.0 specification lays them out (bulk and interrupt endpoints,
  * alternate settings, composite devices with audio streaming before MIDI, a high-speed 512 described to a full-speed
- * host, low speed), what must not be taken (HID, isochronous, output only, bulk at low speed, malformed or cut short),
+ * host, an output-only sound module), what must not be taken (HID, isochronous, malformed or cut short),
  * the event filter (no SysEx ever; the cable dropped), and random bytes under the sanitizers. tests/py/test_usb_host.py
  * builds and runs it. */
 #include <stdio.h>
@@ -51,73 +51,74 @@ int main(void)
     uint32_t i, k;
 
     keyboard(2, 64, 0);                                 /* the usual: bulk OUT 2, bulk IN 1 */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 1);
+    CHECK(uhd_pick(cfg, n, &m) == 1);
     CHECK(m.cfg == 1 && m.iface == 1 && m.alt == 0);
     CHECK(m.in_ep == 1 && m.in_type == 2 && m.in_mps == 64);
     CHECK(m.out_ep == 2 && m.out_type == 2 && m.out_mps == 64);
-    CHECK(uhd_pick(cfg, n, UHD_LOW, &m) == 0);          /* bulk does not exist at low speed */
 
     keyboard(3, 32, 4);                                 /* an interrupt IN endpoint */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 1 && m.in_type == 3 && m.in_ival == 4 && m.in_mps == 32);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_type == 3 && m.in_ival == 4 && m.in_mps == 32);
     keyboard(3, 32, 0);                                 /* interrupt with bInterval 0: not usable */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
-    keyboard(3, 8, 10);                                 /* low speed: interrupt, 8 bytes */
-    CHECK(uhd_pick(cfg, n, UHD_LOW, &m) == 1 && m.in_mps == 8 && m.out_ep == 0);   /* (its bulk OUT dropped) */
-    keyboard(3, 16, 10);
-    CHECK(uhd_pick(cfg, n, UHD_LOW, &m) == 0);          /* low speed: no more than 8 */
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_ep == 0);   /* (the OUT alone) */
+    keyboard(3, 128, 1);                                /* interrupt above 64 at full speed: not usable */
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_ep == 0);   /* (the OUT alone) */
 
     keyboard(2, 512, 0);                                /* a high-speed size described to a full-speed host */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 1 && m.in_mps == 64);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_mps == 64);
     keyboard(2, 100, 0);                                /* not a bulk size */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_ep == 0);   /* (the OUT alone) */
     keyboard(1, 64, 1);                                 /* isochronous: not MIDI */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_ep == 0);   /* (the OUT alone) */
 
-    n = 0;                                              /* output only (a sound module): no IN, not taken */
+    n = 0;                                              /* output only (a sound module): its OUT alone */
     c_cfg(1); c_if(0, 0, 0, 1, 1); c_if(1, 0, 1, 1, 3); c_ep(0x01, 2, 64, 0); fix();
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_ep == 0 && m.out_ep == 1 && m.out_mps == 64);
 
     n = 0;                                              /* HID: interrupt IN on another class */
     c_cfg(1); c_if(0, 0, 1, 3, 1); c_ep(0x81, 3, 8, 10); fix();
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 0);
 
     n = 0;                                              /* composite: audio streaming (iso) first, MIDI on 3 alt 1 */
     c_cfg(2); c_if(0, 0, 0, 1, 1); c_if(1, 0, 0, 1, 2); c_if(1, 1, 1, 1, 2); c_ep(0x83, 5, 192, 1);
     c_if(3, 0, 0, 1, 3); c_if(3, 1, 2, 1, 3); c_cs(); c_ep(0x84, 2, 64, 0); c_csep(); c_ep(0x05, 2, 32, 0); fix();
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 1);
+    CHECK(uhd_pick(cfg, n, &m) == 1);
     CHECK(m.cfg == 2 && m.iface == 3 && m.alt == 1 && m.in_ep == 4 && m.out_ep == 5 && m.out_mps == 32);
 
     n = 0;                                              /* two MIDI interfaces: the first usable one, not mixed */
     c_cfg(1); c_if(1, 0, 1, 1, 3); c_ep(0x81, 2, 64, 0); c_if(2, 0, 2, 1, 3); c_ep(0x82, 2, 64, 0);
     c_ep(0x03, 2, 64, 0); fix();
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 1 && m.iface == 1 && m.in_ep == 1 && m.out_ep == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.iface == 1 && m.in_ep == 1 && m.out_ep == 0);
 
-    keyboard(2, 64, 0);                                 /* cut short before the IN endpoint ends: not taken, no read */
+    keyboard(2, 64, 0);                                 /* cut short: the OUT once it is whole (byte 43), the IN once
+                                                         * it is (57); never a read past the end */
     for (k = 0; k < n; k++) {                           /*  past the end (asan) */
         uint8_t *c = malloc(k ? k : 1);
         memcpy(c, cfg, k);
-        i = (uint32_t)uhd_pick(c, k, UHD_FULL, &m);
-        CHECK(i == (k >= n - 5u ? 1u : 0u));            /* (the class-specific endpoint after it may be cut) */
+        i = (uint32_t)uhd_pick(c, k, &m);
+        CHECK(i == (k >= 43u ? 1u : 0u) && m.in_ep == (k >= 57u ? 1u : 0u));
         free(c);
     }
     keyboard(2, 64, 0);
     cfg[18] = 0;                                        /* bLength 0: stops */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 0);
     cfg[18] = 255;                                      /* longer than what is there: stops */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 0);
     keyboard(2, 64, 0);
     cfg[50] = 0x80;                                     /* the IN endpoint's address 0: not an endpoint to use */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_ep == 0 && m.out_ep == 2);
     cfg[50] = 0xC1;                                     /* reserved address bits */
-    CHECK(uhd_pick(cfg, n, UHD_FULL, &m) == 0);
+    CHECK(uhd_pick(cfg, n, &m) == 1 && m.in_ep == 0);
+    cfg[36] = 0x00;                                     /* and the OUT's address 0 too: nothing usable */
+    CHECK(uhd_pick(cfg, n, &m) == 0);
 
     srand(1);                                           /* random bytes: never past the end, always returns */
     for (k = 0; k < 200000u; k++) {
         uint32_t l = (uint32_t)rand() % 80u, j;
         uint8_t *c = malloc(l ? l : 1);
         for (j = 0; j < l; j++) c[j] = (uint8_t)(j % 9u == 0 ? rand() % 12 : j % 9u == 1 ? 2 + rand() % 4 : rand());
-        (void)uhd_pick(c, l, k & 1u ? UHD_LOW : UHD_FULL, &m);
+        (void)uhd_pick(c, l, &m);
         if (m.in_ep) CHECK(m.in_mps >= 4 && m.in_mps <= 64 && (m.in_type == 2 || m.in_type == 3));
+        if (m.out_ep) CHECK(m.out_mps >= 4 && m.out_mps <= 64 && !(m.out_mps & 3u));
         free(c);
     }
 
