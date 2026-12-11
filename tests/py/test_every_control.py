@@ -263,7 +263,7 @@ def _voice_cases():
             post = max(np.sqrt(np.mean(b[j:j + w] ** 2)) for j in range(i0, i1, w))
             pre = max(np.sqrt(np.mean(b[j:j + w] ** 2)) for j in range(ip, i0 - w + 1, w))
             louder = 20 * np.log10(post / pre)
-            return (share if louder <= limits(127)[0] else -99.0), -35.0, f"knock share {share:.1f} dB, after / before {louder:+.1f} dB"
+            return (share if louder <= limits(127, bars=False)[0] else -99.0), -35.0, f"knock share {share:.1f} dB, after / before {louder:+.1f} dB"
 
         for k, f in (("TONE", tone), ("BARK", bark), ("BELL", bell), ("HAMMER", hammer), ("DECAY", decay),
                      ("RELEASE", release), ("NOISE", noise)):

@@ -22,9 +22,10 @@ The rule, per release (the key-up, or the pedal-up), on each source: the level 0
 the 50 ms before) by more than +0.5 dB; and no new onset after it (the 10 ms RMS envelope rising >= 6 dB over its
 lowest point since the release, to within 10 dB of the level before it and 10 dB over the take's floor: a damper's
 knock well under the note is the NOISE knock, information, its rise reported). Above NOISE 48 (0.9.19) the key-up
-knock is turned up on purpose, to a knock heard as part of the note's ending at 127: the three limits grow linearly
-from 0.5 / 0.5 / 6 dB at 48 to 6.2 / 7.5 / 12 at 127 (limits(); tests/py/test_release_never_louder.py's law, the
-onset rise by the same +6 dB as its onset limit).
+knock is turned up on purpose, to a knock heard as part of the note's ending at 127: the RMS and peak limits grow
+linearly from 0.5 / 0.5 dB at 48 to 6.2 / 7.5 at 127 (limits(); tests/py/test_release_never_louder.py's law). The
+onset rise stays 6 dB: this rule on host renders of the plan (the Rhodes TYPEs, digital) reads at most 2.5 dB at
+NOISE 127 (BELL DYNO C2 v127; 1.0 at 48), RMS +5.85 and peak +6.82.
 The jack's level rows count only where the note stands >= 12 dB over the jack's own floor (the median 10 ms RMS in
 the idle 200..20 ms before the note): under it, the jack's hiss against its hiss, the level rule is judged on USB
 alone (the exact digital path; the report says "under the jack floor: judged on USB" with USB's numbers); a release
@@ -65,7 +66,7 @@ TAIL = 0.8                            # s after the last release
 TOL_DB = 0.5                          # the rule: after <= before + 0.5 dB
 PRE, POST, GUARD, WIN, HOP = 0.050, 0.600, 0.012, 0.010, 0.0025
 ONSET_RISE, ONSET_REL, ONSET_FLOOR = 6.0, 10.0, 10.0   # dB (see the docstring)
-TOP_DB = (6.2, 7.5, 12.0)             # RMS, peak, onset-rise limits at NOISE 127 (0.9.19: the audible key-up knock)
+TOP_DB = (6.2, 7.5, 6.0)              # RMS, peak, onset-rise limits at NOISE 127 (0.9.19: the audible key-up knock)
 
 
 def limits(noise=None):
@@ -230,8 +231,8 @@ def plan_text(a):
         L.append(f"  {name:22s} {dur:5.1f} s  {len(ccs):3d} setup CCs  {sum(e[1] == 'on' for e in ev):2d} notes  "
                  f"{len(rel):2d} releases" + ("  + the pedal case" if any(r[3] == "pedal" for r in rel) else ""))
     L.append(f"rule: per release, 0..{1000 * POST:.0f} ms after it (10 ms RMS and the peak) <= the {1000 * PRE:.0f} ms "
-             f"before + {TOL_DB} dB, no new onset (NOISE over 48: the limits grow to {TOP_DB[0]:g} / {TOP_DB[1]:g} / "
-             f"{TOP_DB[2]:g} dB at 127); USB and the jack")
+             f"before + {TOL_DB} dB, no new onset (NOISE over 48: the RMS / peak limits grow to {TOP_DB[0]:g} / "
+             f"{TOP_DB[1]:g} dB at 127); USB and the jack")
     return "\n".join(L)
 
 

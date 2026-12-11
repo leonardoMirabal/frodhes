@@ -221,9 +221,10 @@ def test_the_after_window_starts_at_the_key_up():
 
 def test_limits_grow_with_noise_above_48():
     """0.9.19: NOISE above 48 turns the key-up knock up on purpose; the limits grow linearly from the rule's at 48
-    (and with no NOISE) to TOP_DB at 127, as test_release_never_louder.py's"""
+    (and with no NOISE) to TOP_DB at 127, as test_release_never_louder.py's; the onset rise stays (the plan's worst on
+    the host: 2.5 dB at 127)"""
     assert R.limits() == R.limits(0) == R.limits(48) == (R.TOL_DB, R.TOL_DB, R.ONSET_RISE)
-    assert R.limits(127) == pytest.approx(R.TOP_DB)
+    assert R.limits(127) == pytest.approx(R.TOP_DB) and R.TOP_DB[2] == R.ONSET_RISE
     assert R.take_noise("STAGE 77 NOISE 127") == 127 and R.take_noise("BELL DYNO NOISE 48") == 48
     assert all(R.take_noise(n) in R.NOISES for n, *_ in R.plan())
     x, tu = R.synth("swell", FS, f0=261.6)                       # the tail 4 dB over the note, no new onset

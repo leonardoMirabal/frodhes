@@ -68,7 +68,7 @@ def test_half_pedal_never_louder_after_key_up(ty, noise):
         ev += [f"{t_on} midi 0x90 {k} {v}", f"{t_up} midi 0x80 {k} 0"]
     r = run(f"hpl-{name}-{noise}", ev, sl[-1][1] + 1400)
     x = (r.L.astype(float) + r.R.astype(float)) / 2.0
-    tr, tp, to = limits(noise)
+    tr, tp, to = limits(noise, ccn == "79")
     bad = []
     for (_, t_up, _), (v, k) in zip(sl, notes):
         rr, rp, on = check_at(x, t_up, 600, k)

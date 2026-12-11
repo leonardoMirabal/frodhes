@@ -156,7 +156,7 @@ def test_noise_changes_the_contact_and_the_knock(note):
     assert knock[127] > note_lvl - 50.0, (note, knock[127], note_lvl)
     after = max(rms_db(x[127][j:j + FS // 100]) for j in range(k0, k1, FS // 100))
     before = max(rms_db(x[127][j:j + FS // 100]) for j in range(int(1.65 * FS), int(1.69 * FS), FS // 100))
-    assert after <= before + nl.limits(127)[0], (note, after, before)
+    assert after <= before + nl.limits(127, bars=True)[0], (note, after, before)
     peak = rms_db(x[0][int(0.25 * FS):int(0.5 * FS)])                     # the strike
     assert knock[48] < peak - 18.0, (note, knock[48], peak)               # the default knock: soft
     assert knock[48] < note_lvl, (note, knock[48], note_lvl)               # never a re-strike of what it damps
