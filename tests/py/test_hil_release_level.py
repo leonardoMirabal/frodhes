@@ -231,3 +231,20 @@ def test_limits_grow_with_noise_above_48():
     assert not R.judge_release(x, FS, tu, floor=-84.0, noise=48)["ok"]
     r = R.judge_release(x, FS, tu, floor=-84.0, noise=127)
     assert r["ok"] and r["tol_rms"] == R.TOP_DB[0] and r["tol_peak"] == R.TOP_DB[1], r
+
+
+@pytest.mark.parametrize("usb_onset", (True, False))
+def test_a_jack_only_onset_near_the_hiss_is_judged_on_usb(usb_onset):
+    """2026-12-11 (0.9.18 and 0.9.19, the same rig): C6 v15 jack-only onsets 128-525 ms after the release, the note
+    3-7 dB over the jack's hiss peak, USB none: where the peak is judged on USB the onset is too; an onset USB
+    sees still fails"""
+    xu, ev, rel = _note(0.01)
+    xj, _, _ = _note(0.01, gain=JACK, hiss=3.0)
+    u, j = _judge(xu, ev, rel), _judge(xj, ev, rel)
+    j[0].update(onset_ok=False, onset_ms=300.0)                    # a hiss rise the jack's envelope calls an onset
+    if not usb_onset:
+        u[0].update(onset_ok=False, onset_ms=300.0, ok=False)
+    R.apply_jack_floor(u, j)
+    assert j[0]["onset_judged"] is False, j
+    assert j[0]["ok"] == usb_onset, (u, j)
+    assert ("a new onset" in j[0]["why"]) != usb_onset, j

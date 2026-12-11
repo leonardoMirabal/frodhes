@@ -29,7 +29,7 @@ NOISE 127 (BELL DYNO C2 v127; 1.0 at 48), RMS +5.85 and peak +6.82.
 The jack's level rows count only where the note stands >= 12 dB over the jack's own floor (the median 10 ms RMS in
 the idle 200..20 ms before the note): under it, the jack's hiss against its hiss, the level rule is judged on USB
 alone (the exact digital path; the report says "under the jack floor: judged on USB" with USB's numbers); a release
-whose USB row fails is always a FAIL; the onset rule holds on both (2026-10-25: 6 jack-only FAILs, C6 v15 1-5 dB
+whose USB row fails is always a FAIL; under these floors the onset is judged on USB too (2026-12-11), else on both (2026-10-25: 6 jack-only FAILs, C6 v15 1-5 dB
 over the jack's hiss, USB digital silence). Over that floor the jack's dRMS counts, and its dPeak only where the note's
 peak stands >= 25 dB over the jack's hiss PEAK (the idle 400..120 ms before each note-on joined, the median peak of
 its 600 ms blocks: as long as the 'after' window); under it the peak is judged on USB and the row says so (the jack
@@ -150,7 +150,8 @@ def apply_jack_floor(usb_rows, jack_rows, min_db=JACK_MIN_DB, peak_min_db=JACK_P
     dRMS counts, and its dPeak only where the note's peak stands >= peak_min_db over the jack's hiss PEAK (measured
     over as long as the 'after' window): under it one hiss sample in the 600 ms 'after' window (1 LSB ~ 0.8 dB at
     -75 dBFS) moves the peak, and the peak is judged on USB (2026-10-25: STAGE 77 NOISE 48 C6 v60 jack +0.7, NOISE
-    127 C4 v15 pedal-up jack +1.2, USB -0.5). The onset rule stays on both. In place on jack_rows; returns them"""
+    127 C4 v15 pedal-up jack +1.2, USB -0.5). Where the peak or the level is judged on USB, so is the onset (2026-12-11).
+    In place on jack_rows; returns them"""
     for i, r in enumerate(jack_rows):
         if "over_floor" not in r or r["over_floor"] is None:
             continue
@@ -166,7 +167,12 @@ def apply_jack_floor(usb_rows, jack_rows, min_db=JACK_MIN_DB, peak_min_db=JACK_P
                     f"< {peak_min_db:g}; jack dPeak {r['d_peak']:+.1f} dB)"
                     + (f": USB dPeak {u['d_peak']:+.1f} dB: {'ok' if pk_ok else 'FAIL'}" if u and "d_peak" in u
                        else ": no USB row, FAIL"))
-            on = [] if r.get("onset_ok", True) else [f"a new onset {r['onset_ms']:.0f} ms after the release"]
+            # the onset too: the jack's 10 ms envelope rises over its own hiss here, so USB's onset decides (0.9.18 and
+            # 0.9.19 on the same rig, 2026-12-11: C6 v15 jack-only onsets 128-525 ms after the release, USB none)
+            u_on = u is not None and u.get("onset_ok", False)
+            on = [] if u_on else [f"a new onset {(u or r).get('onset_ms') or 0:.0f} ms after the release"
+                                  + ("" if u is not None else ": no USB row")]
+            r["onset_judged"] = False
             r["level_ok"] = not lv and pk_ok
             r["ok"] = r["level_ok"] and not on
             r["why"] = "; ".join(lv + on + [note])
@@ -175,9 +181,11 @@ def apply_jack_floor(usb_rows, jack_rows, min_db=JACK_MIN_DB, peak_min_db=JACK_P
         note = (f"under the jack floor (the note {r['over_floor']:.1f} dB over it, < {min_db:g}): judged on USB"
                 + (f" (USB dRMS {u['d_rms']:+.1f} dB, dPeak {u['d_peak']:+.1f} dB: {'ok' if u['ok'] else 'FAIL'})"
                    if u and "d_rms" in u else ": no USB row, FAIL"))
-        r["ok"] = bool(r.get("onset_ok", True)) and u is not None and "d_rms" in u
-        r["why"] = "; ".join(x for x in ([] if r.get("onset_ok", True) else [f"a new onset {r['onset_ms']:.0f} ms "
-                                                                             "after the release"]) + [note])
+        u_on = u is not None and u.get("onset_ok", False)        # the onset judged on USB too (as the peak above)
+        r["onset_judged"] = False
+        r["ok"] = u_on and "d_rms" in u
+        r["why"] = "; ".join(([] if u_on else [f"a new onset {(u or r).get('onset_ms') or 0:.0f} ms after the release"])
+                             + [note])
     return jack_rows
 
 
