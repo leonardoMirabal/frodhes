@@ -578,7 +578,10 @@ static void p_out(frp_plugin_t *p, const clap_output_events_t *out)
         if (e->type == OQ_VALUE && k >= 0) p->host_view[k] = e->v;
         atomic_store_explicit(&p->oqr, ++r, memory_order_release);
     }
-    if (frp_inst_snap(p->in, &sn)) return;
+    /* inactive: the host owns the values and reads back what it set; a change of the app's (a PRESET set among them
+     * loads its preset over the others) is told from the activation on (auval -strict sets every parameter, PRESET
+     * too, before the initialisation and wants each back as set) */
+    if (!p->active || frp_inst_snap(p->in, &sn)) return;
     for (i = 0; i < FRP_NPARAM; i++) {
         double v, was;
         v = i < FRP_NPARAM_APP ? sn.pv[i] : FRP_PARAMS[i].id == FRP_ID_TUNE ? sn.tune : FRP_PARAMS[i].id == FRP_ID_PRESET ?

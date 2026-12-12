@@ -1172,6 +1172,13 @@ static int coretest(void)
         a->stop_processing(a); a->deactivate(a);
         printf("ok    a preset picked between activate and the first render: the host is told\n");
     }
+    {   /* inactive (after a render): a PRESET set among the other values loads its preset, and nothing is told back */
+        n_outs = 0;
+        set_param_inactive(a, 19, 33);
+        set_param_inactive(a, ID_PRESET, 12);
+        CHECK(n_outs == 0, "inactive: no parameter told back (%u events)", n_outs);
+        printf("ok    inactive: the host's values are not answered with the app's (auval -strict)\n");
+    }
     a->destroy(a);
     entry->deinit();
     printf("ok    coretest\n");
