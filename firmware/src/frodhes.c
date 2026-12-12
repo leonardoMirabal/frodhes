@@ -260,7 +260,8 @@ static int fr_wd_c1_ok(uint32_t now)            /* the watchdog (platform.c wd_p
 #endif
 #ifndef FR_USB_HOST
 #define FR_USB_HOST 0                           /* 1: the USB-C port can be the host of a USB-MIDI keyboard (usb_host.c;
-                                                 * OCT- + OCT+ held 1 s). Experimental: APP_DEFS=-DFR_USB_HOST=1 */
+                                                 * OCT- + OCT+ held 1 s). tools/build.py sets it for the FM-1's
+                                                 * two-core build (FR_USB_HOST=0 ./build.sh --c1: without) */
 #endif
 #if FR_USB_HOST && (defined(DINGHY_HOST) || FR_OWN_HAL || BOARD_SMK37)
 #undef FR_USB_HOST

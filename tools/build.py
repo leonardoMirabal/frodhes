@@ -267,9 +267,10 @@ def build_app():
             names = [n for n in names if not n.startswith(".rodata")]
             # (a line ".rodata.BOARD @ADDR" is that board's own pin, in place of the plain ".rodata" line: the SMK-37's
             # main loop is larger, so its pin sits one cache way (4096 B) later, the tables on the same cache sets)
-            # (".rodata.usbhost @ADDR": the experimental USB host build's (APP_DEFS -DFR_USB_HOST=1, the FM-1): its code
-            # outgrows the FM-1's pin, so the tables sit one cache way later, on the same cache sets)
-            uh = "-DFR_USB_HOST=1" in os.environ.get("APP_DEFS", "").split() and BOARD == "fm1"
+            # (".rodata.usbhost @ADDR": the USB host build's (-DFR_USB_HOST=1: the FM-1's two-core build by default,
+            # main() USB_HOST, or APP_DEFS): its code outgrows the FM-1's pin, so the tables sit one cache way later,
+            # on the same cache sets)
+            uh = "-DFR_USB_HOST=1" in flags and BOARD == "fm1"
             ro = (uh and [n for n in ro if n.split(None, 1)[0] == ".rodata.usbhost"]) or \
                  [n for n in ro if n.split(None, 1)[0] == f".rodata.{BOARD}"] or \
                  [n for n in ro if n.split(None, 1)[0] == ".rodata"]
@@ -699,6 +700,12 @@ def main():
         BOARD_APP_DEFS[BOARD] = [*BOARD_APP_DEFS[BOARD], "-DFR_C1=1"] + ([] if a.c1_256 else ["-DFR_C1_LAT=1"])
         name = name[:-len(".fwsc")] + ("-c1-256.fwsc" if a.c1_256 else "-c1.fwsc")
     RAM2 = BOARD == "fm1" and not C1 and os.environ.get("FR_RAM2", "1") == "1"   # (FR_RAM2=0: the old layout, A/B)
+    # the FM-1's two-core build (the shipped package) has the USB MIDI host (frodhes.c FR_USB_HOST, usb_host.c: OCT- +
+    # OCT+ held 1 s); FR_USB_HOST=0 leaves it out (A/B builds only). Off everywhere else: the one-core and SMK-37
+    # images, and (frodhes.c) the host build, the plugins, the MPC and the Move
+    if (BOARD == "fm1" and C1 and os.environ.get("FR_USB_HOST", "1") == "1"
+            and "-DFR_USB_HOST=1" not in os.environ.get("APP_DEFS", "").split()):
+        BOARD_APP_DEFS[BOARD] = [*BOARD_APP_DEFS[BOARD], "-DFR_USB_HOST=1"]
     if a.usb_name is not None:
         if BOARD != "fm1":
             raise SystemExit("--usb-name: the FM-1 only")
