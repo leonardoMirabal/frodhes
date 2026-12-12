@@ -664,10 +664,10 @@ static void rail(frui *u)
         frui_rect(u->c, X(G_M), X(RAIL_H) - 1.f, X((float)FRUI_W - 2.f * G_M), 1.f, FRUI_RGBA(0, 0, 0, 90));
         frui_rect(u->c, X(G_M), X(RAIL_H), X((float)FRUI_W - 2.f * G_M), 1.f, FRUI_RGBA(255, 255, 255, 160));
     }
-    /* FRODHES, cut into the metal, and the pilot lamp after it */
+    /* FRODHES (FR_NAMES_MARK), cut into the metal, and the pilot lamp after it */
     {
-        float ww = twf(u, u->fd, 17.f, 400.f, 3.2f, 0, "FRODHES") - 3.2f;
-        engrave(u, u->fd, G_H0, midd(u, cy, 17.f), 17.f, 400.f, 3.2f, "FRODHES", C_ENGR);
+        float ww = twf(u, u->fd, 17.f, 400.f, 3.2f, 0, FR_NAMES_MARK) - 3.2f;
+        engrave(u, u->fd, G_H0, midd(u, cy, 17.f), 17.f, 400.f, 3.2f, FR_NAMES_MARK, C_ENGR);
         anchor(u, FRA_TITLE, 1, G_H0, cy);
         x = G_H0 + ww + 16.f;
         frui_circle(u->c, X(x), X(cy) + 1.f, X(6.f), C_HL);
