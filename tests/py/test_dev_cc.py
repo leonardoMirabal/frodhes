@@ -32,7 +32,7 @@ def members(tmp_path, defines, expr):
     src = tmp_path / "m.c"
     src.write_text("#include <stdio.h>\nstatic struct { int raw; } sb;\n" + "\n".join(defines) +
                    "\nint main(int argc, char **argv) { unsigned cc; (void)argv; sb.raw = argc > 1;\n"
-                   "  for (cc = 0; cc < 128; cc++) if (%s) printf(\"%%u\\n\", cc); return 0; }\n" % expr)
+                   "  for (cc = 0; cc < 128; cc++) if (%s) printf(\"%%u\\n\", cc);\n  return 0;\n}\n" % expr)
     exe = tmp_path / "m"
     r = subprocess.run(["cc", "-Wall", "-Werror", "-o", str(exe), str(src)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
