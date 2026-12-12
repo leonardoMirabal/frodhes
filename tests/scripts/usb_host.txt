@@ -1,0 +1,43 @@
+# USB HOST (SETUP K4, the FM-1 only; usb_host.c): OFF at power-on (never saved); ON / OFF on the card or with OCT-
+# and OCT+ held together for a second. The hold keeps the octave it found: the steps and the OCTAVE 0 of the
+# presses that began it are undone when it fires; both pressed and let go within the second still give OCTAVE 0
+# (oct_reset.txt). The host build has no port behind the card (frodhes.c FR_USB_CARD).
+100 expect state card.17.3 OFF
+200 btn 1
+300 expect state oct 1
+# OCT- first (steps to 0), then OCT+ (OCTAVE 0), held: 1 again when the hold fires, the host ON
+400 press 0
+500 press 1
+600 expect state oct 0
+1400 expect state card.17.3 OFF
+1600 expect state oct 1
+1600 expect state card.17.3 ON
+1700 release 1
+1800 release 0
+1900 expect state oct 1
+# both at once from the top (2: OCT- steps, OCT+ steps back): held, OFF again, still 2
+2000 btn 1
+2100 expect state oct 2
+2200 press 1
+2200 press 0
+3400 expect state card.17.3 OFF
+3400 expect state oct 2
+3500 release 0
+3500 release 1
+# a short press of both: OCTAVE 0, the host as it was
+3600 press 1
+3700 press 0
+3800 release 0
+3900 release 1
+4000 expect state oct 0
+4000 expect state card.17.3 OFF
+# the card: GLO twice (TEMPO, SETUP), K4 up / down
+4100 btn 7
+4200 btn 7
+4300 expect state card3 OFF
+4400 turn 5 1
+4500 expect state card3 ON
+4600 expect state oct 0
+4700 turn 5 -1
+4800 expect state card3 OFF
+4900 end

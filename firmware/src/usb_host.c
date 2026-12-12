@@ -9,7 +9,9 @@
  *
  *   main loop (uh_task)   the switch both ways; with nothing running: waits for a device on the line (100 ms steady),
  *                         resets the bus and enumerates it with blocking control transfers (each with a timeout,
- *                         the watchdog fed; the audio ISR runs on), then hands the endpoints to TIMER5.
+ *                         the watchdog fed; the audio ISR runs on; while it waits the keys and the incoming MIDI
+ *                         are taken as the main loop takes them, frodhes.c uh_idle), then hands the endpoints to
+ *                         TIMER5.
  *   TIMER5 (uh_poll)      via usb.c usb_poll (USB_HOST_POLL) while usb.up is 0: only once uh.run is set. Asks the
  *                         endpoint for a packet, takes it when it came, filters each event (usb_host_desc.h) into the
  *                         ring; leaves the packet in the endpoint while the ring is too full (the device is NAKed).
@@ -49,11 +51,16 @@ static struct {
 } uh;
 
 /* ---------------------------------------------------- main loop: control transfers --- */
+static void uh_idle(void);                              /* (frodhes.c: the keys and the MIDI in while the bus is waited on) */
+static void eng_bend_reset(void);                       /* (engine.c) */
+
 static void uh_wait(uint32_t ms)
 {
     uint32_t t = fm1_ms;
-    while (fm1_ms - t < ms)
+    while (fm1_ms - t < ms) {
         fm1_wdt_feed();
+        uh_idle();
+    }
 }
 
 /* CSR0 until the bits in `set` are 1 and those in `clr` 0: the CSR0, or < 0 (-1 no answer / error, -2 stall,
@@ -76,6 +83,7 @@ static int uh_csr0(uint32_t set, uint32_t clr)
             return -3;
         }
         fm1_wdt_feed();
+        uh_idle();
     }
 }
 
@@ -277,7 +285,8 @@ static void uh_start(const uhd_midi_t *m)
     sie_wr(S_INDEX, 1);
     if (m->in_ep) {
         fm1_usb_ep_rxbuf(1, uh_rx);
-        sie_wr(S_RXMAXP, 0xFF);                         /* (as the device driver's EP1: the DMA's maximum) */
+        sie_wr(S_RXMAXP, (m->in_mps + 7u) >> 3);        /* the endpoint's size (8-byte units, <= 64 bytes): a longer
+                                                         * packet is refused, never written past uh_rx */
         sie_wr(S_RXCSR1, 0x90);                         /* ClrDataTog | FlushFIFO */
         sie_wr(S_RXCSR2, 0);
         sie_wr(S_RXTYPE, (uint32_t)m->in_type << 4 | m->in_ep);
@@ -381,6 +390,7 @@ static void uh_task(uint32_t now)
             uh.run = 0;
         }
         fm1_usb_off();
+        eng_bend_reset();                               /* (a bend the device left on) */
         uh.state = UH_OFF;
         usb.detached = 0;                               /* usb_retry makes the port the computer's again (<= 1 s) */
         uh.msg = UHM_OFF;
@@ -391,6 +401,7 @@ static void uh_task(uint32_t now)
     if (uh.lost) {                                      /* TIMER5 gave up: unplugged, a stall, errors */
         uh.lost = 0;
         uh.faults++;
+        eng_bend_reset();                               /* unplugged: no bend left on (as the computer's cable) */
         uh.strikes = now - uh.run_t < 2000u ? (uint8_t)(uh.strikes + 1u) : 0u;
         uh_host_up();                                   /* (a clean controller: look again) */
         uh.msg = UHM_LOST;

@@ -231,7 +231,7 @@ preset or switch an effect it briefly shows what happened, in large letters.
 | **PLAY** | Tap tempo, on every page (ARPEGGIO too); on SEQUENCER, start / stop the loop, except while the arpeggiator is on: then it taps the tempo there too |
 | **REC** | Sustain pedal |
 | **SAVE** | Save the sound to a user preset; hold to undo the last preset load |
-| **OCT− / OCT+** | Octave down / up (±2); hold one and press the other: back to octave 0; hold both for a second: [a USB keyboard](#a-keyboard-on-the-usb-port-usb-host) on the USB port, or back to the computer |
+| **OCT− / OCT+** | Octave down / up (±2); hold one and press the other: back to octave 0; hold both for a second: [a USB keyboard](#a-keyboard-on-the-usb-port-usb-host) on the USB port, or back to the computer (as SETUP's USB HOST; the octave stays) |
 
 **Fast turns.** Turn K1-K4 quickly and the value moves in bigger steps, so one quick turn covers the whole range:
 2 steps a click when the clicks come less than 40 ms apart, 4 under 20 ms, 8 under 10 ms. Turn slowly for single
@@ -784,13 +784,14 @@ DRIVE, FILTER, DELAY and REVERB.
 
 ### SETUP
 
-![SETUP](manual/img/setup.png?v=b10197f2)
+![SETUP](manual/img/setup.png?v=4a19d032)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
 | K1 | **DLY TONE** | The delay's echo colour |
 | K2 | **LEVEL** | This preset's volume, −12 to +11.8 dB, saved with the preset |
 | K3 | **USB VOL** | **KNOB**: the USB audio follows the MASTER knob, as the headphones do. **FIXED**: the USB audio always comes at full level, whatever the knob (and headphones plugged in) do; the headphone jack still follows MASTER |
+| K4 | **USB HOST** | **OFF**: the USB port is the computer's (USB-MIDI, USB audio, updates). **ON**: it hosts [a USB keyboard](#a-keyboard-on-the-usb-port-usb-host) instead. Never saved: every start is OFF. The FM-1 only |
 
 The bottom line shows the name and the version installed, the battery's reading (BAT, the raw value the battery
 segments are worked out from), and how busy the audio engine is (its time per block, in µs; useful in a bug
@@ -1340,8 +1341,9 @@ an uneven stream record it cleanly.
 ### A keyboard on the USB port (USB host)
 
 The FM-1's USB port can be the host of a USB-MIDI keyboard or controller, so you can play Frodhes from it with no
-computer in between (the FM-1 only). Hold **OCT−** and **OCT+** together for a second: the footer says **USB HOST**.
-Then unplug the computer and plug the keyboard in:
+computer in between (the FM-1 only). Turn **USB HOST** on the [SETUP](#setup) page **ON**, or hold **OCT−** and
+**OCT+** together for a second (the octave stays as it was): the footer says **USB HOST**. Then unplug the
+computer and plug the keyboard in:
 
 - **A keyboard or piano with its own power plug:** straight in, with a USB-C to USB-B cable (most digital pianos)
   or a USB-C OTG adapter to USB-A.
@@ -1352,10 +1354,12 @@ When it connects the footer shows its name. Notes (with velocity), the sustain p
 the [CC table](#12-midi) and the clock reach Frodhes as they would from a computer, filtered by CHANNEL; what Frodhes
 sends to USB-MIDI (the keys, chord mode, the arpeggiator, the sequencer) goes to the device instead, so a sound
 module or a synth on the port plays along. Other messages: **NOT MIDI** (not a USB-MIDI device, or it did not
-answer), **NOT SUPPORTED** (a low-speed device), **UNPLUGGED** (the notes and the pedal it held are let go).
+answer), **NOT SUPPORTED** (a low-speed device), **UNPLUGGED** (the notes, the pedal and the pitch bend it held are
+let go).
 
 While it hosts there is no USB audio, no MIDI to a computer and no update over USB: the headphone jack and the TRS
-input work as always. Hold OCT− and OCT+ again for a second to give the port back to the computer (the footer says
+input work as always, and the keys and the TRS input keep playing while a device connects. Turn USB HOST **OFF**,
+or hold OCT− and OCT+ again for a second, to give the port back to the computer (the footer says
 **USB COMPUTER**); it reconnects within a second. The choice is never saved: switching the FM-1 off and on always
 starts it as **USB COMPUTER**, the computer's USB device, so updates and the USB rescue work as always. One device at
 a time, directly or behind one hub; SysEx is not passed either way.
@@ -1378,8 +1382,8 @@ a time, directly or behind one hub; SysEx is not passed either way.
 - **It does not start:** switch the FM-1 off, hold **OCT−** and switch it on. That is the USB rescue: install again
   ([section 1](#install)). Your FM-1 can always be recovered this way.
 - **A USB keyboard is not found (USB host):** it needs power of its own or a powered hub (the FM-1 gives the port no
-  5 V); after **NOT MIDI** unplug it and plug it in again to retry. Back to the computer: hold OCT− and OCT+ for a
-  second, or switch the FM-1 off and on.
+  5 V); after **NOT MIDI** unplug it and plug it in again to retry. Back to the computer: USB HOST **OFF**
+  (SETUP), hold OCT− and OCT+ for a second, or switch the FM-1 off and on.
 - **It shows UPDATE MODE or UPDATE FAILED at power-on:** an install was cut off; install again ([section 1](#install)).
 - **Back to the original firmware:** see [Going back to the original firmware](#going-back-to-the-original-firmware).
 

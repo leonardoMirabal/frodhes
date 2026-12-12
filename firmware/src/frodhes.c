@@ -280,6 +280,14 @@ static volatile uint8_t uh_out_on;              /* the hosted device takes MIDI 
 #endif
 #if FR_USB_HOST
 #include "usb_host.c"
+#define FR_USB_CARD 1                           /* SETUP's USB HOST card (ui.c) */
+#elif defined(DINGHY_HOST) && !defined(DINGHY_PLUGIN) && !FR_OWN_HAL && !BOARD_SMK37
+#define FR_USB_CARD 1                           /* the host build and the emulator show the FM-1's USB HOST card and
+                                                 * the OCT- + OCT+ hold, with no port behind them (tests, screenshots) */
+static struct { uint8_t want; } uh;
+static void uh_switch(uint32_t on) { uh.want = on != 0; }
+#else
+#define FR_USB_CARD 0
 #endif
 #if defined(DINGHY_HOST) && !defined(HOST_FL_CHECK)
 /* (the web build: no flash log; a place the firmware's allow-list refuses fails as on the device) */
@@ -1792,6 +1800,56 @@ static void keys_pass(void)                     /* the FM-1's keys: a key stops 
         if (up >> k & 1u) src_off(SRC_KEYS + k);
     }
 }
+/* the incoming MIDI (USB-MIDI, the TRS jack, a hosted USB device): the main loop's, and usb_host.c's while it waits on
+ * the bus (uh_idle). hold: a block under way (FR_LAT), so only the notes now */
+static void midi_pass(int hold)
+{
+    int src, mo_held;
+    uint8_t st, d1, d2;
+    mo_held = 0;
+    while ((src = midi_get_h(&st, &d1, &d2, hold)) != 0) {   /* USB-MIDI and the TRS jack; the MIDI page's
+                                             * CHANNEL (0 = all) */
+        uint8_t ty = st & 0xF0u;
+        if (!mo_held) { mo_held = 1; mo_hold(1); }   /* (what they change is never sent back out: midi_out.h) */
+        if (ty == 0x80u || ty == 0x90u) { midi_note(st, d1, d2); continue; }
+        if (st < 0xF0u && set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) continue;
+        if (ty == 0xB0u) midi_cc(d1, d2);
+        else if (ty == 0xE0u) eng_bend_set((int32_t)(d1 & 127u) | (int32_t)(d2 & 127u) << 7);   /* the Rhodes */
+        else if (st >= 0xF8u) {             /* clock and transport, from USB or TRS (CLOCK EXT) */
+            if (tempo_clock(st, (uint32_t)d1 | (uint32_t)d2 << 8, src)) {   /* (d1 d2: the arrival, usb.c /
+                                             * midi_uart.c; 0: CLOCK INT, or the other source of two) */
+                if (st == 0xFAu || (st == 0xFBu && !seq_play)) seq_start_ext();   /* Start (again, too) / Continue */
+                else if (st == 0xFCu && seq_play) seq_stop();                   /* Stop */
+            }
+        }
+        else if (st == 0xF2u) tempo_spp((uint32_t)(d1 & 127u) | (uint32_t)(d2 & 127u) << 7, src);   /* Song Position */
+        else if (ty == 0xC0u) preset_load(preset_of_pc(d1));
+    }
+    if (mo_held) mo_hold(0);
+}
+#if FR_USB_HOST
+/* usb_host.c, while it waits on the bus (a device's enumeration: up to seconds with a slow one): the keys and the
+ * incoming MIDI as the main loop takes them, the sequencer, the arpeggiator and the clock on, so no key goes unheard
+ * and the ring (64 events, TRS and the clock filling it) never drops a note-off. The buttons and the screen wait for
+ * the main loop. A pass a millisecond, never inside itself */
+static void uh_idle(void)
+{
+    static uint32_t t;
+    static uint8_t in;
+    if (in || fm1_ms == t) return;
+    in = 1;
+    t = fm1_ms;
+    lat_yield();
+    keys_pass();
+    midi_pass(lat_mid());
+    src_poll();
+    eng_pump();
+    seq_poll();
+    arp_poll();
+    mo_poll();
+    in = 0;
+}
+#endif
 #if FR_LCD_IDLE
 /* lcd.c, while a strip goes out (ui_draw only: idle_ok; never inside itself): the keys and the MIDI notes to the engine
  * now, not after the strip (up to ~20 ms at 12 MHz); anything else waits for the main loop (midi_get_h). Notes touch
@@ -1812,7 +1870,7 @@ static void app_idle(void)
 FR_COLD static void app_main(void)
 {
     uint32_t k;
-    int link = 0, fresh, mo_held;
+    int link = 0, fresh;
     st_tail = (uint8_t *)pr_user;                   /* the record: the settings, then the user presets (set_store.c) */
     st_new = settings_load(&set, sizeof set) == 0;
 #ifdef OLD_OWNER_AT
@@ -1892,8 +1950,6 @@ FR_COLD static void app_main(void)
 
     for (;;) {
         uint32_t rel, b, lit = 0;
-        int src;
-        uint8_t st, d1, d2;
         lat_yield();
 #if FELUCCA_OTA && !defined(DINGHY_HOST)
         if (usb.ota_req) {                      /* an update comes: the auto saves to their end first (the settings'
@@ -1911,6 +1967,7 @@ FR_COLD static void app_main(void)
                                                   "UNPLUGGED", "NOT SUPPORTED"};   /* (UHM_*: the reference firmware's) */
             uint32_t m = uh.msg;
             uh.msg = 0;
+            if (m == UHM_ON || m == UHM_OFF) ui_mark(E_CARDS);   /* (SETUP's USB HOST card) */
             if (m == UHM_PLAY) ui_say(uh.name[0] ? uh.name : "MIDI DEVICE");
             else if (m < sizeof UHM_TXT / sizeof UHM_TXT[0]) ui_say(UHM_TXT[m]);
         }
@@ -1937,26 +1994,7 @@ FR_COLD static void app_main(void)
 
         if (link && !usb_link()) eng_bend_reset();   /* the USB cable out (or the computer let go): no bend left on */
         link = usb_link();
-        mo_held = 0;
-        while ((src = midi_get_h(&st, &d1, &d2, lat_mid())) != 0) {   /* USB-MIDI and the TRS jack; the MIDI page's
-                                                 * CHANNEL (0 = all) */
-            uint8_t ty = st & 0xF0u;
-            if (!mo_held) { mo_held = 1; mo_hold(1); }   /* (what they change is never sent back out: midi_out.h) */
-            if (ty == 0x80u || ty == 0x90u) { midi_note(st, d1, d2); continue; }
-            if (st < 0xF0u && set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) continue;
-            if (ty == 0xB0u) midi_cc(d1, d2);
-            else if (ty == 0xE0u) eng_bend_set((int32_t)(d1 & 127u) | (int32_t)(d2 & 127u) << 7);   /* the Rhodes */
-            else if (st >= 0xF8u) {             /* clock and transport, from USB or TRS (CLOCK EXT) */
-                if (tempo_clock(st, (uint32_t)d1 | (uint32_t)d2 << 8, src)) {   /* (d1 d2: the arrival, usb.c /
-                                                 * midi_uart.c; 0: CLOCK INT, or the other source of two) */
-                    if (st == 0xFAu || (st == 0xFBu && !seq_play)) seq_start_ext();   /* Start (again, too) / Continue */
-                    else if (st == 0xFCu && seq_play) seq_stop();                   /* Stop */
-                }
-            }
-            else if (st == 0xF2u) tempo_spp((uint32_t)(d1 & 127u) | (uint32_t)(d2 & 127u) << 7, src);   /* Song Position */
-            else if (ty == 0xC0u) preset_load(preset_of_pc(d1));
-        }
-        if (mo_held) mo_hold(0);
+        midi_pass(lat_mid());
 
 #if !FR_OWN_HAL                                 /* (the plugin has no key LEDs: lit stays 0) */
         for (k = 0; k < NKEYS; k++)             /* LEDs per key: held (the FM-1's key, or its note over MIDI), or its

@@ -41,7 +41,14 @@ enum { E_HEADER = 0, E_TITLE = 1, E_CARD0 = 2, E_FOOTER = 6, E_METER = 7, E_ROLL
 enum { S_KVEL = 80, S_TUNE, S_BPM, S_CLOCK, S_SCMODE, S_SCALE, S_ROOT, S_TRANS, S_TWKIND, S_PERF0, S_ASG0 = S_PERF0 + 4,
        S_ARPMODE = S_ASG0 + 4, S_ARPRATE, S_ARPOCT, S_ARPGATE, S_USBVOL, S_CHTYPE, S_CHINV, S_CHVOICE, S_CHSTRUM,
        S_SQBARS, S_SQQUANT, S_SQSWING, S_SQEDIT, S_MCH, S_TRS, S_COLOR, S_BRIGHT, S_LEDS, S_TOUCH, S_PLED,
-       S_SQSTEP, S_SQCHANCE, S_VRESP, S_SUSLED, S_VERSION, S_PADS, S_NONE = 0xFF };
+       S_SQSTEP, S_SQCHANCE, S_VRESP, S_SUSLED, S_VERSION, S_PADS, S_USBH, S_NONE = 0xFF };
+#if FR_USB_CARD
+#define UI_USBH S_USBH                                 /* SETUP K4: USB HOST, OFF / ON (usb_host.c; not saved) */
+#define UI_USBH_LAB "USB HOST"
+#else
+#define UI_USBH S_NONE
+#define UI_USBH_LAB ""
+#endif
 #ifndef FM1_NENC                                       /* the HAL's encoders and buttons (the FM-1: 7, 14; the SMK-37:
                                                          * 8, 18); the host and the emulator stand in for the FM-1 */
 #define FM1_NENC 7u
@@ -186,7 +193,7 @@ static const uint8_t PAGE_S[PG_N][4] = {                /* VOICE and FRODHES K2 
     {S_SQBARS, S_SQQUANT, S_SQSWING, S_SQEDIT},
     {S_ARPMODE, S_ARPRATE, S_ARPOCT, S_ARPGATE},
     {P_LFO_SHAPE, P_LFO_RATE, P_LFO_SYNC, P_LFO_RETRIG},
-    {P_DL_TONE, P_LEVEL, S_USBVOL, S_NONE},             /* (K4 TOUCH: the velocity page) */
+    {P_DL_TONE, P_LEVEL, S_USBVOL, UI_USBH},            /* K4: USB HOST, the FM-1 only (TOUCH: the velocity page) */
     {S_MCH, UI_TRS, S_CLOCK, S_VERSION},               /* K4: the version, read only (RESPONSE: the velocity page) */
     {P_DRV_SW, P_DRIVE, P_DRV_TONE, P_DRV_MIX},
     {P_RV_TYPE, P_RV_DEPTH, P_RV_DECAY, P_RV_TONE},     /* REVERB (0.9.5): TYPE = on / off + the type, as DRIVE */
@@ -214,7 +221,7 @@ static const char *const PAGE_LAB[PG_N][4] = {
     {"BARS", "QUANT", "SWING", "EDIT"},
     {"MODE", "RATE", "OCTAVES", "GATE"},
     {"SHAPE", "RATE", "SYNC", "RETRIG"},
-    {"DLY TONE", "LEVEL", "USB VOL", ""},
+    {"DLY TONE", "LEVEL", "USB VOL", UI_USBH_LAB},
     {"CHANNEL", UI_TRS_LAB, "CLOCK", "VERSION"},
     {"EFFECT", "AMOUNT", "TONE", "MIX"},
     {"TYPE", "MIX", "DECAY", "TONE"},
@@ -690,6 +697,9 @@ FR_COLD static int32_t slot_val(uint32_t s, int32_t *hi)
     case S_ARPOCT: *hi = 3; return ARP_OCT;
     case S_ARPGATE: *hi = 90; return ARP_GATE - 10;
     case S_USBVOL: *hi = 1; return set.usb_fixed;
+#if FR_USB_CARD
+    case S_USBH: *hi = 1; return uh.want;
+#endif
     case S_MCH: *hi = 16; return set.midi_ch;
     case S_TRS: *hi = 1; return !set.trs_off;
 #if FR_OWN_HAL
@@ -787,6 +797,9 @@ FR_COLD static void slot_text(uint32_t s, char *v)
     case S_ARPMODE: p_strcpy(v, ARP_MODE_NAME[ARP_MODE], 7); return;
     case S_ARPRATE: p_strcpy(v, ARP_RATE_NAME[ARP_RATE], 6); return;
     case S_USBVOL: p_strcpy(v, set.usb_fixed ? "FIXED" : "KNOB", 5); return;
+#if FR_USB_CARD
+    case S_USBH: p_strcpy(v, uh.want ? "ON" : "OFF", 3); return;
+#endif
     case S_MCH: if (set.midi_ch) p_fmt_int(v, set.midi_ch); else p_strcpy(v, "ALL", 3); return;
     case S_TRS: p_strcpy(v, set.trs_off ? "OFF" : "ON", 3); return;
 #if FR_OWN_HAL
@@ -900,6 +913,9 @@ FR_COLD static void slot_turn(uint32_t s, int32_t d)
         ARP_GATE = (uint8_t)clampi(g, 10, 100); break;
     }
     case S_USBVOL: set.usb_fixed = d > 0; usb_pre_master = set.usb_fixed; break;
+#if FR_USB_CARD
+    case S_USBH: uh_switch(d > 0); break;          /* (as OCT- + OCT+ held: the footer says it, usb_host.c) */
+#endif
     case S_MCH: set.midi_ch = (uint8_t)clampi(set.midi_ch + sgn(d), 0, 16); break;
     case S_TRS: set.trs_off = d < 0; uart_midi_on = !set.trs_off; break;
 #if FR_OWN_HAL
@@ -2022,19 +2038,28 @@ FR_COLD static void ui_input(uint32_t b, uint32_t rel)
                                                          * held: OCTAVE 0 (0.9.6, issue #15; both in one pass, as
                                                          * held at power-on: the steps as before) */
         uint32_t ob = 1u << BTN_OCT_DOWN | 1u << BTN_OCT_UP, on = b & ob;
+        static int8_t oct_was;                          /* (the octave before the first of them went down: the USB
+                                                         * hold below gives it back) */
+        if (on && (fm1_in.buttons & ob) == on) oct_was = set.oct;   /* (the first of them pressed, or both at once) */
         if (on && on != ob && (fm1_in.buttons & ob) == ob) { set.oct = 0; ui_say("OCT 0"); ui_changed(); ui_mark(E_HEADER); }
         else {
             if (on >> BTN_OCT_DOWN & 1u && set.oct > -2) { set.oct--; ui_changed(); ui_mark(E_HEADER); }
             if (on >> BTN_OCT_UP & 1u && set.oct < 2) { set.oct++; ui_changed(); ui_mark(E_HEADER); }
         }
-#if FR_USB_HOST
+#if FR_USB_CARD
         {                                               /* both held 1 s: the USB port a host for a keyboard, or the
-                                                         * computer's again (usb_host.c; not saved) */
+                                                         * computer's again (usb_host.c; not saved; SETUP's USB HOST
+                                                         * card too). The octave stays as it was before the hold */
             static uint32_t t_both;
             static uint8_t fired;
             if ((fm1_in.buttons & ob) != ob) { t_both = 0; fired = 0; }
             else if (!t_both) t_both = fm1_ms | 1u;
-            else if (!fired && fm1_ms - t_both >= 1000u) { fired = 1; uh_switch(!uh.want); }
+            else if (!fired && fm1_ms - t_both >= 1000u) {
+                fired = 1;
+                uh_switch(!uh.want);
+                if (set.oct != oct_was) { set.oct = oct_was; ui_changed(); ui_mark(E_HEADER); }
+                ui_mark(E_CARDS);
+            }
         }
 #endif
     }
