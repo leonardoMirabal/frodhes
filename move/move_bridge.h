@@ -65,8 +65,11 @@ typedef struct {
  * Its HOLD (2026-11-01) is the s_arphold card (MK_HOLD): the FM-1 has no CC for it (SEL on its ARPEGGIO page), so no
  * CC is let through for it here; it is in set.arp, so it goes with the state as MODE does. */
 #define MB_CC_DROP(cc) (((cc) >= 43u && (cc) <= 46u) || ((cc) >= 56u && (cc) <= 63u))
-/* the app's developer / test CCs (frodhes.c: 2-4, 8-11, 41-42, 114, 116, 119, as tools/hil_monkey.py DEV_CC): a
- * pressure mapping never sends them (CC 119 RAW skips the limiter, CC 10 resets every effect's state) */
+/* the app's developer / test CCs (frodhes.c: 2-4, 8-11, 41-42, 114, 116, 119; the same list as
+ * plugin/src/slot_bridge.h SB_CC_DEV and tools/hil_monkey.py DEV_CC, tests/py/test_dev_cc.py keeps the three equal):
+ * the Move ignores them from MIDI (mb_step: CC 119 RAW skips the limiter, CC 10 resets every effect's state) and a
+ * pressure mapping never sends them. The test routes pass them on: the harness keys dev_midi and dev_play, and MIDI
+ * itself while the dev key dev_cc is 1 (tools/move_hil.py's USB-C rig: its CC 10 before each take) */
 #define MB_CC_DEV(cc) (((cc) >= 2u && (cc) <= 4u) || ((cc) >= 8u && (cc) <= 11u) || (cc) == 41u || (cc) == 42u || \
                        (cc) == 114u || (cc) == 116u || (cc) == 119u)
 #define MB_NMAP 6                        /* the mappings' settings: 2 sources x (CC, LO, HI) */
@@ -135,7 +138,9 @@ static struct {
     uint8_t pa[128];
     int16_t map_last[MB_NMAP / 3];
     uint32_t map_out, map_drop;
-    uint32_t cc_drop, inert_n, bpm_host;            /* MB_CC_DROP's messages dropped; mb_inert's stops; tempo takes */
+    uint32_t cc_drop, inert_n, bpm_host;            /* MB_CC_DROP's and MB_CC_DEV's messages dropped; mb_inert's
+                                                     * stops; tempo takes */
+    _Atomic int dev_cc;                             /* dev / test only: MIDI's MB_CC_DEV reach the app (set_param dev_cc) */
     /* the compressor's gain-reduction meter (r_cmp_gr), as ui.c meter_poll shows it on the FM-1's COMP page: dB x 10
      * (rises at once, falls 0.5 dB a 33 ms tick = 15 dB/s), the peak's segment (GR_DB10) held a second; written by
      * the audio thread (mb_gr_tick), read by get_param without a lock: bits 0-9 dB x 10, 10-19 the peak, 20 on */
@@ -1169,7 +1174,10 @@ static void mb_step(void)
     while ((e = mb_peek()) != 0 && (e->at == 0 || (int32_t)(e->at - mb.ms) <= 0)) {
         if (e->kind == MB_EV_MIDI) {
             if (mq_w - mq_r >= MB_HOST_RING) break;          /* the app's ring is full: the rest wait a millisecond */
-            if ((e->st & 0xF0u) == 0xB0u && MB_CC_DROP(e->d1)) { mb.cc_drop++; mb_pop(e); continue; }
+            if ((e->st & 0xF0u) == 0xB0u && (MB_CC_DROP(e->d1) || (MB_CC_DEV(e->d1) && !e->v &&
+                                                                    !atomic_load_explicit(&mb.dev_cc, memory_order_relaxed)))) {
+                mb.cc_drop++; mb_pop(e); continue;          /* (e->v 1: the harness's dev_midi, a test route) */
+            }
             if ((e->st & 0xF0u) == 0xC0u && e->d1 >= MB_E_VAR && e->d1 < MB_E_W + MB_W_N &&
                 (!set.midi_ch || (e->st & 0x0Fu) == set.midi_ch - 1u)) {   /* a program change to F20-F61 (the app's
                                                      * CHANNEL filter as frodhes.c's), after what the app's ring holds */
@@ -1525,6 +1533,7 @@ static int mb_get(const char *key, char *buf, int n)
 #ifdef FR_HQ
     if (!strcmp(key, "p_hq")) return snprintf(buf, (size_t)n, "%u", (unsigned)hq_mode);
 #endif
+    if (!strcmp(key, "dev_cc")) return snprintf(buf, (size_t)n, "%d", atomic_load(&mb.dev_cc));
     if (!strcmp(key, "dev_cpu")) return snprintf(buf, (size_t)n, "callbacks=%u max_us=%u", atomic_load(&mb.cpu_n), mb.cpu_max);
     if (!strcmp(key, "dev_trim")) return snprintf(buf, (size_t)n, "%u", (unsigned)mb_trim);
     if (!strcmp(key, "dev_fault")) return snprintf(buf, (size_t)n, "kind=%s left=%u fired=%u",
@@ -1582,9 +1591,10 @@ static void mb_set(const char *key, const char *val)
     if (!strcmp(key, "dev_midi")) {                       /* "T ST D1 D2": a message due at host ms T (the harness) */
         unsigned t, st, d1, d2;
         if (sscanf(val, "%u %i %i %i", &t, &st, &d1, &d2) == 4 && st >= 0x80u && st <= 0xFFu)
-            (void)mb_put(MB_EV_MIDI, (uint8_t)st, (uint8_t)(d1 & 127u), (uint8_t)(d2 & 127u), t ? t : 1u, 0, 0);
-        return;
+            (void)mb_put(MB_EV_MIDI, (uint8_t)st, (uint8_t)(d1 & 127u), (uint8_t)(d2 & 127u), t ? t : 1u, 0, 1);
+        return;                                           /* (v 1: a test route, MB_CC_DEV passed on) */
     }
+    if (!strcmp(key, "dev_cc")) { atomic_store(&mb.dev_cc, atoi(val) != 0); return; }   /* dev / test only: MB_CC_DEV */
     if (!strcmp(key, "dev_play") || !strcmp(key, "dev_play_add")) { mp_set(key, val); return; }
     if (!strcmp(key, "dev_cpu_log")) { atomic_store(&mb.cpu_log, atoi(val) != 0); return; }
     if (!strcmp(key, "dev_stats_log")) { atomic_store(&mb.stats_log, atoi(val) != 0); return; }

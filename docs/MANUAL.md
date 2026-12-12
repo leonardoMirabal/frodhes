@@ -231,7 +231,7 @@ preset or switch an effect it briefly shows what happened, in large letters.
 | **PLAY** | Tap tempo, on every page (ARPEGGIO too); on SEQUENCER, start / stop the loop, except while the arpeggiator is on: then it taps the tempo there too |
 | **REC** | Sustain pedal |
 | **SAVE** | Save the sound to a user preset; hold to undo the last preset load |
-| **OCT− / OCT+** | Octave down / up (±2); hold one and press the other: back to octave 0 |
+| **OCT− / OCT+** | Octave down / up (±2); hold one and press the other: back to octave 0; hold both for a second: [a USB keyboard](#a-keyboard-on-the-usb-port-usb-host) on the USB port, or back to the computer |
 
 **Fast turns.** Turn K1-K4 quickly and the value moves in bigger steps, so one quick turn covers the whole range:
 2 steps a click when the clicks come less than 40 ms apart, 4 under 20 ms, 8 under 10 ms. Turn slowly for single
@@ -304,7 +304,7 @@ The instrument's own pages: on an electric piano type there are two, right after
 | --- | --- | --- |
 | K1 | **DECAY** | How long a held note rings |
 | K2 | **RELEASE** | How fast the damper stops a note when you let go |
-| K3 | **NOISE** | The instrument's mechanical sounds: the damper's soft knock and the felt's sound when you let go, a soft thud when the sustain pedal (or REC's latch) goes down or up, and (on SUITCASE, EARLY FELT and BELL DYNO, not on STAGE 77) the hammer's thunk as a key is struck. The key-up and pedal sounds follow the note: they are always under it, quieter after a soft or a faded note, so letting go never makes the sound louder. Turning NOISE up makes the key-up knock louder (at 127 about twice the default's); 0 is none |
+| K3 | **NOISE** | The instrument's mechanical sounds: the damper's soft knock and the felt's sound when you let go, a soft thud when the sustain pedal (or REC's latch) goes down or up, and (on SUITCASE, EARLY FELT and BELL DYNO, not on STAGE 77) the hammer's thunk as a key is struck. The key-up and pedal sounds follow the note: quieter after a soft or a faded note, and up to NOISE 48 (the default) always under it, so letting go never makes the sound louder. Above 48 the key-up knock grows into a clear knock that is part of the note's ending at 127: still quieter than the note over its length, though its first moment can stand a few dB over the note's last; stronger after a loud or short note, softer after a soft or faded one; 0 is none |
 | K4 | **TUNE** | Fine tuning, ±50 cents |
 
 The VOICE settings (and TYPE, TUNE, SPREAD) apply from the next strike: a note that is already ringing keeps the
@@ -890,7 +890,7 @@ a real one does).
 | --- | --- | --- |
 | K1 | **RING** | How long a struck bar rings: from a quarter to about four times the normal time |
 | K2 | **DAMPER** | How firmly the damper stops the notes when you let go: soft lets them fade, firm stops them short |
-| K3 | **NOISE** | The mallet's contact and the damper's touch (at the key-up always under the note; louder as NOISE goes up) |
+| K3 | **NOISE** | The mallet's contact and the damper's touch (at the key-up under the note up to NOISE 48; above 48 it grows into a clear knock at the end of the note at 127) |
 | K4 | **TUNE** | Fine tuning, ±50 cents (many vibraphones are tuned to A = 442 Hz: +8) |
 
 **The pedal** works like the electric piano's sustain: **REC** (hold, or tap to latch) or a sustain pedal over MIDI (CC 64,
@@ -1321,6 +1321,9 @@ what each one does.
 On the Move the same CCs reach Frodhes through Schwung's track, except the sequencer's and the chords'
 (43–46, 56–63), which do nothing there ([MOVE.md](MOVE.md), "MIDI and tempo").
 
+The desktop plugin (CLAP, VST3 and AU), the MPC and the Move ignore CCs 2–4, 8–11, 41, 42, 114, 116 and 119:
+they belong to the FM-1 and its test tools.
+
 On the computer the FM-1 is called **Frodhes FM-1** (an SMK-37 running Frodhes: **Frodhes SMK-37 Pro**, Frodhes
 SMK-37 Elite or Frodhes MKE-P37): its MIDI port, its audio input and the USB device list all carry that name. During
 an install it shows up under another name for a moment; that is normal. After an update from an older Frodhes, a DAW
@@ -1333,6 +1336,29 @@ does not disturb the recording (section 6, "What is kept, and when"). The USB au
 than the jack; a DAW's latency compensation takes care of it when you record. It works with phones and tablets as
 well as computers: every USB packet has its nominal size, and the stream follows the host's clock, so hosts that click on
 an uneven stream record it cleanly.
+
+### A keyboard on the USB port (USB host)
+
+The FM-1's USB port can be the host of a USB-MIDI keyboard or controller, so you can play Frodhes from it with no
+computer in between (the FM-1 only). Hold **OCT−** and **OCT+** together for a second: the footer says **USB HOST**.
+Then unplug the computer and plug the keyboard in:
+
+- **A keyboard or piano with its own power plug:** straight in, with a USB-C to USB-B cable (most digital pianos)
+  or a USB-C OTG adapter to USB-A.
+- **A controller powered over USB:** through a **powered USB hub** or a **powered OTG adapter** (one that takes its
+  own power). The FM-1 gives the port no 5 V, so a controller plugged straight in stays dark.
+
+When it connects the footer shows its name. Notes (with velocity), the sustain pedal, pitch bend, the controllers in
+the [CC table](#12-midi) and the clock reach Frodhes as they would from a computer, filtered by CHANNEL; what Frodhes
+sends to USB-MIDI (the keys, chord mode, the arpeggiator, the sequencer) goes to the device instead, so a sound
+module or a synth on the port plays along. Other messages: **NOT MIDI** (not a USB-MIDI device, or it did not
+answer), **NOT SUPPORTED** (a low-speed device), **UNPLUGGED** (the notes and the pedal it held are let go).
+
+While it hosts there is no USB audio, no MIDI to a computer and no update over USB: the headphone jack and the TRS
+input work as always. Hold OCT− and OCT+ again for a second to give the port back to the computer (the footer says
+**USB COMPUTER**); it reconnects within a second. The choice is never saved: switching the FM-1 off and on always
+starts it as **USB COMPUTER**, the computer's USB device, so updates and the USB rescue work as always. One device at
+a time, directly or behind one hub; SysEx is not passed either way.
 
 ## 13. If something goes wrong
 
@@ -1351,6 +1377,9 @@ an uneven stream record it cleanly.
   the pattern only.
 - **It does not start:** switch the FM-1 off, hold **OCT−** and switch it on. That is the USB rescue: install again
   ([section 1](#install)). Your FM-1 can always be recovered this way.
+- **A USB keyboard is not found (USB host):** it needs power of its own or a powered hub (the FM-1 gives the port no
+  5 V); after **NOT MIDI** unplug it and plug it in again to retry. Back to the computer: hold OCT− and OCT+ for a
+  second, or switch the FM-1 off and on.
 - **It shows UPDATE MODE or UPDATE FAILED at power-on:** an install was cut off; install again ([section 1](#install)).
 - **Back to the original firmware:** see [Going back to the original firmware](#going-back-to-the-original-firmware).
 

@@ -55,7 +55,7 @@ def render(tmp_path, name, engine, keys, k25=False, only25=False):
     script.write_text("\n".join(lines) + "\n")
     out = tmp_path / f"{name}.wav"
     r = subprocess.run([RENDER, CLAP, str(script), str(out), "--engine", "hq"], capture_output=True, text=True,
-                       timeout=300)
+                       timeout=300, env={**os.environ, "FRODHES_PLUGIN_TEST": "raw"})   # (CC 119: a test mode only)
     assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
     with wave.open(str(out)) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2).astype(np.float64)

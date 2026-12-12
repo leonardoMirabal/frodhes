@@ -331,9 +331,12 @@ static volatile uint32_t so_w, so_r;
 #define MQ 64u
 static uint32_t midi_in_q[MQ], midi_out_q[MQ];
 static volatile uint32_t mi_w, mi_r, mo_w, mo_r;
+#ifndef USB_OUT_OPEN
+#define USB_OUT_OPEN() usb.config                       /* (Frodhes: or a hosted device takes it, usb_host.c) */
+#endif
 static void midi_out_event(uint32_t pkt)            /* from the audio ISR */
 {
-    if (usb.config && mo_w - mo_r < MQ) {
+    if (USB_OUT_OPEN() && mo_w - mo_r < MQ) {
         midi_out_q[mo_w % MQ] = pkt;
         RING_PUBLISH();
         mo_w++;
@@ -1813,11 +1816,16 @@ static inline __attribute__((always_inline)) void uac_tick(uint32_t n)
 #endif
 #endif
 
+#ifndef USB_HOST_POLL
+#define USB_HOST_POLL() ((void)0)                       /* (Frodhes: the port as a USB host, usb_host.c uh_poll) */
+#endif
 static void usb_poll(void)                              /* TIMER5 ISR, 2 kHz */
 {
     uint32_t iu, it, ir;
-    if (!usb.up)
+    if (!usb.up) {
+        USB_HOST_POLL();
         return;
+    }
     if (fm1_usb_sof_take()) {                           /* SOF pending: not a reliable "host is there", */
                                                         /* it keeps firing with the cable out */
         usb.sof_seen++;

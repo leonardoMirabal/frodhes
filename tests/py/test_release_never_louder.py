@@ -3,7 +3,7 @@
 it louder. 0.9.5's first test build gave a soft note (v15) a key-up damper thump 9-12 dB over the note itself (the
 thump had a fixed level; real key velocity let the notes go soft under it): "I press a key and get 2 sounds".
 
-The grid: every engine x TYPE (each with either RESPONSE) x NOISE (0, 48 the default, 127) x velocity (1, 15,
+The grid: every engine x TYPE (each with either RESPONSE) x NOISE (0, 48 the default, 96, 127) x velocity (1, 15,
 30, 60, 100, 127) x key (bass, mid, top), the note held 0.2 s and 2 s, the engine alone (CC 119 RAW), then:
 - let go with the pedal up;
 - the pedal down 100 ms before the key-up, then up 300 ms after it (the dampers land at the pedal-up): the key-up
@@ -26,7 +26,19 @@ dB, peak +0.39, onset +1.57 (limits 0.5 / 0.5 / 3.0); every event the old rule c
 more. The two rejected alternatives: one period windows at a period's hop (s1b) missed late thumps at G1 (median
 threshold -5.2 dB re the note against -10.4 here, 12 note-level misses against 0); 20 ms windows everywhere with the
 onset over the louder of two windows before (s1a) hid onsets under the damper's decay on every key (a 40 ms late
-thump: 138 events caught against 185 here). test_windowing_* below keep these cases."""
+thump: 138 events caught against 185 here). test_windowing_* below keep these cases.
+
+NOISE above 48 (0.9.19, #72 follow-up): the player turns the key-up knock up on purpose, and at 127 it is a knock
+heard as part of the note's ending (chosen by ear; tools/gen_fx_tables.py KN_KEYUP / KN_KEYUP_B), still under the
+note and following its level and velocity. The limits grow with NOISE above 48 only, linearly from 0.5 / 0.5 / 3.0
+dB at 48 to 6.2 / 7.5 / 6.7 at 127 on the electric pianos (WHURLI included) and 6.2 / 7.5 / 9.0 on the bars
+(limits(): at least 0.5 dB over each engine's worst at 127 on each axis); NOISE 0 and 48
+(the default; every factory preset is 30..48) keep 0.5 / 0.5 / 3.0. Measured worst over the grid (RMS / peak / onset
+dB): NOISE 96 Rhodes +1.20 / +2.24 / +1.51 (limits 3.96 / 4.75 / 5.25), bars +0.83 / +1.02 / +1.44 (limits 3.96 /
+4.75 / 6.65); NOISE 127
+Rhodes +5.65 / +7.00 / +5.71, bars +5.69 / +5.80 / +8.49. The bars' onset at 127 is not a louder sound: VIBES v30
+C5 held 0.2 s (RMS -0.65 dB) has the knock land against the bar's motion, the ring drops from -33 to -62 dBFS in
+40 ms and the knock's own ring comes back at -53 (20 dB under the note), +8.5 dB over the dip a period before."""
 import os
 import sys
 
@@ -41,9 +53,18 @@ TYPES = [("STAGE77", "80", 0), ("SUITCASE", "80", 32), ("FELT", "80", 64), ("DYN
          ("VIBES", "79", 0), ("MARIMBA", "79", 96)]
 TYPES += [(n + "-LIGHT", c, v) for n, c, v in TYPES]   # 0.9.10: the second velocity response (CC 40 LIGHT); the bars' from 0.9.13
 KEYS = {"rhodes": (31, 60, 96), "bars": (55, 72, 88)}
-NOISES = (0, 48, 127)
+NOISES = (0, 48, 96, 127)
 TOL_DB = 0.5
 ONSET_DB = 3.0                                  # a new onset: one 10 ms window this much over the one before
+TOP_DB = (6.2, 7.5, 6.7)                        # RMS, peak, onset limits at NOISE 127 (0.9.19: the audible knock),
+TOP_DB_BARS = (6.2, 7.5, 9.0)                   # the electric pianos; the bars (VIBES, MARIMBA: the knock's dip)
+
+
+def limits(noise, bars=False):
+    """(RMS, peak, onset) limits in dB: TOL_DB / TOL_DB / ONSET_DB up to NOISE 48, then linear to TOP_DB (bars:
+    TOP_DB_BARS) at 127"""
+    f = max(0, noise - 48) / 79.0
+    return tuple(a + (b - a) * f for a, b in zip((TOL_DB, TOL_DB, ONSET_DB), TOP_DB_BARS if bars else TOP_DB))
 FLOOR_DB = 30.0                                 # ... while within this of the level before (not the tail's rounding)
 W = FS // 100                                   # 10 ms
 H = FS // 1000                                  # the windows' hop: 1 ms
@@ -132,11 +153,12 @@ GRID = [(ty, nz, ped, h) for ty in TYPES for nz in NOISES for ped in (False, Tru
                          ids=[f"{t[0]}-N{n}-{'ped' if p else 'up'}-{h}" for t, n, p, h in GRID])
 def test_never_louder_after_key_up(ty, noise, pedal, hold):
     x, sl, notes = render(ty, noise, pedal, hold)
+    tr, tp, to = limits(noise, ty[1] == "79")
     bad = []
     for (t_on, t_up, t_pu), (v, k) in zip(sl, notes):
         for what, t, span in (("key-up", t_up, 290 if pedal else 600),) + ((("pedal-up", t_pu, 600),) if pedal else ()):
             rr, rp, on = check_at(x, t, span, k)
-            if rr > TOL_DB or rp > TOL_DB or on > ONSET_DB:
+            if rr > tr or rp > tp or on > to:
                 bad.append(f"v{v} key {k} {what}: 10 ms RMS {rr:+.1f} dB, peak {rp:+.1f} dB, onset {on:+.1f} dB")
     assert not bad, f"{ty[0]} NOISE {noise} {'pedal' if pedal else 'no pedal'} held {hold} ms:\n" + "\n".join(bad)
 

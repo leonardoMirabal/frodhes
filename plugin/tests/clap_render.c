@@ -15,7 +15,11 @@
  *     --offset N              every event N host frames later (tools/plugin_timing.py)
  *     --engine hq             accepted (the plugin is HQ only: 24 voices on every engine); any other value refused
  *     --block N               frames a process call (512); --block random:SEED for random sizes 0..2048
- *     --dialect midi|clap     notes as raw MIDI events (midi) or CLAP note events (clap); CC and the rest stay MIDI
+ *     --dialect midi|clap|expr
+ *                             notes as raw MIDI events (midi) or CLAP note events (clap); CC and the rest stay MIDI;
+ *                             expr: CLAP notes, and pitch bend, channel and poly pressure as the note expressions
+ *                             clap-wrapper's Audio Unit sends for them (channel-wide TUNING (bend - 8192) / 8192 * 2
+ *                             semitones, PRESSURE value / 127, on the key for poly pressure)
  *     --tempo BPM             the host transport's tempo (none by default: the plugin plays 120)
  *     --tail-check finite|infinite
  *                             a host that stops at the tail the plugin reports: after the script's last event the
@@ -97,7 +101,8 @@ static clap_host_t HOST = { CLAP_VERSION_INIT, 0, "frodhes clap_render", "Frodhe
                                   h_ext, h_req, h_req, h_cb };
 
 /* the input events of one process call */
-typedef struct { union { clap_event_header_t h; clap_event_midi_t m; clap_event_note_t n; clap_event_param_value_t p; } u; } ev_t;
+typedef struct { union { clap_event_header_t h; clap_event_midi_t m; clap_event_note_t n; clap_event_param_value_t p;
+                         clap_event_note_expression_t x; } u; } ev_t;
 static ev_t blk_ev[4096];
 static uint32_t blk_n;
 static uint32_t in_size(const clap_input_events_t *l) { (void)l; return blk_n; }
@@ -251,6 +256,13 @@ static void put_event(const sev_t *e, uint32_t time, int clap_notes)
         b->u.n.header.type = off ? CLAP_EVENT_NOTE_OFF : CLAP_EVENT_NOTE_ON;
         b->u.n.note_id = -1; b->u.n.port_index = 0; b->u.n.channel = e->st & 15; b->u.n.key = e->d1;
         b->u.n.velocity = (t == 0x80u ? e->d2 : off ? 0 : e->d2) / 127.0;
+    } else if (clap_notes == 2 && (t == 0xE0u || t == 0xD0u || t == 0xA0u)) {   /* (clap-wrapper's AU translation) */
+        b->u.x.header.size = sizeof(clap_event_note_expression_t);
+        b->u.x.header.type = CLAP_EVENT_NOTE_EXPRESSION;
+        b->u.x.note_id = -1; b->u.x.port_index = 0; b->u.x.channel = e->st & 15;
+        b->u.x.key = t == 0xA0u ? e->d1 : -1;
+        b->u.x.expression_id = t == 0xE0u ? CLAP_NOTE_EXPRESSION_TUNING : CLAP_NOTE_EXPRESSION_PRESSURE;
+        b->u.x.value = t == 0xE0u ? ((e->d2 << 7 | e->d1) - 8192) / 8192.0 * 2.0 : (t == 0xA0u ? e->d2 : e->d1) / 127.0;
     } else {
         b->u.m.header.size = sizeof(clap_event_midi_t);
         b->u.m.header.type = CLAP_EVENT_MIDI;
@@ -372,7 +384,7 @@ int main(int argc, char **argv)
     if (argc >= 3 && !strcmp(argv[2], "--coretest")) { if (load(argv[1])) return 1; return coretest(); }
     if (argc >= 4 && !strcmp(argv[2], "--presets")) { if (load(argv[1])) return 1; return presets_dump(atoi(argv[3])); }
     if (argc < 4) { fprintf(stderr, "usage: clap_render PLUGIN SCRIPT OUT.wav [--rate R] [--engine hq] "
-                                    "[--block N|random:SEED] [--dialect midi|clap]\n       clap_render PLUGIN --selftest\n"); return 1; }
+                                    "[--block N|random:SEED] [--dialect midi|clap|expr]\n       clap_render PLUGIN --selftest\n"); return 1; }
     for (i = 4; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--rate")) rate = atof(argv[i + 1]);
         else if (!strcmp(argv[i], "--engine")) {   /* (hq, the only sound: kept for the scripts that name it) */
@@ -381,7 +393,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--block")) {
             if (!strncmp(argv[i + 1], "random:", 7)) { block = 0; rnd_state = (uint32_t)strtoul(argv[i + 1] + 7, 0, 0) | 1u; }
             else block = atoi(argv[i + 1]);
-        } else if (!strcmp(argv[i], "--dialect")) clap_notes = !strcmp(argv[i + 1], "clap");
+        } else if (!strcmp(argv[i], "--dialect")) clap_notes = !strcmp(argv[i + 1], "clap") ? 1 : !strcmp(argv[i + 1], "expr") ? 2 : 0;
         else if (!strcmp(argv[i], "--tempo")) transport_bpm = atof(argv[i + 1]);
         else if (!strcmp(argv[i], "--tail-check")) tailck = !strcmp(argv[i + 1], "infinite");
         else if (!strcmp(argv[i], "--bench")) bench = atoi(argv[i + 1]);
@@ -1147,6 +1159,26 @@ static int coretest(void)
     CHECK(VT->preset_count(cb) == n0 + 1 && !VT->preset_info(cb, 61, &pi) && pi.user, "the user preset in a new instance");
     CHECK(VT->preset_delete(cb, 61) == 0 && VT->preset_count(cb) == n0 && VT->preset_delete(cb, 3) != 0, "deleted (a factory one cannot be)");
     b->destroy(b);
+    {   /* a preset picked between the activation and the first render is a change the host hears */
+        double v = -1;
+        int want = VT->preset_current(ca, &pi, &ed) == 9 ? 10 : 9;   /* (F10 or F11: not the one loaded now) */
+        CHECK(a->activate(a, 44100.0, 1, 4096) && a->start_processing(a), "activate again");
+        n_outs = 0;
+        CHECK(VT->preset_load(ca, want) == 0, "the preset %d loads", want);
+        run(a, 3);
+        CHECK(out_count(CLAP_EVENT_PARAM_VALUE, ID_PRESET, &v) >= 1 && (int)v == want,
+              "a preset picked before the first render reaches the host as PRESET %d (%d events, last %g)", want,
+              out_count(CLAP_EVENT_PARAM_VALUE, ID_PRESET, 0), v);
+        a->stop_processing(a); a->deactivate(a);
+        printf("ok    a preset picked between activate and the first render: the host is told\n");
+    }
+    {   /* inactive (after a render): a PRESET set among the other values loads its preset, and nothing is told back */
+        n_outs = 0;
+        set_param_inactive(a, 19, 33);
+        set_param_inactive(a, ID_PRESET, 12);
+        CHECK(n_outs == 0, "inactive: no parameter told back (%u events)", n_outs);
+        printf("ok    inactive: the host's values are not answered with the app's (auval -strict)\n");
+    }
     a->destroy(a);
     entry->deinit();
     printf("ok    coretest\n");

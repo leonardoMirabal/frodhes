@@ -164,6 +164,7 @@ Everything in the [manual](MANUAL.md) applies, with these differences:
   found by genkigenki (M. Geisler); other firmwares play a synth with the same setup on the Pro (a type A cable) and
   the Elite. A player has played a synth from the notes on the jack; the controllers, wheels and clock on it are not
   yet tried on a unit, nor is the MKE-P37.
+- No USB host: the SMK-37's USB port is always the computer's ([a keyboard on the USB port](MANUAL.md#a-keyboard-on-the-usb-port-usb-host) is the FM-1's).
 - No LEDs on the keys: the DISPLAY page has PAD GLOW (the pads brighten while notes sound: ON / OFF) where the FM-1 has LEDS, and there is no DISPLAY 2 page (SUSTAIN LEDS): DISPLAY is the last page; BRIGHTNESS dims the pads and the button LEDs.
 
 ## For developers

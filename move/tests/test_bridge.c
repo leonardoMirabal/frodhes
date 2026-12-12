@@ -682,6 +682,42 @@ static int api_tests(const char *so)
         }
     }
 
+    /* the FM-1's developer / test CCs (move_bridge.h MB_CC_DEV): MIDI's are dropped, each one; the test routes (the
+     * harness's dev_midi, and MIDI while dev_cc is 1) pass them on */
+    {
+        static const uint8_t dev[] = { 2, 3, 4, 8, 9, 10, 11, 41, 42, 114, 116, 119 };
+        static const uint8_t val[] = { 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0 };   /* (as the app boots: CC 11 3 the normal
+                                                                                 * cards; the queries 4, 42, 116 answer) */
+        unsigned d0, d1, d2, d3, k;
+        char ev[64];
+        render(in, 20);
+#define CCDROP() (d3 = 0, sscanf(get(in, "dev_inert"), "cc_drop=%u", &d3), d3)
+        d0 = CCDROP();
+        for (k = 0; k < sizeof dev; k++) {
+            uint8_t m[3] = { 0xB0, dev[k], val[k] };
+            unsigned b = CCDROP();
+            api->on_midi(in, m, 3, MOVE_MIDI_SOURCE_EXTERNAL); render(in, 2);
+            CHECK(CCDROP() == b + 1u, "CC %u from MIDI dropped (cc_drop %u -> %u)", dev[k], b, d3);
+        }
+        d1 = CCDROP();
+        for (k = 0; k < sizeof dev; k++) { snprintf(ev, sizeof ev, "0 0xB0 %u %u", dev[k], val[k]); api->set_param(in, "dev_midi", ev); }
+        render(in, 10);
+        d2 = CCDROP();
+        CHECK(d2 == d1, "dev_midi (the harness) passes them on (cc_drop %u -> %u)", d1, d2);
+        api->set_param(in, "dev_cc", "1");
+        CHECK(!strcmp(get(in, "dev_cc"), "1"), "dev_cc 1 (%s)", gbuf);
+        for (k = 0; k < sizeof dev; k++) { uint8_t m[3] = { 0xB0, dev[k], val[k] }; api->on_midi(in, m, 3, MOVE_MIDI_SOURCE_EXTERNAL); }
+        render(in, 10);
+        CHECK(CCDROP() == d2, "dev_cc 1: MIDI's pass on (cc_drop %u -> %u)", d2, d3);
+        api->set_param(in, "dev_cc", "0");
+        { uint8_t m[3] = { 0xB0, 45, 0 }; api->on_midi(in, m, 3, MOVE_MIDI_SOURCE_EXTERNAL); render(in, 2); }
+        CHECK(CCDROP() == d2 + 1u, "dev_cc leaves MB_CC_DROP as it is (CC 45: cc_drop %u -> %u)", d2, d3);
+        { uint8_t m[3] = { 0xB0, 119, 127 }; api->on_midi(in, m, 3, MOVE_MIDI_SOURCE_EXTERNAL); render(in, 2); }
+        CHECK(CCDROP() == d2 + 2u && d1 - d0 == sizeof dev, "dev_cc 0: dropped again (cc_drop %u -> %u)", d2, d3);
+#undef CCDROP
+        if (!fails) printf("ok    the developer CCs: %u dropped from MIDI; dev_midi and dev_cc 1 pass them on\n", (unsigned)sizeof dev);
+    }
+
     api->destroy_instance(in);
     in = create(NULL);
     CHECK(in != NULL, "create again after destroy");

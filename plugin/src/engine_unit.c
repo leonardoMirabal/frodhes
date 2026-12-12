@@ -48,5 +48,5 @@ const frp_slot_api_t FRP_CAT(frp_slot_, FRP_SLOT) = {
     .avail = sb_avail, .read = sb_read, .now = sb_now, .snapshot = sb_snapshot, .state_get = sb_state_get,
     .state_set = sb_state_set, .set_tempo = sb_set_tempo, .stats = sb_stats, .check_params = sb_check_params,
     .user_put = sb_user_put, .fact_info = sb_fact_info, .room = sb_room, .putx = sb_putx, .set_exact = sb_set_exact,
-    .efr = sb_efr, .efw = sb_efw,
+    .efr = sb_efr, .efw = sb_efw, .set_raw = sb_set_raw,
 };

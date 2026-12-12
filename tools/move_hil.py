@@ -2613,6 +2613,9 @@ def rig_ws(a, r, srep):
         r.held = held_reader(a.ws, 0, srep["locks"])
     if not isinstance(r, TapRig):
         r.ws_set = ws_setter(a.ws, 0)
+        # the developer / test CCs (CC 10 before each take: hil_scan with_reset) reach the slot from USB-C only with
+        # the dev key dev_cc on (move_bridge.h MB_CC_DEV: the Move ignores them from MIDI); state_restore sets it off
+        r.ws_set("dev_cc", 1)
 
 
 def usb_main(a):
@@ -2730,7 +2733,8 @@ def ring_full(e):
 
 def state_restore(url, slot, before, hq_default=1, sleep=time.sleep, log=None):
     """writes back every key that differs from before (the preset first: it loads its own values), HQ to the boot
-    value (HQ: p_hq, the dev key, is not saved and Schwung does not report it), the dev player stopped, the CPU and stats logs off; then reads
+    value (HQ: p_hq, the dev key, is not saved and Schwung does not report it), the dev player stopped, the CPU and stats logs
+    and the developer CCs (dev_cc) off; then reads
     the state back. (keys written, {key: (before, after)} still different). A "web param set ring full" from the
     manager (the Move, 2026-11-15, after move_jack: the restore FAILED on it) pauses RING_BACKOFF_S and the writes
     still different go again, one more pass each time; the last pause's ring full is raised. log: the ring's pauses"""
@@ -2763,7 +2767,8 @@ def state_restore(url, slot, before, hq_default=1, sleep=time.sleep, log=None):
         w.subscribe(slot)
         w.pump(0.8)
         for _ in range(len(RING_BACKOFF_S) + 1):
-            for k, v in (("dev_play", "stop"), ("dev_cpu_log", 0), ("dev_stats_log", 0), ("p_hq", hq_default)):
+            for k, v in (("dev_play", "stop"), ("dev_cpu_log", 0), ("dev_stats_log", 0), ("dev_cc", 0),
+                         ("p_hq", hq_default)):
                 w.set_param(slot, "synth:" + k, v)
             if not pump(1.5):    # (the manager's re-read after these writes goes out under this connection: closed in
                 break            # the middle of it, the next connection is cut, "no close frame", 2026-10-29)

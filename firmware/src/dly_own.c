@@ -54,10 +54,12 @@ static inline __attribute__((always_inline)) int32_t dlo_mix(int32_t x, int32_t 
 {
     return (int32_t)(((int64_t)x * dg) >> 15) + e;
 }
-static inline __attribute__((always_inline)) void dly_loop(int32_t *L, int32_t *R, uint32_t n, const int tape,
-                                                           const int32_t msk, int32_t sg16, int32_t target, int32_t col,
-                                                           int32_t fb, int32_t wet, int32_t dgt, const int rst,
-                                                           const int kb)
+/* the main loop; tape, msk and kb are literals at every call site, rst a run-time value */
+static inline __attribute__((always_inline)) void
+dly_loop(int32_t *L, int32_t *R, uint32_t n,
+         const int tape, const int32_t msk,
+         int32_t sg16, int32_t target, int32_t col, int32_t fb, int32_t wet, int32_t dgt,
+         const int rst, const int kb)
 {
     uint32_t w = dly_w, wow = dly_wow, flt = dly_flt, c = dly_rst ? w - dly_rb : 0x7fffffffu, j;
     int32_t dd = dly_d, lp = dly_lp, hp = dly_hp, dg = dly_dg;

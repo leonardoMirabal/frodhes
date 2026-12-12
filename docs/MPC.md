@@ -119,8 +119,8 @@ VOICE page's 1280 x 640 crop for the plugin catalogue.
   change, a preset) moves the MPC's knob too.
 - **Programs**: F01-F61. The MPC's program select, a MIDI program change and the PRESET parameter load the same
   preset.
-- **MIDI**: notes and velocity, the sustain pedal, pitch bend, the FM-1's CC map, program changes, each at its
-  sample in the block.
+- **MIDI**: notes and velocity, the sustain pedal, pitch bend, the FM-1's CC map (without its developer and test
+  CCs, 2-4, 8-11, 41, 42, 114, 116 and 119), program changes, each at its sample in the block.
 - **Tempo**: the MPC transport's tempo drives the synced effects (with no transport tempo the plugin plays 120).
 - **State**: saved with the project: every parameter plus the desktop plugin's state text (the sound, the settings,
   MIDI learn, the preset's name). A project brings back the same sound, byte for byte.

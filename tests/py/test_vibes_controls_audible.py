@@ -24,6 +24,7 @@ import numpy as np
 import pytest
 
 from hostrun import FS, ROOT, cc, card_hz, env_rms, rate_of, rms_db, run
+import test_release_never_louder as nl  # noqa: E402
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import dry_dist  # noqa: E402
@@ -149,11 +150,13 @@ def test_noise_changes_the_contact_and_the_knock(note):
     note_lvl = rms_db(x[0][int(1.6 * FS):int(1.7 * FS)])                  # the note just before the key-up
     # 2026-10-25: the knock capped by the note's level left (never louder than the note,
     # test_release_never_louder.py): NOISE 127 no longer adds 6 dB over 48 after a 1.5 s hold; it must be there
-    # (F3 .. F6: -25 .. -40 dB re the note; none is -inf) and the take never louder after the key-up
+    # (F3 .. F6: -25 .. -40 dB re the note; none is -inf) and the take never louder after the key-up. 0.9.19: NOISE
+    # above 48 turns the knock up to a part of the note's ending, and the rule's limit grows with it
+    # (test_release_never_louder.py limits(): 6.2 dB RMS at 127)
     assert knock[127] > note_lvl - 50.0, (note, knock[127], note_lvl)
     after = max(rms_db(x[127][j:j + FS // 100]) for j in range(k0, k1, FS // 100))
     before = max(rms_db(x[127][j:j + FS // 100]) for j in range(int(1.65 * FS), int(1.69 * FS), FS // 100))
-    assert after <= before + 0.5, (note, after, before)
+    assert after <= before + nl.limits(127, bars=True)[0], (note, after, before)
     peak = rms_db(x[0][int(0.25 * FS):int(0.5 * FS)])                     # the strike
     assert knock[48] < peak - 18.0, (note, knock[48], peak)               # the default knock: soft
     assert knock[48] < note_lvl, (note, knock[48], note_lvl)               # never a re-strike of what it damps

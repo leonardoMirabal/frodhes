@@ -28,7 +28,9 @@
  * Inert in v1 (as on the Move, plan B2): the FM-1's sequencer, arpeggiator, chords and scales. Their CCs never reach
  * the app (SB_CC_DROP: 43-46 the sequencer's edits, 52-55 the arpeggiator, 56-59 the chords, 60-63 PLAY, BARS, QUANT,
  * REC; the scales, BPM and CLOCK have no CC), the pattern is not loaded, and sb_inert stops what a state from a Move
- * track or a MIDI Start would turn on. Nothing is saved to disk here: the settings live in the host's project (the
+ * track or a MIDI Start would turn on. The app's developer / test CCs (SB_CC_DEV: 2-4, 8-11, 41-42, 114, 116, 119,
+ * RAW among them) are ignored as the plugins ship (the CLAP / VST3 / AU and the MPC); a test mode passes them
+ * on (sb.raw: bridge.c FRODHES_PLUGIN_TEST), so the test tools still drive them; a learned CC is the user's. Nothing is saved to disk here: the settings live in the host's project (the
  * CLAP state); the user presets are bridge.c's files. */
 #include <fenv.h>
 #include <stdatomic.h>
@@ -39,7 +41,11 @@
 #define SB_FIFO 2048u                    /* frames (power of two); the instance never asks more than 1024 ahead */
 #define SB_Q 4096u                       /* the event queue (power of two) */
 #define SB_HOST_RING 64u                 /* web_hal.c's mq[] */
-#define SB_CC_DROP(cc) (((cc) >= 43u && (cc) <= 46u) || ((cc) >= 52u && (cc) <= 63u))
+/* the app's developer / test CCs (frodhes.c midi_cc): the same list as move/move_bridge.h MB_CC_DEV and
+ * tools/hil_monkey.py DEV_CC (tests/py/test_dev_cc.py keeps the three equal) */
+#define SB_CC_DEV(cc) (((cc) >= 2u && (cc) <= 4u) || ((cc) >= 8u && (cc) <= 11u) || (cc) == 41u || (cc) == 42u || \
+                       (cc) == 114u || (cc) == 116u || (cc) == 119u)
+#define SB_CC_DROP(cc) (((cc) >= 43u && (cc) <= 46u) || ((cc) >= 52u && (cc) <= 63u) || (SB_CC_DEV(cc) && !sb.raw))
 #define SB_BPM_FALLBACK10 1200u
 #define SB_MAP_DEFAULT_HEX "00007f00007f"   /* the Move state's "map" (move_bridge.h MB_MAP_DEFAULT: every mapping off) */
 #define SB_PX_BASE (PR_NF + PR_NU)       /* the app's index of the first variant, F20 on the plugin (move_bridge.h MB_PX_BASE) */
@@ -65,6 +71,8 @@ static struct {
     int booted, first_now;
     uint32_t ms, owed;
     int exact;                           /* the step's order (bridge.h: Time): 1 exact, 0 ms */
+    int raw;                             /* the developer / test CCs (SB_CC_DEV) reach the app: a test mode only
+                                          * (bridge.c's header) */
     int32_t fifo[2u * SB_FIFO];
     uint32_t fr, fw;
     sb_ev_t q[SB_Q];
@@ -684,6 +692,7 @@ static int sb_put_any(int kind, int x, uint32_t at, uint32_t a, int32_t v)
 static int sb_put(int kind, uint32_t at, uint32_t a, int32_t v) { return sb_put_any(kind, 0, at, a, v); }
 static int sb_putx(int kind, uint32_t at_q8, uint32_t a, int32_t v) { return sb_put_any(kind, 1, at_q8, a, v); }
 static void sb_set_exact(int on) { sb.exact = on != 0; }
+static void sb_set_raw(int on) { sb.raw = on != 0; }
 static uint32_t sb_efr(void) { return sb.fr; }
 static uint32_t sb_efw(void) { return sb.fw; }
 static uint32_t sb_room(void)            /* the producer's side: events that still fit */

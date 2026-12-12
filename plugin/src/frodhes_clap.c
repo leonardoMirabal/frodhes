@@ -4,7 +4,9 @@
  *
  *   audio-ports   one stereo output, no input
  *   note-ports    one input, CLAP and MIDI dialects: notes with velocity, CC, pitch bend, sustain (CC 64), program
- *                 change, as the FM-1 takes them over USB MIDI (its CHANNEL setting filters; ALL by default)
+ *                 change, as the FM-1 takes them over USB MIDI (its CHANNEL setting filters; ALL by default);
+ *                 channel-wide TUNING and PRESSURE note expressions (what clap-wrapper's Audio Unit makes of MIDI
+ *                 pitch bend and pressure when the plugin prefers the CLAP dialect) go in as that MIDI again
  *   params        the app's PARAMS[] (plugin/gen/params_map.h: stable ids, 0..hi, stepped, the FM-1's texts) and
  *                 the plugin's own: TUNE, PRESET (F01..F57), SUSTAIN (the latch), FX BYPASS (the sound is the HQ
  *                 build, 24 voices on every engine: no ENGINE choice any more, id 0x10000 reserved); a change the
@@ -418,7 +420,9 @@ static bool pl_activate(const clap_plugin_t *plugin, double rate, uint32_t min_f
         say(p, CLAP_LOG_ERROR, m);
         return false;
     }
-    p->have_last = 0;
+    /* the host's view starts from the app's state now: a preset (a program change, the UI) picked between here and the
+     * first render is then a change, and reaches the host as a parameter output event */
+    p->have_last = !frp_inst_snap(p->in, &p->last);
     p->active = 1;
     p->rate = rate;
     /* the latency is the rate's: a host that asked before (latency.get answers at any time, the VST3 and the AU through
@@ -454,6 +458,28 @@ static uint8_t vel7(double v)
     long x = lround(v * 127.0);
     return (uint8_t)(x < 0 ? 0 : x > 127 ? 127 : x);
 }
+/* a note expression that stands for MIDI: clap-wrapper's Audio Unit (CLAP dialect preferred) turns MIDI pitch bend
+ * into a channel-wide TUNING of (bend14 - 8192) / 8192 * 2 semitones, channel pressure into a channel-wide PRESSURE
+ * of value / 127 and poly pressure into a PRESSURE on that key; both ways are exact (powers of two, x / 127 * 127).
+ * Per-note tuning (a note id or a key: VST3 note expressions, MPE) has no MIDI form here and is left out, as are
+ * the other expressions. */
+static void note_expr(frp_plugin_t *p, const clap_event_note_expression_t *e)
+{
+    uint8_t ch = (uint8_t)(e->channel >= 0 && e->channel < 16 ? e->channel : 0);
+    long x;
+    if (e->expression_id == CLAP_NOTE_EXPRESSION_TUNING) {
+        if (e->note_id != -1 || e->key != -1) return;
+        x = lround(e->value * 4096.0 + 8192.0);
+        x = x < 0 ? 0 : x > 16383 ? 16383 : x;
+        frp_inst_midi(p->in, e->header.time, (uint8_t)(0xE0u | ch), (uint8_t)(x & 127), (uint8_t)(x >> 7));
+    } else if (e->expression_id == CLAP_NOTE_EXPRESSION_PRESSURE) {
+        if (e->note_id != -1 || e->key > 127) return;
+        x = lround(e->value * 127.0);
+        x = x < 0 ? 0 : x > 127 ? 127 : x;
+        if (e->key < 0) frp_inst_midi(p->in, e->header.time, (uint8_t)(0xD0u | ch), (uint8_t)x, 0u);
+        else frp_inst_midi(p->in, e->header.time, (uint8_t)(0xA0u | ch), (uint8_t)e->key, (uint8_t)x);
+    }
+}
 static clap_process_status pl_process(const clap_plugin_t *plugin, const clap_process_t *pr)
 {
     frp_plugin_t *p = plugin->plugin_data;
@@ -482,6 +508,9 @@ static clap_process_status pl_process(const clap_plugin_t *plugin, const clap_pr
             frp_inst_midi(p->in, h->time, e->data[0], e->data[1], e->data[2]);
             break;
         }
+        case CLAP_EVENT_NOTE_EXPRESSION:
+            note_expr(p, (const clap_event_note_expression_t *)h);
+            break;
         case CLAP_EVENT_PARAM_VALUE: {
             const clap_event_param_value_t *e = (const clap_event_param_value_t *)h;
             int i = pidx(e->param_id);
@@ -549,7 +578,10 @@ static void p_out(frp_plugin_t *p, const clap_output_events_t *out)
         if (e->type == OQ_VALUE && k >= 0) p->host_view[k] = e->v;
         atomic_store_explicit(&p->oqr, ++r, memory_order_release);
     }
-    if (frp_inst_snap(p->in, &sn)) return;
+    /* inactive: the host owns the values and reads back what it set; a change of the app's (a PRESET set among them
+     * loads its preset over the others) is told from the activation on (auval -strict sets every parameter, PRESET
+     * too, before the initialisation and wants each back as set) */
+    if (!p->active || frp_inst_snap(p->in, &sn)) return;
     for (i = 0; i < FRP_NPARAM; i++) {
         double v, was;
         v = i < FRP_NPARAM_APP ? sn.pv[i] : FRP_PARAMS[i].id == FRP_ID_TUNE ? sn.tune : FRP_PARAMS[i].id == FRP_ID_PRESET ?
