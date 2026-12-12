@@ -1340,13 +1340,13 @@ an uneven stream record it cleanly.
 ### A keyboard on the USB port (USB host)
 
 The FM-1's USB port can be the host of a USB-MIDI keyboard or controller, so you can play Frodhes from it with no
-computer in between. Hold **OCT−** and **OCT+** together for a second: the footer says **USB HOST**. Then unplug the
-computer and plug the keyboard in:
+computer in between (the FM-1 only). Hold **OCT−** and **OCT+** together for a second: the footer says **USB HOST**.
+Then unplug the computer and plug the keyboard in:
 
-- **A keyboard or piano with its own power supply:** straight in, with a USB-C to USB-B cable (most digital pianos)
+- **A keyboard or piano with its own power plug:** straight in, with a USB-C to USB-B cable (most digital pianos)
   or a USB-C OTG adapter to USB-A.
-- **A small controller powered over USB:** through a **powered USB hub** (or an OTG adapter that takes its own
-  power). The FM-1 gives the port no 5 V, so a controller plugged straight in stays dark.
+- **A controller powered over USB:** through a **powered USB hub** or a **powered OTG adapter** (one that takes its
+  own power). The FM-1 gives the port no 5 V, so a controller plugged straight in stays dark.
 
 When it connects the footer shows its name. Notes (with velocity), the sustain pedal, pitch bend, the controllers in
 the [CC table](#12-midi) and the clock reach Frodhes as they would from a computer, filtered by CHANNEL; what Frodhes
@@ -1354,10 +1354,11 @@ sends to USB-MIDI (the keys, chord mode, the arpeggiator, the sequencer) goes to
 module or a synth on the port plays along. Other messages: **NOT MIDI** (not a USB-MIDI device, or it did not
 answer), **NOT SUPPORTED** (a low-speed device), **UNPLUGGED** (the notes and the pedal it held are let go).
 
-Hold OCT− and OCT+ again for a second to give the port back to the computer (**USB COMPUTER**); it reconnects within
-a second. The choice is never saved: the FM-1 always starts as the computer's USB device, so updates and the USB
-rescue work as always. While it hosts there is no USB audio, no MIDI to a computer and no update over USB. One
-device at a time, directly or behind one hub; SysEx is not passed either way.
+While it hosts there is no USB audio, no MIDI to a computer and no update over USB: the headphone jack and the TRS
+input work as always. Hold OCT− and OCT+ again for a second to give the port back to the computer (the footer says
+**USB COMPUTER**); it reconnects within a second. The choice is never saved: switching the FM-1 off and on always
+starts it as **USB COMPUTER**, the computer's USB device, so updates and the USB rescue work as always. One device at
+a time, directly or behind one hub; SysEx is not passed either way.
 
 ## 13. If something goes wrong
 
