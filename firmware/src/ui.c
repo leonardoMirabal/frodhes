@@ -2027,6 +2027,16 @@ FR_COLD static void ui_input(uint32_t b, uint32_t rel)
             if (on >> BTN_OCT_DOWN & 1u && set.oct > -2) { set.oct--; ui_changed(); ui_mark(E_HEADER); }
             if (on >> BTN_OCT_UP & 1u && set.oct < 2) { set.oct++; ui_changed(); ui_mark(E_HEADER); }
         }
+#if FR_USB_HOST
+        {                                               /* both held 1 s: the USB port a host for a keyboard, or the
+                                                         * computer's again (usb_host.c; not saved) */
+            static uint32_t t_both;
+            static uint8_t fired;
+            if ((fm1_in.buttons & ob) != ob) { t_both = 0; fired = 0; }
+            else if (!t_both) t_both = fm1_ms | 1u;
+            else if (!fired && fm1_ms - t_both >= 1000u) { fired = 1; uh_switch(!uh.want); }
+        }
+#endif
     }
 
     if (d[ENC_SELECT]) {                                /* the pages: no wrap, so the ends are easy to find */
