@@ -121,6 +121,7 @@ aa8af4a32a5bf1e426cd4c18623b319472960d3cda589cf78c25ad2031c8644d  scripts/vibes_
 # host-only scripts/type_held_repress: FM-1 input lines: keys, turn
 # host-only scripts/ui_panel: FM-1 input lines: btn, turn
 # host-only scripts/ui_presets: FM-1 input lines: btn, press, release, turn
+# host-only scripts/usb_host: FM-1 input lines: btn, press, release, turn
 # host-only scripts/usb_rec_save: FM-1 input lines: usbrec
 # host-only scripts/vel_resp: FM-1 input lines: btn, turn
 # host-only scripts/version: FM-1 input lines: btn, turn
