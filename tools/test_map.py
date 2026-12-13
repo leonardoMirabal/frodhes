@@ -22,7 +22,7 @@ The map (first match wins; a firmware file no rule names -> T1 all + T2, so noth
  fx.c, fx_eq.c, fx_tables.h            -> T1 1/4/6 + T2 effects suites
  drive.c, drv_*.c, drive_tables.h       -> T1 1/4/6 + T2 effects suites (the DRIVE's TYPEs)
  rev_types.c, rev_*.c                   -> T1 1/4/6 + T2 effects suites (the REVERB's TYPEs)
- ui.c, params.c, presets.c, eng_pages.h -> T1 3/4/5 + the screenshots / docs tests (no audio scans)
+ ui.c, params.c, presets.c, eng_pages.h, fr_names.h -> T1 3/4/5 + the screenshots / docs tests (no audio scans)
  notes.c, arp.c, seq.c, tempo.c         -> T1 1/3 + the sequencer / arp scripts
  docs / tools / tests only              -> T0 only
 
@@ -93,7 +93,8 @@ RULES = [
     ("fx:reverb", ["firmware/src/rev_types.c", "firmware/src/rev_*.c"], (1, 4, 6), ("effects",), (),
      "the REVERB's TYPEs (the framework or a TYPE's kernel)"),
     ("ui", ["firmware/src/ui.c", "firmware/src/params.c", "firmware/src/presets.c", "firmware/src/eng_pages.h",
-            "firmware/src/aatext.c", "firmware/src/gfx.c", "firmware/src/lcd.c", "firmware/gen/*font*.h"],
+            "firmware/src/aatext.c", "firmware/src/gfx.c", "firmware/src/lcd.c", "firmware/gen/*font*.h",
+            "firmware/src/fr_names.h"],
      (3, 4, 5), (), (SHOTS,), "the panel, the parameters, the presets, the screen"),
     ("notes", ["firmware/src/notes.c", "firmware/src/arp.c", "firmware/src/seq.c", "firmware/src/tempo.c", "firmware/src/scales_own.h",
                "firmware/src/midi_uart.c", "firmware/src/midi_out.c", "firmware/src/midi_out.h"], (1, 3), (), (SEQ,),
