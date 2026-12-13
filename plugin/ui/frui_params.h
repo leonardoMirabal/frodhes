@@ -5,6 +5,7 @@
  * plugin/gen/params_map.h replaces it. The value text always comes from the app (param_text), never from here. */
 #ifndef FRUI_PARAMS_H
 #define FRUI_PARAMS_H
+#include "../../firmware/src/fr_names.h"   /* FR_NAMES_TYPE_LONG, FR_NAMES_MARK: a build's own names */
 
 enum { FRP_TYPE, FRP_DRIVE, FRP_TW_SW, FRP_TW_DEPTH, FRP_TW_RATE, FRP_TW_SYNC, FRP_TW_MODE, FRP_TW_SHAPE,
        FRP_CP_SW, FRP_CP_DEPTH, FRP_CP_SPEED, FRP_CP_SYNC, FRP_CP_FDBK,
@@ -44,7 +45,7 @@ static const unsigned char FRP_HI[FRP_COUNT] = {
                          (id) == FRP_EQ_LO || (id) == FRP_EQ_MID || (id) == FRP_EQ_HI || (id) == FRP_TUNE)
 
 /* option names, as the device's cards show them (params.c N_*, the long forms where the device has them) */
-static const char *const FRN_TYPE[] = {"STAGE 77", "SUITCASE", "EARLY FELT", "BELL DYNO", "VIBES", "MARIMBA", "WHURLI"};
+static const char *const FRN_TYPE[] = {"STAGE 77", "SUITCASE", "EARLY FELT", "BELL DYNO", "VIBES", "MARIMBA", "WHURLI", FR_NAMES_TYPE_LONG};
 #define FRN_NTYPE 7
 /* TYPE -> engine (0 the Rhodes engine, 1 the bars) and the TYPEs that have them: one map, as firmware/src/engine.c
  * ENG_TYPE_ENG (tests/py/test_whurli.py keeps them equal); no range test on a TYPE */

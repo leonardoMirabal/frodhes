@@ -36,6 +36,7 @@ firmware/src/drv_tsh8.c
 firmware/src/eng_pages.h
 firmware/src/engine.c
 firmware/src/fr_cold.h
+firmware/src/fr_names.h
 firmware/src/frodhes.c
 firmware/src/frodhes_store.h
 firmware/src/fx.c

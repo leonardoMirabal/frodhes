@@ -9,6 +9,7 @@
  *   SAVE held 700 ms  undo / redo the last load
  *   MIDI PC           0..15 -> F01..F16, 16..31 -> U01..U16 (as before 0.9.5), 32..34 -> F17..F19 (preset_of_pc) */
 #include "fr_cold.h"   /* FR_COLD (the cold code: minsize on the firmware) */
+#include "fr_names.h"  /* FR_NAMES_PRESET: a build's own factory preset names */
 
 #define PR_NF 23u                               /* 12 Rhodes (F01..F12), the bar types' F13..F16, then F17..F19
                                                  * Rhodes (0.9.5: the starters U10..U12 before), then F20..F23 WHURLI */
@@ -88,7 +89,7 @@ _Static_assert(sizeof pr_user == ST_TAIL_N, "the user presets are the store reco
 static const char *const PR_FNAME[PR_NF] = {
     "STAGE 77", "SUITCASE", "EARLY FELT", "BELL DYNO", "WARM 77", "PUNCH 77", "BALLAD", "SUIT TREM", "70S PHASER",
     "FUNK WAH", "RESO SWEEP", "LUSH CHO", "VIBES", "VIBES ECHO", "MARIMBA", "WOOD ECHO", "TAPE ECHO", "DREAM",
-    "WARM DRIVE", "WHURLI", "REED GROWL", "REED TREM", "REED SOFT"};   /* (the header shows 14 characters: names up to 10) */
+    "WARM DRIVE", "WHURLI", "REED GROWL", "REED TREM", "REED SOFT", FR_NAMES_PRESET};   /* (the header shows 14 characters: names up to 10) */
 static const uint8_t PR_FDATA[] = {   /* the factory records, one after another: id / value pairs, 0xFF ends each */
     /* F01 STAGE 77: the clean stage piano (the boot sound and the level reference): a bright TONE, the bell full, the
      * bark lower, a trace of hall */
