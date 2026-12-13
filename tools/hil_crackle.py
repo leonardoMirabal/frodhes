@@ -220,6 +220,21 @@ def recipe_events(nv, dur, rng):
     return ev, t + 1.5
 
 
+PC_EVERY = 0.0                                # --pc-every S: a Program Change burst in the worst takes every S s
+
+
+def pc_bursts(ccs, dur, every):
+    """the soak's (hil_c1_soak row 277) Program Change burst every `every` s: programs 1..6 40 ms apart, then the take's
+    own settings again at once (its CCs: every effect back to heavy), as a preset-like CC flood"""
+    ev, t = [], every
+    flood = [(c, v) for c, v in ccs if c >= 0 and c not in (120, hil_scan.RESET_CC)]
+    while t < dur - 2.0:
+        ev += [(t + 0.04 * i, "pc", p, 0) for i, p in enumerate(range(1, 7))]
+        ev += [(t + 0.28, "cc", c, v) for c, v in flood]
+        t += every
+    return ev
+
+
 def takes(eng, worst_s=180.0, recipe_s=120.0, seed=0, nv=None):
     """[(name, ccs, events, dur)] for one engine"""
     nv = nv or voices(eng)
@@ -234,6 +249,9 @@ def takes(eng, worst_s=180.0, recipe_s=120.0, seed=0, nv=None):
                         dur))
     split(worst_s, "worst", [dict(HEAVY, LEVEL=0), HEAVY],
           (lambda n_, d_, r_: worst_events(n_, d_, r_, REG_WHURLI)) if eng == "whurli" else worst_events)
+    if PC_EVERY:
+        out = [(nm, cc, sorted(ev + pc_bursts(cc, dur, PC_EVERY), key=lambda e: e[0]), dur) if "-worst" in nm else
+               (nm, cc, ev, dur) for nm, cc, ev, dur in out]
     split(recipe_s / 2, "recipe-dry", [{}], recipe_events)
     split(recipe_s / 2, "recipe-fx", [MODERATE], recipe_events)
     return out
@@ -249,7 +267,7 @@ def guards(events, ccs=(), releases=False, clock=(0.0, 0.0), echo_rate=0.0):
     if releases:
         t0 = sorted({e[0] for e in events if e[1] == "off" or (e[1] == "cc" and e[2] == 64 and e[3] < 64)})
     else:
-        t0 = sorted({e[0] for e in events if e[1] == "on" or (e[1] == "cc" and e[2] == 64)})
+        t0 = sorted({e[0] for e in events if e[1] in ("on", "pc") or (e[1] == "cc" and e[2] == 64)})
     t0 = [float(t) for t in map_clock(t0, clock)] if tuple(clock) != (0.0, 0.0) else t0
     d = dict(param_defaults())
     d.update(dict(ccs))
@@ -1144,7 +1162,7 @@ def host_take(name, ccs, events, dur, tag="stress_max", clock=(0.0, 0.0)):
     for t, kind, a, b in events:
         ms = int(round(R + 1000 * float(map_clock(t, clock))))
         lines.append(f"{ms} midi 0x90 {a} {b}" if kind == "on" else f"{ms} midi 0x80 {a} 0" if kind == "off"
-                     else f"{ms} midi 0xB0 {a} {b}")
+                     else f"{ms} midi 0xC0 {a} 0" if kind == "pc" else f"{ms} midi 0xB0 {a} {b}")
     r = H.run(f"{tag}-{name}", lines, R + int(np.ceil(1000 * dur)) + 20, check=False)
     i0 = int(R * FS_HOST / 1000)
     return np.stack([r.L[i0:], r.R[i0:]], 1), r.out
@@ -1968,6 +1986,8 @@ def parse_args(argv=None):
     ap.add_argument("--blocksize", type=int, default=0, help="the computer's input blocksize (0: PortAudio's)")
     ap.add_argument("--source", default="both", choices=("both", "usb"))
     ap.add_argument("--worst-s", type=float, default=180.0)
+    ap.add_argument("--pc-every", type=float, default=0.0, help="a Program Change burst (hil_c1_soak row 277's) every S s "
+                    "in the worst takes, the take's settings re-sent after it; guarded as note-ons")
     ap.add_argument("--recipe-s", type=float, default=120.0)
     ap.add_argument("--no-usb-s", type=float, default=60.0, help="the jack-alone recipe (0: none)")
     ap.add_argument("--leds", action="store_true", help="the LEDS OFF / PLAYED / ALL takes (asks for each)")
@@ -1997,6 +2017,8 @@ def parse_args(argv=None):
 
 def main(argv=None):
     a = parse_args(argv)
+    global PC_EVERY
+    PC_EVERY = a.pc_every
     engines = ENGINES if a.engine == "all" else (a.engine,)
     if a.dry_run:
         print(plan_text(engines, a))
