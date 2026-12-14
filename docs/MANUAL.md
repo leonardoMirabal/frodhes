@@ -1343,7 +1343,15 @@ an uneven stream record it cleanly.
 The FM-1's USB port can be the host of a USB-MIDI keyboard or controller, so you can play Frodhes from it with no
 computer in between (the FM-1 only). Turn **USB HOST** on the [SETUP](#setup) page **ON**, or hold **OCT−** and
 **OCT+** together for a second (the octave stays as it was): the footer says **USB HOST**. Then unplug the
-computer and plug the keyboard in:
+computer and plug the keyboard in.
+
+**The FM-1 has one USB port, and it is either the keyboard's host or the computer's device, never both.** While it
+hosts there is no USB audio and no USB MIDI to a computer, phone or tablet. To play a USB keyboard *and* send the
+sound to a computer, phone or tablet, leave the FM-1 as **USB COMPUTER** and plug the keyboard into that computer,
+phone or tablet instead (through a hub or adapter if needed), then route the keyboard's MIDI to Frodhes in your music
+app; or play the FM-1 from a keyboard with a MIDI out on the TRS input.
+
+Connecting the keyboard:
 
 - **A keyboard or piano with its own power plug:** straight in, with a USB-C to USB-B cable (most digital pianos)
   or a USB-C OTG adapter to USB-A.
@@ -1381,6 +1389,10 @@ a time, directly or behind one hub; SysEx is not passed either way.
   the pattern only.
 - **It does not start:** switch the FM-1 off, hold **OCT−** and switch it on. That is the USB rescue: install again
   ([section 1](#install)). Your FM-1 can always be recovered this way.
+- **The computer, phone or tablet does not see the FM-1 (no USB audio or MIDI):** check that the footer does not say
+  **USB HOST**; turn USB HOST **OFF** (SETUP), hold OCT− and OCT+ for a second, or switch the FM-1 off and on
+  ([USB host](#a-keyboard-on-the-usb-port-usb-host)). On a phone or tablet, also check that its system is up to date
+  (one report: an older system did not see the FM-1, the current one does).
 - **A USB keyboard is not found (USB host):** it needs power of its own or a powered hub (the FM-1 gives the port no
   5 V); after **NOT MIDI** unplug it and plug it in again to retry. Back to the computer: USB HOST **OFF**
   (SETUP), hold OCT− and OCT+ for a second, or switch the FM-1 off and on.
