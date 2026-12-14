@@ -8,10 +8,11 @@
 #   --commit REF  the commit to test (default HEAD); only committed files count, as on GitHub
 #   --cpus N      CPUs per container (default 4)
 #   --jobs J      containers at once (default 1; each gets --cpus N)
-#   --image IMG   the base image (default ubuntu:24.04: on an Apple-silicon Mac arm64, as ci.yml's ubuntu-24.04-arm)
+#   --image IMG   the base image (default ubuntu:24.04 by digest: arm64 on Apple silicon, as ci.yml's ubuntu-24.04-arm)
 #   --rebuild     rebuild the cached tool image (apt + pip) even when its inputs did not change
 #   --logs DIR    one log per job (default build/ci-local/<short sha>)
 #   PYTEST_N=n    pytest-xdist workers per shard (default 2; ci.yml's make pytest uses the Makefile's default)
+#   (CI=true in the containers, as on GitHub: the tests' memo is off, test_ci_pins checks the installed pins)
 #
 # The jobs, each in its own fresh container from the same clean checkout (as on GitHub, where each runs on its own
 # runner): host-scripts (make test, make host) and host-pytest 1/4 .. 4/4 (tools/pytest_shard.py --check 4, then
@@ -31,7 +32,9 @@
 set -eu
 
 ROOT=$(git rev-parse --show-toplevel)
-COMMIT=HEAD; CPUS=4; JOBS=1; IMAGE=ubuntu:24.04; REBUILD=; LOGS=
+COMMIT=HEAD; CPUS=4; JOBS=1; REBUILD=; LOGS=
+# ubuntu:24.04 as of 2026-12-14 (the multi-arch index): a moved tag never changes a run; refresh on purpose
+IMAGE=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 PYTEST_N=${PYTEST_N:-2}
 APT="build-essential git python3 python3-pip python3-venv clang nodejs libraqm0"
 
@@ -80,7 +83,7 @@ fi
 job() {                                  # job NAME COMMANDS
   name=$1; cmds=$2; log="$LOGS/$(printf %s "$name" | tr '/ ' '__').log"
   start=$(date +%s)
-  if docker run --rm --cpus "$CPUS" -e LANG=C.UTF-8 -e PYTEST_N="$PYTEST_N" -e SHA="$SHA" \
+  if docker run --rm --cpus "$CPUS" -e CI=true -e LANG=C.UTF-8 -e PYTEST_N="$PYTEST_N" -e SHA="$SHA" \
       -v "$WORK/repo.git:/in/repo.git:ro" "$TAG" bash -c "
         set -eu; export PATH=/opt/ci/bin:\$PATH
         git config --global --add safe.directory '*'

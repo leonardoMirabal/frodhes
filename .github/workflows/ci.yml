@@ -15,11 +15,11 @@ jobs:
   # against the code, the release-notes fragments, the repo hygiene. Every other job is then skipped, and a skipped
   # required job counts as passed (`host` below accepts that only with docs green). A push to main runs everything.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       code: ${{ steps.c.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           fetch-depth: 0
       - id: c
@@ -39,10 +39,10 @@ jobs:
   docs:
     needs: changes
     if: needs.changes.outputs.code == 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
-      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 pytest==9.2.0 PyYAML==6.0.3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 pytest==9.2.0 PyYAML==6.0.3 iniconfig==2.3.1 packaging==26.4 pluggy==1.7.0 Pygments==2.21.0
       - run: python3 tools/pytest_run.py -q -- tests/py/test_doc_links.py tests/py/test_docs_vs_code.py tests/py/test_changes.py tests/py/test_repo_hygiene.py tests/py/test_move_doc.py
       # a failure stops the run: every other job cancelled at once (the user, 2026-11-15); `host` still reads the
       # failure, and runner-retry never reruns a job that ran (tests/py/test_release_workflow_logic.py)
@@ -61,8 +61,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     steps:
-      - uses: actions/checkout@v4
-      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 PyYAML==6.0.3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 PyYAML==6.0.3 iniconfig==2.3.1 packaging==26.4 pluggy==1.7.0 Pygments==2.21.0 execnet==2.1.2
       - run: make test
       - run: make host
       # a failure stops the run: every other job cancelled at once (the user, 2026-11-15); `host` still reads the
@@ -85,10 +85,10 @@ jobs:
     steps:
       # the whole history and the tags: the level proofs (tests/py/test_level_proof.py, test_rev_level_proof.py) build
       # the last release from its tag (tools/release_diff.py LAST); a shallow checkout has no tag (run 43723126582)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           fetch-depth: 0
-      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 mido==1.3.3 PyYAML==6.0.3
+      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 mido==1.3.3 PyYAML==6.0.3 iniconfig==2.3.1 packaging==26.4 pluggy==1.7.0 Pygments==2.21.0 execnet==2.1.2
       - run: python3 tools/pytest_shard.py --check 4
       - run: make pytest PY=python3 SHARD=${{ matrix.shard }}/4
       # a failure stops the run: every other job cancelled at once (the user, 2026-11-15); `host` still reads the
@@ -105,7 +105,7 @@ jobs:
     # (a Markdown-only pull request: the docs job instead)
     needs: [changes, docs, host-scripts, host-pytest]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - run: |
           echo "changes: ${{ needs.changes.result }} (code ${{ needs.changes.outputs.code }}), docs: ${{ needs.docs.result }}"
@@ -121,10 +121,10 @@ jobs:
   mpc:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: '3.12'
       - name: zig 0.15.2, the version the MPC build was checked with
@@ -154,24 +154,24 @@ jobs:
   web:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright/python:v1.64.0-noble
+    runs-on: ubuntu-26.04
+    container: mcr.microsoft.com/playwright/python:v1.64.0-noble@sha256:684df257a1fa0ef3fa288239819984008f560e8f8db5b635ee9e2a50cbcd2e23  # mcr.microsoft.com/playwright/python:v1.64.0-noble
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
           path: .local/emsdk
           key: emsdk-${{ hashFiles('tools/get_emsdk.sh') }}-${{ runner.os }}-${{ runner.arch }}-playwright-image
       - run: apt-get update -qq && apt-get install -y -qq xz-utils   # (emsdk unpacks node from a .tar.xz; the image has no xz)
       - run: sh tools/get_emsdk.sh .local/emsdk
       - run: sh web/build.sh
-      - uses: actions/setup-node@v4   # (Playwright's Python image has no node)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0 (Playwright's Python image has no node)
         with:
-          node-version: 20
+          node-version: '20.20.2'
       - name: the installer against a fake FM-1 (node)
         run: node tests/web/install_test.js
       - run: |
-          pip install playwright==1.64.0 pytest==9.2.0
+          pip install playwright==1.64.0 pytest==9.2.0 iniconfig==2.3.1 packaging==26.4 pluggy==1.7.0 Pygments==2.21.0 greenlet==3.5.6 pyee==14.0.0 typing_extensions==4.16.0
           python3 -m playwright install chromium webkit
       - run: python3 tools/release.py --web-selftest web/dist dev
       - name: the knob test (must run, not skip)
@@ -197,14 +197,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04-arm
-    container: debian:bookworm
+    container: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75  # debian:bookworm
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates make gcc g++ libc6-dev python3 python3-pip python3-venv
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       # (bookworm's Python 3.11: numpy 2.3 / scipy 1.16 are the last for it; PyYAML: test_move_catalog reads release.yml)
       - run: |
           python3 -m venv /opt/venv
-          /opt/venv/bin/pip install Pillow==13.0.0 numpy==2.3.5 scipy==1.16.3 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 PyYAML==6.0.3
+          /opt/venv/bin/pip install Pillow==13.0.0 numpy==2.3.5 scipy==1.16.3 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 PyYAML==6.0.3 iniconfig==2.3.1 packaging==26.4 pluggy==1.7.0 Pygments==2.21.0 execnet==2.1.2
       # (the checkout belongs to another user than the container's root: git refuses it without this; gate_s reads git)
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: PY=/opt/venv/bin/python MOVE_RUN= PYTEST_N=auto NICE= sh tools/ci_move.sh

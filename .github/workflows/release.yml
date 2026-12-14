@@ -43,11 +43,11 @@ jobs:
   # ci failed, never ran or timed out, the fallback job below (host) runs them here, and a failure stops the
   # release before the build and publish.
   ci-gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       passed: ${{ steps.gate.outputs.passed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - id: gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,18 +58,18 @@ jobs:
     if: needs.ci-gate.outputs.passed != 'true'
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           fetch-depth: 0             # the level proofs read the last release's tag (as ci.yml's host-pytest)
-      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 mido==1.3.3 PyYAML==6.0.3
+      - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1 websockets==16.1.1 pytest==9.2.0 pytest-xdist==3.8.0 mido==1.3.3 PyYAML==6.0.3 iniconfig==2.3.1 packaging==26.4 pluggy==1.7.0 Pygments==2.21.0 execnet==2.1.2
       - name: host tests (fallback only, when ci did not pass on this commit)
         run: make test && make host && make pytest PY=python3
   web:                               # the emulator from the tag, built and selftested before anything is published
-    runs-on: ubuntu-latest
-    container: mcr.microsoft.com/playwright/python:v1.64.0-noble   # (the browsers' libraries in the image; apt only for xz)
+    runs-on: ubuntu-26.04
+    container: mcr.microsoft.com/playwright/python:v1.64.0-noble@sha256:684df257a1fa0ef3fa288239819984008f560e8f8db5b635ee9e2a50cbcd2e23  # mcr.microsoft.com/playwright/python:v1.64.0-noble (the browsers' libraries in the image; apt only for xz)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
           path: .local/emsdk
           key: emsdk-${{ hashFiles('tools/get_emsdk.sh') }}-${{ runner.os }}-${{ runner.arch }}-playwright-image
@@ -79,43 +79,43 @@ jobs:
         run: sh tools/get_emsdk.sh .local/emsdk
       - name: build the emulator
         run: sh web/build.sh --release "${GITHUB_REF_NAME#v}"
-      - uses: actions/setup-node@v4   # (Playwright's Python image has no node)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0 (Playwright's Python image has no node)
         with:
-          node-version: 20
+          node-version: '20.20.2'
       - name: the installer against a fake FM-1 (node)
         run: node tests/web/install_test.js
       - name: Playwright (Chromium + WebKit)
         run: |
-          pip install playwright==1.64.0
+          pip install playwright==1.64.0 greenlet==3.5.6 pyee==14.0.0 typing_extensions==4.16.0
           python3 -m playwright install chromium webkit
       - name: selftest
         run: python3 tools/release.py --web-selftest web/dist "${GITHUB_REF_NAME#v}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: web-dist
           path: web/dist
           if-no-files-found: error
   move:                              # the Move package from the tag (tools/move_asset.sh decides whether it ships)
     runs-on: ubuntu-24.04-arm
-    container: debian:bookworm
+    container: debian:bookworm@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75  # debian:bookworm
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates make gcc libc6-dev
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - name: build the Move package
         run: |
           make move MOVE_RUN= MOVE_VER="${GITHUB_REF_NAME#v}"
           sha256sum build/move/frodhes-module.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: move-package
           path: build/move/frodhes-module.tar.gz
           if-no-files-found: error
   mpc:                               # the Akai MPC plugin from the tag (mpc/build.py: arm32 + arm64, validated, zipped)
     # macOS: the host the tested builds come from (zig 0.15.2 gives other bytes on a Linux host, same sources)
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
           python-version: '3.12'
       - name: zig 0.15.2, the version the MPC build was checked with (the SDK's own setup takes the newest)
@@ -130,7 +130,7 @@ jobs:
           shasum -a 256 build/mpc/frodhes-mpc.zip
       - name: the open-mpc catalogue's per-build zips (armv7, aarch64) from the same folder
         run: python3 tools/mpc_catalog_zip.py --version "${GITHUB_REF_NAME#v}" --fetch
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: mpc-package
           path: |
@@ -147,14 +147,14 @@ jobs:
       needs.move.result == 'success' && needs.plugin.result == 'success' && needs.mpc.result == 'success' &&
       (needs.ci-gate.outputs.passed == 'true' ||
        needs.host.result == 'success')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     outputs:
       move: ${{ steps.move-pkg.outputs.shipped }}   # 'true' when the release carries the Move package (job release-json)
     concurrency:
       group: gh-pages-deploy
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           fetch-depth: 0             # (tools/move_asset.sh reads the release commit)
       - run: pip install Pillow==13.0.0 numpy==2.5.4 scipy==1.18.1
@@ -183,7 +183,7 @@ jobs:
           sha256sum "build/frodhes-$V.fwsc" "build/frodhes-$V-smk37.fwsc" "build/frodhes-$V-smk37-elite.fwsc" \
             "build/frodhes-$V-smk37-mke.fwsc"
       - name: the Move package built by the job move
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: move-package
           path: build/move-ci
@@ -234,11 +234,11 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$@" --title "Frodhes $V" --notes-file "$NOTES" --draft
           fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: web-dist
           path: web/dist
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: gh-pages
           path: build/pages
@@ -260,7 +260,7 @@ jobs:
           sh tools/pages_wait.sh "$(git -C build/pages rev-parse HEAD)" web/dist \
             "https://$OWNER.github.io/${GITHUB_REPOSITORY#*/}/"
       - name: the MPC plugin built by the job mpc
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: mpc-package
           path: build/mpc-ci
@@ -276,7 +276,7 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" build/publish/mpc/frodhes-mpc.zip "build/publish/mpc/frodhes-$V-mpc.zip" \
             "build/publish/mpc/Frodhes-$V-mpc-armv7.zip" "build/publish/mpc/Frodhes-$V-mpc-aarch64.zip" --clobber
       - name: the plugin packages built by the job plugin
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           pattern: plugin-*
           merge-multiple: true
@@ -321,12 +321,12 @@ jobs:
   release-json:
     needs: release
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.move == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     concurrency:
       group: release-json
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           ref: main
           ssh-key: ${{ secrets.RELEASE_JSON_DEPLOY_KEY }}   # (empty: the workflow's token)
@@ -359,7 +359,7 @@ jobs:
           done
           echo "::error::release.json not pushed to main (its protection: see RELEASE_JSON_DEPLOY_KEY in release.yml): commit the release.json shown above to main by hand"
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: ${{ always() }}
         with:
           name: release-json

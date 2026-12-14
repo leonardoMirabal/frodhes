@@ -16,9 +16,9 @@ jobs:
   retry:
     if: ${{ (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
       && github.event.workflow_run.run_attempt < 3 }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4      # (tools/runner_retry.py, the default branch's)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (tools/runner_retry.py, the default branch's)
       - name: rerun the jobs GitHub never started
         env:
           GH_TOKEN: ${{ github.token }}

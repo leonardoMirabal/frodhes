@@ -95,7 +95,7 @@ def test_release_yml_waits_for_the_plugin_and_attaches_it_before_publishing():
 
 def test_plugin_attach_and_runner_retry():
     pl = yaml.safe_load(open(os.path.join(WF, "plugin.yml")))
-    assert pl["jobs"]["macos"]["runs-on"] == "macos-latest"           # not the scarce macos-15 queue
+    assert pl["jobs"]["macos"]["runs-on"] == "macos-26"               # not the scarce macos-15 queue, not -latest
     on = pl.get("on", pl.get(True))
     assert on["workflow_call"]["inputs"]["ref"]["default"] == ""
     for job in pl["jobs"].values():                                  # every checkout builds the asked ref
