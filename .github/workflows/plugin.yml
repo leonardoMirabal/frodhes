@@ -66,7 +66,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - run: pip install numpy==2.5.4 pytest
+      - run: pip install numpy==2.5.4 pytest==9.2.0
       - name: version
         run: |
           V="${{ inputs.version }}"; V="${V#v}"
