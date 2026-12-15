@@ -4208,6 +4208,30 @@ def m_pk_db(x, f, rel=0.03):
     return float(10 * np.log10(S[(fr >= (1 - rel) * f) & (fr <= (1 + rel) * f)].sum() + 1e-30))
 
 
+def m_hiss_bands(pre, n):
+    """m_third of a source's pre-roll (its hiss) over an n-sample window, the pre-roll repeated to n samples (it is
+    ~0.19 s, the strikes' window 0.5 s): the hiss in each band at the strike window's own length. None without one
+    (USB: exact zero)"""
+    pre = np.asarray(pre, float)
+    if len(pre) < FS // 20 or not np.any(pre):
+        return None
+    return m_third(np.resize(pre, n))
+
+
+def m_jack_sdist(ja, jb, ua, ub, na=None, nb=None, over=6.0):
+    """sdist of two jack takes' bands (ja, jb) over the bands the sound has on USB (ua, ub: sdist_bands, as
+    vibes_voice) that the jack hears: either take over its hiss (na, nb: m_hiss_bands) + over dB. A band under the
+    jack's hiss in both takes is not measured there, not "the same": counted, it diluted the RMS. The FM-1's jack
+    sits ~13 dB under USB with its hiss ~60 dB under the strike's strongest band, sdist's floor, so every band above
+    ~2 kHz read -59.5 dB in both takes and entered the mean at 0 dB: MALLET SOFT-MED on C3 read 2.9 dB on the jack
+    for 6.0 on USB (0.9.20, 2026-12-15; the same takes on USB's bands and the hiss out: 4.4). USB keeps its own
+    bands (sdist): it is still gated on every band, so a loss of contrast fails there whatever the jack hears"""
+    use = sdist_bands(ua, ub)
+    if na is not None and nb is not None:
+        use = use & ((np.asarray(ja) > np.asarray(na) + over) | (np.asarray(jb) > np.asarray(nb) + over))
+    return sdist(ja, jb, use)
+
+
 def m_strike_feats(m, i, n):
     """strike_feats with the marimba measures (above): LUFS 0..1 s, cen_a 0..50 ms, V2 / V3 re V1 5..300 ms, bands
     0..0.5 s"""
@@ -4456,9 +4480,24 @@ def marimba_voice(V, S):
     def key(c, x):
         return 64 if x == 64 else (c, x)
     P = vp()
+    hiss = {}
+
+    def NB(k_):
+        """the jack's hiss bands in take k_'s strike window (m_hiss_bands; None without a jack pre-roll)"""
+        if k_ not in hiss:
+            hiss[k_] = _safe(m_hiss_bands, T[k_].pre("jack"), int(0.5 * FS))
+        return hiss[k_]
+
+    def D(ka, kb, src, k):
+        """the spectral distance of take ka and kb at key k: on the jack m_jack_sdist (USB's bands the jack hears;
+        USB recorded with it), else sdist"""
+        ba, bb = F(ka, src, k)["bands"], F(kb, src, k)["bands"]
+        if src == "jack" and V.want_usb:
+            return m_jack_sdist(ba, bb, F(ka, "usb", k)["bands"], F(kb, "usb", k)["bands"], NB(ka), NB(kb))
+        return sdist(ba, bb)
     for k, n in enumerate(MKEYS):
         def d(c, a, b, src):
-            return sdist(F(key(c, a), src, k)["bands"], F(key(c, b), src, k)["bands"])
+            return D(key(c, a), key(c, b), src, k)
 
         def lv(c, a, b, src):
             return F(key(c, b), src, k)["lufs"] - F(key(c, a), src, k)["lufs"]
@@ -4469,7 +4508,7 @@ def marimba_voice(V, S):
                 fmt=lambda v: f"{v:.1f} dB")
 
         def fam(q):
-            ds = [(sdist(F(("BARK", va), q, k)["bands"], F(("BARK", vb), q, k)["bands"]), f"{na}-{nb}")
+            ds = [(D(("BARK", va), ("BARK", vb), q, k), f"{na}-{nb}")
                   for i, (na, va) in enumerate(MFAMS) for nb, vb in MFAMS[i + 1:]
                   if not (n, na, nb) in M_CAPPED]
             return min(ds)

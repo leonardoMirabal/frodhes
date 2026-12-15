@@ -599,3 +599,85 @@ def test_wah_depth_over_the_whole_roll(monkeypatch):
             out.append(v[2] - v[0])
     assert np.ptp(old) >= 4, old                          # (the 300 ms window: the roll's build-up, seed to seed)
     assert min(new) >= 12 and np.ptp(new) <= 2.5, new     # (twice the 6 dB bar, steady)
+
+
+# ---- marimba_voice: the jack's spectral distance over USB's bands that the jack hears (m_jack_sdist)
+# The FM-1's takes of 2026-12-15 (0.9.20, unit 1, M6 input 5; m_third of 0..0.5 s from each strike, and the jack's
+# pre-roll hiss over the same window, m_hiss_bands): MALLET SOFT vs MED on C3 and STRIKE 64 vs 127 on C4
+MV = {
+    "soft48": dict(
+        usb=[21.5, 23.1, 25.8, 30.9, 56.4, 28.5, 17.3, 7.4, -7.5, -1.4, 12.5, -17.6, -27.6, -26.8, -26.9, -26.0, -26.1,
+             -24.2, -24.1, -23.2, -22.4, -21.1, -20.2, -19.3, -18.3, -18.2],
+        jack=[8.4, 10.0, 12.7, 17.9, 43.4, 15.6, 4.4, 1.6, -15.9, 2.5, 1.6, -7.6, -8.6, -11.5, -14.5, -14.3, -16.2, -16.3,
+              -16.3, -16.5, -16.5, -15.7, -16.1, -15.9, -16.2, -16.4],
+        hiss=[-23.8, -24.4, -23.6, -22.8, -22.3, -25.1, -21.5, -22.2, -21.7, -20.6, -20.8, -19.1, -18.6, -16.5, -19.3,
+              -17.9, -16.5, -17.6, -16.6, -16.0, -16.9, -16.3, -16.7, -16.1, -16.2, -16.8]),
+    "med48": dict(
+        usb=[21.1, 22.7, 25.5, 30.9, 56.6, 29.0, 18.4, 9.6, -3.5, 7.0, 28.7, 4.9, -21.4, -23.2, -22.1, -25.3, -14.5,
+             -17.4, -23.8, -22.7, -22.4, -21.2, -20.2, -19.4, -18.6, -18.1],
+        jack=[8.1, 9.7, 12.5, 17.8, 43.6, 16.1, 5.7, 2.0, -14.6, 3.1, 16.0, -4.5, -8.3, -11.6, -14.4, -15.4, -15.6, -15.8,
+              -15.9, -16.1, -16.5, -16.1, -16.0, -15.9, -16.1, -16.4],
+        hiss=[-24.5, -18.9, -21.9, -23.5, -21.7, -24.2, -21.1, -21.7, -19.6, -20.6, -19.1, -20.1, -19.0, -17.2, -19.2,
+              -19.4, -16.7, -17.1, -16.4, -15.7, -16.1, -16.5, -16.7, -16.2, -16.0, -16.3]),
+    "s64_60": dict(
+        usb=[16.7, 17.6, 18.9, 20.1, 21.1, 24.1, 27.5, 56.8, 17.2, 10.5, 16.2, 17.8, 18.6, 27.1, 8.9, 2.8, -8.9, -10.6,
+             -16.7, -3.1, -10.5, -20.4, -19.8, -19.1, -18.3, -18.2],
+        jack=[3.7, 4.6, 5.9, 7.0, 8.0, 11.1, 14.3, 43.9, 4.2, -2.7, 5.1, 4.7, 6.7, 14.0, -3.0, -6.9, -12.2, -14.3, -14.1,
+              -12.9, -15.2, -15.4, -15.6, -15.9, -16.2, -16.2],
+        hiss=[-26.6, -20.4, -24.1, -24.3, -27.1, -23.3, -22.0, -21.7, -21.1, -21.2, -19.4, -20.8, -20.4, -16.0, -18.2,
+              -19.4, -16.3, -16.8, -16.0, -16.9, -16.0, -16.1, -16.4, -16.0, -16.1, -16.4]),
+    "s127_60": dict(
+        usb=[17.3, 18.2, 19.5, 20.7, 21.7, 24.6, 27.8, 56.7, 15.7, 16.2, 28.2, 16.8, 18.7, 27.1, 9.8, 3.7, -1.7, -11.2,
+             -16.3, -3.4, -10.5, -20.2, -19.7, -19.5, -18.3, -18.2],
+        jack=[4.3, 5.3, 6.5, 7.6, 8.5, 11.6, 14.7, 43.8, 2.6, 3.2, 15.4, 3.8, 6.7, 14.1, -2.0, -6.8, -10.2, -14.3, -14.2,
+              -12.9, -15.0, -15.7, -15.7, -15.9, -16.2, -16.4],
+        hiss=[-25.3, -24.3, -19.6, -25.2, -24.6, -23.7, -22.5, -21.1, -20.1, -21.6, -22.3, -19.9, -18.2, -16.4, -19.3,
+              -19.1, -16.3, -17.1, -16.2, -16.3, -16.4, -16.0, -16.0, -16.0, -16.5, -16.8]),
+}
+
+
+def mjd(a, b, src="jack"):
+    A, B = MV[a], MV[b]
+    return h.m_jack_sdist(np.array(A[src]), np.array(B[src]), np.array(A["usb"]), np.array(B["usb"]),
+                          np.array(A["hiss"]), np.array(B["hiss"]))
+
+
+def test_mallet_jack_over_the_bands_it_hears():
+    """MALLET SOFT vs MED on C3: USB 6.0 dB; the jack read 2.9 (FAIL) with every band over ~2 kHz at the floor of both
+    takes (its hiss ~60 dB under the strike) counted at 0 dB; over USB's bands that the jack hears 4.4"""
+    s, m = MV["soft48"], MV["med48"]
+    assert h.sdist(s["usb"], m["usb"]) == pytest.approx(6.0, abs=0.1)
+    assert h.sdist(s["jack"], m["jack"]) < 3.0                     # the old measure: the row's FAIL
+    assert mjd("soft48", "med48") == pytest.approx(4.4, abs=0.1)
+    assert h.m_jack_sdist(s["jack"], m["jack"], s["usb"], m["usb"]) == pytest.approx(4.4, abs=0.1)   # (USB's bands)
+
+
+def test_strike_c4_jack_is_the_engines_margin():
+    """STRIKE 64 vs 127 on C4: USB (and the host) 3.2 dB, 0.2 over the bar; the jack's own H2 (-43 dB re V1 on the
+    FM-1's jack, -56 on USB) fills the 504 Hz band the strike moves, so the jack reads 3.0 (2.99) on its bands: still
+    a FAIL on the device, as it should (the engine's margin, not the measure)"""
+    assert h.sdist(MV["s64_60"]["usb"], MV["s127_60"]["usb"]) == pytest.approx(3.22, abs=0.05)
+    j = mjd("s64_60", "s127_60")                                    # (2.99 from the takes; 3.02 from these
+    assert abs(j - 3.0) < 0.1 and j < h.sdist(MV["s64_60"]["usb"], MV["s127_60"]["usb"])   # bands at 0.1 dB)
+
+
+@pytest.mark.parametrize("keep", [0.0, 0.4])
+def test_mallet_jack_still_fails_a_lost_contrast(keep):
+    """fault injection: MED's bands moved back towards SOFT's (keep 0: MED plays SOFT, the CC ignored; 0.4: 40 % of
+    the contrast left, on USB and the jack alike) fail on both sources at the 3 dB bar"""
+    s, m = MV["soft48"], MV["med48"]
+    f = {src: np.array(s[src]) + keep * (np.array(m[src]) - np.array(s[src])) for src in ("usb", "jack")}
+    MV["fault"] = dict(usb=f["usb"], jack=f["jack"], hiss=m["hiss"])
+    try:
+        assert h.sdist(s["usb"], f["usb"]) < 3.0
+        assert mjd("soft48", "fault") < 3.0
+    finally:
+        del MV["fault"]
+
+
+def test_hiss_bands_need_a_preroll():
+    assert h.m_hiss_bands(np.zeros(FS), FS // 2) is None            # USB: exact zero
+    assert h.m_hiss_bands(np.ones(10), FS // 2) is None
+    rng = np.random.default_rng(1)
+    b = h.m_hiss_bands(1e-4 * rng.standard_normal(9000), FS // 2)
+    assert b.shape == (26,) and np.all(np.isfinite(b))
