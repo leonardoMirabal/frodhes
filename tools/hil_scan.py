@@ -4364,11 +4364,13 @@ def m_echo_wobble_ms(x, y, f, t_ms, ks=(1, 2, 3), bw=40.0):
     return max(out)
 
 
-def m_drop_rate(x, t_off, db=30.0, win=0.005, hop=0.001, fit=False):
+def m_drop_rate(x, t_off, db=30.0, win=0.005, hop=0.001, fit=False, until=None, span=False):
     """MARIMBA's hand mute as Gate VA-M9 measures it (marimba_va.mute_drop_s): the time from the key-up t_off (s) until
     the note (a 5 ms RMS envelope, 1 ms hop) stays db under its level just before the key-up, as a rate db / time
     (dB/s). The VIBES fit of the f0 band over 30..300 ms after the key-up runs into the floor on a marimba: a MUTE 127
-    stop is 60 dB down in ~0.06 s, so the fit read MUTE 64 faster than 127 (the host: 585 / 476 dB/s)"""
+    stop is 60 dB down in ~0.06 s, so the fit read MUTE 64 faster than 127 (the host: 585 / 476 dB/s). fit with until
+    (s): the slope from the key-up to until, not to this take's own crossing (m_held_ratio); span: (the rate, the
+    time of the last frame over the depth)"""
     x = np.asarray(x, float)
     w, h = int(win * FS), int(hop * FS)
     idx = np.arange(0, max(len(x) - w, 1), h)
@@ -4377,15 +4379,29 @@ def m_drop_rate(x, t_off, db=30.0, win=0.005, hop=0.001, fit=False):
     ref = e[(t >= t_off - 0.02) & (t <= t_off)].max()
     above = np.flatnonzero((t > t_off) & (e > ref - db))
     if not len(above):
-        return float("nan")
+        return (float("nan"), float("nan")) if span else float("nan")
+    end = above[-1] if until is None else np.flatnonzero(t <= until)[-1]
+    r = float(db / max(t[above[-1]] - t_off, hop))
     if fit:
         # the slope of the envelope (dB/s, least squares) from the key-up to its last frame db under the level before
         # it: the time to the crossing, read on the 1 ms grid from the key-up, moved C5's MUTE 0 x1.011 / x0.983 off
         # its held decay (the host, seeds 2 / 3; the jack) where the decays were the same
-        k = np.arange(np.flatnonzero(t > t_off)[0], above[-1] + 1)
+        k = np.arange(np.flatnonzero(t > t_off)[0], end + 1)
         if len(k) >= 5:
-            return float(-np.polyfit(t[k], e[k], 1)[0])
-    return float(db / max(t[above[-1]] - t_off, hop))
+            r = float(-np.polyfit(t[k], e[k], 1)[0])
+    return (r, float(t[above[-1]])) if span else r
+
+
+def m_held_ratio(x, ref, t_off, db):
+    """a decay after the key-up against the same note held (marimba_decay's MUTE 0 and pedal-down rows): the ratio of
+    the envelopes' slopes (m_drop_rate, fit) over one window, the key-up to where the held note ref falls db under its
+    level before the key-up. Each take fitted to its own crossing read the jack's hiss twice: where the crossing fell
+    moved the window's end on C3's beating envelope (C3 let go at 0.2 s, the host takes + the jack's hiss:
+    x0.997..x1.003, one window x0.999..x1.001)"""
+    rb, end = m_drop_rate(ref, t_off, db, fit=True, span=True)
+    if not np.isfinite(end):
+        return float("nan")
+    return m_drop_rate(x, t_off, db, fit=True, until=end) / rb
 
 
 def m_stop_slope(x, t_off, fl=None, db=20.0, start=3.0, over=10.0, smooth=0.001):
@@ -4560,9 +4576,11 @@ def marimba_decay(V, S):
                 lambda v: v[0] < v[1] < v[2] and v[2] / v[0] >= 2.0, "in order, 127 / 0 >= 2x",
                 fmt=lambda v: fmt_s(v) + " s")
     # MUTE and the pedal: the decay 30..300 ms after the key-up (1.5 s), against the same note held
-    # (the key-up while the short note still rings well over the jack's hiss: C3 at 0.4 s, C5 at 0.2 s; let go at
-    # 1.5 s, as before P4, C3 was ~60 dB down, under the jack's floor, and C5 silent: 'no value')
-    keys, holds = (48, 72), (0.4, 0.2)
+    # (the key-up while the short note still rings well over the jack's hiss: C3 at 0.2 s, C5 at 0.1 s; let go at
+    # 1.5 s, as before P4, C3 was ~60 dB down, under the jack's floor, and C5 silent: 'no value'. Until 0.9.20 C3 at
+    # 0.4 s and C5 at 0.2 s: C5 ~10 dB nearer the hiss, its slope's 20 dB fit read the jack's pedal-down x0.990
+    # where USB read x1.000; the host takes + the jack's hiss x0.987..x1.013 at +6 dB, now x0.995..x1.003)
+    keys, holds = (48, 72), (0.2, 0.1)
     ev = [e for k, (n, h) in enumerate(zip(keys, holds)) for e in ((0.2 + 3.0 * k, "on", n, 100), (0.2 + 3.0 * k + h, "off", n, 0))]
     dur = 0.2 + 3.0 * (len(keys) - 1) + 2.8 + 0.8
     evh, _ = strikes(keys, (100,), gap=3.0, hold=2.8)
@@ -4582,14 +4600,19 @@ def marimba_decay(V, S):
             if q not in dbs:                             # one depth for every take of this key and source
                 dbs[q] = m_drop_db([(cut(T[x].m(q), T[x].on(q)[k], 0, 2.3), holds[k], T[x].pre(q)) for x in T])
             return m_drop_rate(cut(T[key].m(q), T[key].on(q)[k], 0, 2.3), holds[k], dbs[q], fit=fit)
+
+        def held(key, q):                                # the decay vs held over the held take's window
+            r("held", q)
+            c = {x: cut(T[x].m(q), T[x].on(q)[k], 0, 2.3) for x in (key, "held")}
+            return m_held_ratio(c[key], c["held"], holds[k], dbs[q])
         S.check(f"MUTE (CC {P['RELEASE']['cc']}) 0 = rings out", f"key {n}, after the key-up vs held",
-                S.per(lambda q: r(0, q, True) / r("held", q, True)), lambda v: abs(v - 1) <= 0.01,
+                S.per(lambda q: held(0, q)), lambda v: abs(v - 1) <= 0.01,
                 "within 1 % of the held decay (the envelope's slope)",
                 fmt=lambda v: f"x{v:.3f}")
         S.check("MUTE 0 / 64 / 127", f"key {n}, after the key-up", S.per(lambda q: [r(x, q) for x in (0, 64, 127)]),
                 lambda v: v[0] < v[1] < v[2] and v[2] / v[0] >= 3.0, "in order, 127 / 0 >= 3x",
                 fmt=lambda v: f"{v[0]:.0f} / {v[1]:.0f} / {v[2]:.0f} dB/s")
-        S.check("pedal down holds at MUTE 127", f"key {n}", S.per(lambda q: r(("ped", 127), q, True) / r("held", q, True)),
+        S.check("pedal down holds at MUTE 127", f"key {n}", S.per(lambda q: held(("ped", 127), q)),
                 lambda v: abs(v - 1) <= 0.01, "within 1 % of the held decay (the envelope's slope)", fmt=lambda v: f"x{v:.3f}")
         S.check("pedal up / half / down (MUTE 127)", f"key {n}, the stop's first 20 dB (m_stop_slope)",
                 S.per(lambda q: [m_stop_slope(cut(T[("ped", p_)].m(q), T[("ped", p_)].on(q)[k], 0, 2.3), holds[k],

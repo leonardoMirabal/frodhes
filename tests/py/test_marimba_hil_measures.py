@@ -681,3 +681,43 @@ def test_hiss_bands_need_a_preroll():
     rng = np.random.default_rng(1)
     b = h.m_hiss_bands(1e-4 * rng.standard_normal(9000), FS // 2)
     assert b.shape == (26,) and np.all(np.isfinite(b))
+
+
+# ---- marimba_decay: MUTE 0 / pedal down vs held (m_held_ratio), on the jack's hiss
+def c5_decay(lvl_db, hiss_db, seed, faster=0.0, t_off=0.1, rate=111.0, n=int(1.2 * FS)):
+    """C5 as the jack hears it: two partials 0.8 Hz apart (the envelope beats), lvl_db at the key-up t_off, rate dB/s
+    (x (1 + faster) after the key-up: a damper that touches), over the jack's hiss (its pre-roll: 0.2 s)"""
+    t = np.arange(n) / FS
+    a = 10 ** (-rate * (t - t_off) / 20)
+    a = np.where(t > t_off, 10 ** (-rate * (1 + faster) * (t - t_off) / 20), a) * 10 ** (lvl_db / 20) * np.sqrt(2)
+    x = a * (0.8 * np.sin(2 * np.pi * 523.25 * t) + 0.2 * np.sin(2 * np.pi * 524.05 * t + 1.0))
+    g = np.random.default_rng(seed).standard_normal(n + FS // 5) * 10 ** (hiss_db / 20)
+    return x + g[:n], g[n:]
+
+
+def held_ratio(lvl_db, hiss_db, seed, faster=0.0):
+    (x, fx), (ref, fr) = c5_decay(lvl_db, hiss_db, 2 * seed, faster), c5_decay(lvl_db, hiss_db, 2 * seed + 1)
+    return h.m_held_ratio(x, ref, 0.1, h.m_drop_db([(x, 0.1, fx), (ref, 0.1, fr)]))
+
+
+def test_held_ratio_at_the_jacks_hiss():
+    """the key-up at 0.1 s: C5 ~-42 dBFS on the jack, 10 dB more than at 0.2 s; at +6 dB over the -92 dBFS hiss the
+    same decay reads within 0.5 % (the bar 1 %), and a damper 2 % faster always fails"""
+    same = [held_ratio(-42, -86, s) for s in range(12)]
+    assert max(abs(v - 1) for v in same) <= 0.005, same
+    bad = [held_ratio(-42, -86, s, faster=0.02) for s in range(12)]
+    assert min(bad) > 1.01, bad
+    usb = h.m_held_ratio(*(c5_decay(-30, -300, s)[0] for s in (0, 1)), 0.1, 30.0)
+    assert abs(usb - 1) <= 1e-3
+
+
+def test_held_ratio_one_window():
+    """the held take's window for both: the fault's own crossing (earlier) does not shorten it, and an identical take
+    reads x1.000 to the hop"""
+    x, _ = c5_decay(-42, -300, 0)
+    assert abs(h.m_held_ratio(x, x, 0.1, 30.0) - 1) <= 1e-9
+    f, _ = c5_decay(-42, -300, 0, faster=0.03)
+    _, end = h.m_drop_rate(x, 0.1, 30.0, fit=True, span=True)
+    _, end_f = h.m_drop_rate(f, 0.1, 30.0, fit=True, span=True)
+    assert end_f < end
+    assert abs(h.m_held_ratio(f, x, 0.1, 30.0) - 1.03) <= 0.005
