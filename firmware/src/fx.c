@@ -251,6 +251,15 @@ static uint8_t fxc_side;                                 /* FX_SIDE_ON, latched 
 static uint8_t fxc_eng;                                  /* the engine (engc_fx), latched there too: FX_ENG_K / G / DT
                                                           * of the block core 1 processes, not of the one core 0 began */
 static const int32_t *fxc_mono;                          /* the block's dry voices (fx_process's mono: whole at the last chunk) */
+#if FR_CHUNK && FR_LAT
+/* the gate's engine (eng_cur) and the frame a note started at (eng_mid_at), as core 0 published them for the frames
+ * core 1 runs (frodhes.c lat_gate_pub): core 0 begins the next block's voices while core 1 still runs the block
+ * before's tail, whose gate reads them */
+static volatile uint8_t fxg_cur;
+#if FR_LAT_EV
+static volatile uint32_t fxg_mid;
+#endif
+#endif
 #define FXC_1 (fxc_o == 0u)
 #define FXC_Z (fxc_e == fxc_n)
 #ifndef C1_PRE_C0
@@ -2758,7 +2767,7 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
     {
         static int32_t gate_g0;                        /* the gain at the block's first frame */
         static uint32_t gate_done;                     /* the block's frames gated */
-        int32_t t0 = gate_tgt, glo = eng_cur ? GATE_LO_BARS : GATE_LO;
+        int32_t t0 = gate_tgt, glo = fxg_cur ? GATE_LO_BARS : GATE_LO;
         uint32_t js;
         if (fxc_e != fxc_ce - FR_LAT_TAIL && !FXC_Z) return;
         if (!gate_done) gate_g0 = gate_g;
@@ -2774,12 +2783,12 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
         }
         js = gate_done;
 #if FR_LAT_EV
-        if (gate_tgt > t0 && eng_mid_at > gate_done && eng_mid_at < fxc_e && eng_mid_at == fxc_ce - FR_LAT_HALF) {
+        if (gate_tgt > t0 && fxg_mid > gate_done && fxg_mid < fxc_e && fxg_mid == fxc_ce - FR_LAT_HALF) {
             /* a note started at this interrupt's first frame (engine.c eng_mid) opens the gate: it opens from that
              * frame, as one core's opens from the block's start for the note there. The frames before it (the last
              * interrupt's, under the threshold: they kept the gate as it was at their own run) keep its old course;
              * opened from them instead, a note from silence had its first frames unramped, by chance of its start */
-            const uint32_t m = eng_mid_at;
+            const uint32_t m = fxg_mid;
             const int32_t rnd0 = t0 ? 0 : GATE_RND;
             if (gate_g != 32768 || t0 != 32768)
                 for (j = gate_done; j < m; j++) {

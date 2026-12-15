@@ -842,20 +842,28 @@ static int lat_wait_fxd(uint32_t want, uint32_t us)   /* core 0: core 1's effect
     }
 }
 #endif
-static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
+static void lat_gate_pub(void)                  /* core 0: the gate's engine and note start (fx.c fxg_cur) for the
+                                                 * frames it hands core 1 from now on */
 {
-    uint32_t o = lat_o, e = o + n, j, k = LAT_LB / C1_SUB, solo = 0, d;
-    int r;
-#ifndef DINGHY_HOST
-    uint32_t t0 = fm1_ticks(), us;
+    fxg_cur = eng_cur;
+#if FR_LAT_EV
+    fxg_mid = eng_mid_at;
 #endif
-    FLT_BURN(flt_c0);                           /* (FR_FAULT: core 0's extra load, CC 117; inside the measured ISR) */
+}
+/* the interrupt's start: the last interrupt's job over (its tail: core 1, or core 0 now), its tail out, this
+ * interrupt's frames handed over (the block's start at its first). Core 0 runs it after its first chunk's voices
+ * (app_audio): they touch nothing that job reads */
+static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_t e, uint32_t t0)
+{
 #if FR_LAT_TAIL
+    uint32_t d;
     if (lat_pend) {                             /* the last interrupt's job: its tail done (core 1, or core 0 now) */
         lat_pend = 0;
 #ifndef DINGHY_HOST
-        r = fr_c1_wait_us(LAT_DEADLINE_US);     /* (0: done; -1: late, core 1 held: core 0 below) */
-        (void)r;
+        {
+            int r = fr_c1_wait_us(LAT_DEADLINE_US);   /* (0: done; -1: late, core 1 held: core 0 below) */
+            (void)r;
+        }
 #else
         while (c1_fxd < lat_pe) c1_stream_step();   /* (the host twin: core 1's rest) */
 #endif
@@ -870,6 +878,8 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         lat_ms0 = fm1_ms;
 #ifndef DINGHY_HOST
         lat_blk_t0 = t0;                        /* (before the block's first job is handed over: fr_c1_run) */
+#else
+        (void)t0;
 #endif
         lat_whole = fx_reset_req != 0;
         lat_solo = (uint8_t)(lat_whole || !fr_c1_live());
@@ -883,9 +893,25 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
     c1_job.out = (int32_t *)(uintptr_t)((uintptr_t)out - (uintptr_t)o * 2u * sizeof *out);
     fxc_ce = e;                                 /* (core 1's job stops there; fx.c's gate) */
     fr_c1_sync();
-    if (lat_whole) {                            /* CC 10's block (fx_reset_state ends the voices: as one core) */
+}
+static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
+{
+    uint32_t o = lat_o, e = o + n, j, k = LAT_LB / C1_SUB, solo = 0, d;
+    int r;
+#if APP_TAIL_EARLY && FR_LAT_TAIL
+    uint32_t te = 0;
+#endif
+#ifndef DINGHY_HOST
+    uint32_t t0 = fm1_ticks(), us;
+#else
+    const uint32_t t0 = 0;
+#endif
+    FLT_BURN(flt_c0);                           /* (FR_FAULT: core 0's extra load, CC 117; inside the measured ISR) */
+    if (o ? lat_whole : fx_reset_req != 0) {    /* CC 10's block (fx_reset_state ends the voices: as one core) */
+        lat_head(out, o, e, t0);
         if (!o) {
             eng_render(c1_mono, LAT_LB);
+            lat_gate_pub();
 #if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
             host_race_check();
 #endif
@@ -893,22 +919,31 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         lat_fx(o, e);
         if (!o) rh_side_on = 0;                 /* (the voices CC 10 ended: as one core) */
     } else {
-#if APP_TAIL_EARLY && FR_LAT_TAIL
-        /* out's first FR_LAT_TAIL frames (the last interrupt's tail) are final once that job is over (above) when the
-         * silence gate leaves them alone: the block before's, gated at its end; this block's, gated at this interrupt's
-         * frames sent, which an open gate (open and staying so: it falls only at a block's end) does not touch. Their
-         * piece of the ISR's tail (platform.c tail_early: MASTER, the clip, the USB tap) then runs before core 0 waits
-         * for core 1 (the same samples) */
-        uint32_t te = !fx_p[FXP_RAW] && (!o || (gate_g == 32768 && gate_tgt == 32768));
-#endif
-        if (lat_solo || !fr_c1_run(c1_lat_job, 0)) { solo = 1; if (!o) fx_pre_c(); }
+        /* the interrupt's first chunk's voices before lat_head, while core 1 may still run the last interrupt's
+         * tail (its time was core 0's wait at the interrupt's start). They touch nothing that tail reads: eng_begin,
+         * eng_mid and eng_chunk write the voices' state, c1_mono and rh_side [o, o + k) (the tail reads the frames
+         * before o); the effects latch the engine's block values at the block's first chunk (fxc_side, fxc_eng), and
+         * the gate reads eng_cur and eng_mid_at as core 0 publishes them (lat_gate_pub) once that tail is over */
         if (!o) eng_begin(LAT_LB);
 #if FR_LAT_EV
         else eng_mid(o);                        /* (note-ons with a free voice: from this interrupt's first frame) */
 #endif
         for (j = o; j < e; j += k) {
             eng_chunk(c1_mono, j, j + k);       /* core 0: chunk j's voices */
-            if (j + k == LAT_LB) eng_end(c1_mono, LAT_LB);
+            if (j + k == LAT_LB) { eng_end(c1_mono, LAT_LB); lat_gate_pub(); }
+            if (j == o) {
+                lat_head(out, o, e, t0);
+                lat_gate_pub();
+#if APP_TAIL_EARLY && FR_LAT_TAIL
+                /* out's first FR_LAT_TAIL frames (the last interrupt's tail) are final once that job is over (lat_head)
+                 * when the silence gate leaves them alone: the block before's, gated at its end; this block's, gated
+                 * at this interrupt's frames sent, which an open gate (open and staying so: it falls only at a block's
+                 * end) does not touch. Their piece of the ISR's tail (platform.c tail_early: MASTER, the clip, the USB
+                 * tap) then runs before core 0 waits for core 1 (the same samples) */
+                te = !fx_p[FXP_RAW] && (!o || (gate_g == 32768 && gate_tgt == 32768));
+#endif
+                if (lat_solo || !fr_c1_run(c1_lat_job, 0)) { solo = 1; if (!o) fx_pre_c(); }
+            }
 #ifndef DINGHY_HOST
             if (!solo && !fr_c1_busy()) {       /* (the job over before its frames: refused, or core 1 held) */
                 r = fr_c1_wait_us(200u);
