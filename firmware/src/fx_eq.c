@@ -61,7 +61,12 @@ FR_RAM2 __attribute__((noinline)) static void eq_df1g(int32_t *p, uint32_t n, in
     int32_t k[5], d[5], i;
     int32_t m1 = st[0], m2 = st[1], o1 = st[2], o2 = st[3], e = st[4];
     int32_t *pe = p + n;
+#if FR_CHUNK
+    for (i = 0; i < 5; i++) { k[i] = c[i]; d[i] = (t[i] - c[i]) / 32; }   /* (n is 32: fx_eq's gliding sub-block; a constant
+                                                                          * divide, the same quotient) */
+#else
     for (i = 0; i < 5; i++) { k[i] = c[i]; d[i] = (t[i] - c[i]) / (int32_t)n; }
+#endif
     while (p < pe) {
         int32_t m = *p, o;
         int64_t acc;
