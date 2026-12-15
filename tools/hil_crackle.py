@@ -1619,9 +1619,10 @@ class Device:
         if acc is not None:
             rows = self.hm.gate_counters(acc, self.rate if usb else None)
             sm = acc.summary()
-            if sm["replies"]:                                # the engine's own longest block (CC 116/117): <= 4500
-                rows.append(("engine block max (us)", sm["engine_max_us"], f"<= {CPU_TARGET_US}",
-                             "ok" if sm["engine_max_us"] <= CPU_TARGET_US else "FAIL"))
+            if sm["replies"]:                                # the engine's own longest block (CC 116/117): reported
+                rows.append(("engine block max (us)", sm["engine_max_us"], f"<= {CPU_TARGET_US}",   # (the user,
+                             "ok" if sm["engine_max_us"] <= CPU_TARGET_US else "info"))   # 2026-12-15: the audible
+                # result is the gate; 0.9.19 went over it too, with no audio event)
             counters = dict(rows=rows, summary=sm)
         return got.get("usb"), (got["jack"][:, 0] if "jack" in got else None), counters, rig
 
