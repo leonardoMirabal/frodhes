@@ -721,3 +721,48 @@ def test_held_ratio_one_window():
     _, end_f = h.m_drop_rate(f, 0.1, 30.0, fit=True, span=True)
     assert end_f < end
     assert abs(h.m_held_ratio(f, x, 0.1, 30.0) - 1.03) <= 0.005
+
+
+# The FM-1's jack takes of 2026-12-15 (0.9.20, unit 1, M6 input 5; marimba_decay, C5 let go at 0.1 s, two runs):
+# held, MUTE 0 and pedal down (MUTE 127), each from 25 ms before the key-up to 235 ms after it, and 0.1 s of the
+# jack's pre-roll hiss (12-bit text: data/marimba_decay_jack.json's _doc)
+DECAY = os.path.join(os.path.dirname(__file__), "data", "marimba_decay_jack.json")
+
+
+def unpack12(text, n):
+    import base64
+    b = np.frombuffer(base64.b64decode(text), np.uint8).reshape(-1, 3).astype(np.int64)
+    v = np.empty(2 * len(b), np.int64)
+    v[0::2], v[1::2] = b[:, 0] | ((b[:, 1] & 0xf) << 8), (b[:, 1] >> 4) | (b[:, 2] << 4)
+    return (v[:n] - 2048).astype(float)
+
+
+def fm1_decay(run):
+    import json
+    d = json.load(open(DECAY))
+    assert d["fs"] == FS
+    r = d["runs"][run]
+    X = {k: unpack12(r[k], r["n"][k]) * r["lsb"] for k in ("held", "mute0", "ped127")}
+    pre = unpack12(r["pre"], r["n"]["pre"]) * r["lsb"]
+    t_off = d["t_off"]
+    return X, pre, h.m_drop_db([(x, t_off, pre) for x in X.values()]), t_off
+
+
+def damp(x, rate, faster, t_off):
+    t = np.arange(len(x)) / FS
+    return x * np.where(t > t_off, 10 ** (-rate * faster * (t - t_off) / 20), 1.0)
+
+
+@pytest.mark.parametrize("run", ["a", "b"])
+def test_held_ratio_fm1_jack(run):
+    """the FM-1's jack: MUTE 0 and pedal down read the held decay (scan: x0.999..x1.001), also with the hiss 6 dB up;
+    a decay 2 % faster or slower after the key-up fails the 1 % bar"""
+    X, pre, db, t0 = fm1_decay(run)
+    for k in ("mute0", "ped127"):
+        assert abs(h.m_held_ratio(X[k], X["held"], t0, db) - 1) <= 0.003
+        rng = np.random.default_rng(7)
+        hiss = {x: X[x] + np.std(pre) * rng.standard_normal(len(X[x])) for x in (k, "held")}
+        assert abs(h.m_held_ratio(hiss[k], hiss["held"], t0, db - 6) - 1) <= 0.006
+        rate = h.m_drop_rate(X["held"], t0, db, fit=True)
+        assert h.m_held_ratio(damp(X[k], rate, 0.02, t0), X["held"], t0, db) > 1.01
+        assert h.m_held_ratio(damp(X[k], rate, -0.02, t0), X["held"], t0, db) < 0.99
