@@ -93,6 +93,7 @@
 #define FX_COST_C0() (c1_nv > FR_C1_NV1 ? FR_C1_FX_US : fx_cost_us())
 #include <stdint.h>
 static uint32_t c1_nv = FR_VOICES;              /* the voices a strike may take: FR_VOICES with core 1 live */
+static uint8_t c1_off_shown;                    /* (main loop: the footer told core 1 is held, ui.c) */
 #if defined(DINGHY_HOST)
 #define FX_XFD_SEC
 #include "c1_host.h"
@@ -689,14 +690,21 @@ static void c1_stream_job(uint32_t a)
 #endif
 }
 #endif
-/* core 1 held for good: from now on strikes take FR_C1_NV1 voices, the ones above fade out as a steal. noinline
+/* core 1 held for good: from now on strikes take FR_C1_NV1 voices, the ones above fade out as a steal, and the effects
+ * are off (FXP_RAW: the voices to the output, as CC 119; not saved) till a restart: core 0 alone ran out of time with
+ * them (2026-12-14, row 277 after a hold: underruns and the shedder every block); the footer says so (ui.c). noinline
  * (0.9.12): it runs once if ever, so its loops stay out of app_audio, which must end before the hot code's fixed
  * address (tools/build.py --c1: 0x02001400; the LAT gate's onset fix had grown app_audio 6 B past it) */
+void c1_fx_raw(uint32_t n);                     /* (not static: its argument stays one, c1_one_core 0.9.19's size) */
 static __attribute__((noinline)) void c1_one_core(void)
 {
-    uint32_t i;
-    if (c1_nv <= FR_C1_NV1) return;
+    uint32_t i;                                 /* (its callers: c1_nv > FR_C1_NV1) */
     c1_nv = FR_C1_NV1;
+#if FR_LAT_TAIL && !defined(DINGHY_HOST)   /* (c1_fx_raw: the FM-1's; the host's LAT build has none) */
+    c1_fx_raw(FR_LAT_TAIL);
+#else
+    fx_p[FXP_RAW] = 1;
+#endif
     for (i = FR_C1_NV1; i < RH_NV; i++)
         if (rv[i].alive) { if (rv[i].fade == 32768) rv[i].fade = 32767; rv[i].pend = 0; }
     for (i = FR_C1_NV1; i < BAR_NV; i++)
@@ -1025,7 +1033,7 @@ static void lat_xip_wait(void)                  /* (FL_XIP_OFF_WAIT, the interru
         fr_c1_sync();
         if (c1_fxd >= lat_pe) { fr_c1_sync(); if (c1_fxd >= lat_pe) return; }   /* (twice, as c1_stream_step) */
         if (!fr_c1_busy()) return;              /* (no job on core 1: the next interrupt does the rest) */
-        if (fm1_ticks() - t0 > 3000u * FM1_TICKS_PER_US) { c1.late++; c1_stop(C1_LATE); return; }
+        if (fm1_ticks() - t0 > (3000u + C1_HANG_US) * FM1_TICKS_PER_US) { c1.late++; c1_stop(C1_LATE); return; }   /* (C1_HANG_US: as fr_c1_wait_us) */
         fr_c1_pause();
     }
 #endif
@@ -2024,6 +2032,9 @@ FR_COLD static void app_main(void)
         seq_poll();
         arp_poll();
         mo_poll();                              /* (midi_out.c: the controls moved, the wheels, the clock) */
+#if FR_C1
+        if (c1_nv < FR_VOICES && !c1_off_shown) { c1_off_shown = 1; ui_mark(E_FOOTER); }   /* (core 1 held: c1_one_core) */
+#endif
         ui_leds(lit, tempo_beat_led() || (arp_on() && arp_n && arp_playing < 128u));
 #if BOARD_SMK37
         smk_leds();
@@ -2345,5 +2356,22 @@ FR_COLD static void host_dump(void)
         for (i = 0; i < sizeof S / sizeof S[0]; i++) { host_state(S[i], v, sizeof v); printf("@ %u %s %s\n", fm1_ms, S[i], v); }
     }
 #endif
+}
+#endif
+#if FR_C1 && !defined(DINGHY_HOST) && FR_LAT_TAIL
+/* core 1 held for good (c1_one_core, at a block's end): the effects off from the next block (FXP_RAW: the voices to
+ * the output, as CC 119). The tail still to go out (lat_tl: this block's last FR_LAT_TAIL frames, core 0's effects)
+ * crossfades into the voices over its frames, so the output runs on without a step (2026-12-14). Not with a tail
+ * still on core 1 (lat_pend: a fault). Placed in a padding of the hot code (firmware/c1_hot.txt): the rest keeps its place */
+__attribute__((noinline)) void c1_fx_raw(uint32_t n)   /* (n: FR_LAT_TAIL) */
+{
+    uint32_t k;
+    if (!lat_pend)
+        for (k = 0; k < n; k++) {
+            int32_t m = c1_mono[LAT_LB - n + k], a = (int32_t)k + 1, b = (int32_t)n - a;
+            lat_tl[2u * k] = (lat_tl[2u * k] * b + m * a) / (int32_t)n;
+            lat_tl[2u * k + 1u] = (lat_tl[2u * k + 1u] * b + m * a) / (int32_t)n;
+        }
+    fx_p[FXP_RAW] = 1;
 }
 #endif

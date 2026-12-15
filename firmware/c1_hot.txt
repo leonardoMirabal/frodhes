@@ -50,7 +50,7 @@ bar_chunk
 bar_q32mul
 bar_start_pend
 bar_end
-+18  # (0.9.17: the bar code above, the pitch bend, 18 B smaller: the padding keeps the Rhodes and the effects where 0.9.16 measured them)
++2  # (2026-12-14: 18 - 16, fr_c1_wait_us 16 B bigger (C1_HANG_US). 0.9.17: the bar code above, the pitch bend, 18 B smaller: the padding keeps the Rhodes and the effects where 0.9.16 measured them)
 bar_render
 rh_dyn
 rh_knock_strike
@@ -159,7 +159,8 @@ dly_loop_ca
 dly_loop_cd
 fx_delay
 dly_fade_a  # (2026-12-14: dly_fade_c with ANA held, in the padding below: the code after it where it was)
-+752  # (2026-12-14: 1836 - dly_fade_a, + what dly_fade_c lost: rv_send_ramp and after where 0.9.19 had them. 0.9.17: fx_delay 34 B smaller, as compiled: the padding keeps the code after it where 0.9.16 measured it. 2026-12-03: 1802 B more, dly_setup_c and dly_rd_c out of fx_delay and its loops: fx_spread on where the FX_C1_SZ build measured it)
+c1_fx_raw  # (2026-12-14: frodhes.c, once if ever: core 1 held for good; in the padding below, the code after it where it was)
++658  # (2026-12-14: 1836 - dly_fade_a - c1_fx_raw (94), + what dly_fade_c lost: rv_send_ramp and after where 0.9.19 had them. 0.9.17: fx_delay 34 B smaller, as compiled: the padding keeps the code after it where 0.9.16 measured it. 2026-12-03: 1802 B more, dly_setup_c and dly_rd_c out of fx_delay and its loops: fx_spread on where the FX_C1_SZ build measured it)
 rv_send_ramp
 exp2_neg
 rev_locut

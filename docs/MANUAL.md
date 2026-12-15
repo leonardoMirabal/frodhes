@@ -1380,6 +1380,9 @@ a time, directly or behind one hub; SysEx is not passed either way.
   sequencer may be on; the EDIT, ARP and SEQ lights show it.
 - **The sound is thin or quiet:** raise KEY VEL, or try TOUCH **LIGHT** or RESPONSE **LIGHT** ([VOICE 3/3](#voice-33-velocity)).
 - **A crash** shows FRODHES CRASH and three numbers for 8 s, then the FM-1 restarts. Please report all three.
+- **The footer shows FX CORE OFF: RESTART:** the FM-1's second processor, the one that runs the effects, has
+  stopped. Frodhes plays on without the effects, with up to 10 voices, so the sound never breaks up. Switch the FM-1
+  off and on to get the effects back. If you see it again, please report what you were playing.
 - **At power-on** Frodhes comes back as you left it, on the PERFORM page: the sound, octave, tempo, scale, chord mode,
   arpeggiator (HOLD too) and MIDI settings, with the effects on and the sustain off. So if keys play chords or an
   arpeggio right away, check the CHORD and ARPEGGIO pages.

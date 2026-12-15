@@ -1709,6 +1709,11 @@ FR_COLD static void draw_footer(void)
         p_strcpy(t, "SAVE TO ", 8); p_strcpy(t + 8, s, 20);
         ft_c(7, t, FC_VAL);
         ft_c(22, ui_text("SAVE: YES   HOME: NO"), UI_ACC);
+#if FR_C1
+    } else if (c1_nv < FR_VOICES) {                     /* core 1 held for good (frodhes.c c1_one_core): effects off */
+        ft_c(7, "FX CORE OFF: RESTART", UI_ACC);
+        ft_c(22, page_hint(ui_page), FC_DIM);
+#endif
     } else if (ui_msg_t && fm1_ms - ui_msg_t < MSG_MS) {
         if (ui_msg_big && big_ok(ui_msg, 236)) ft_big(15, ui_msg, FC_VAL);
         else ft_c(15, ui_msg, FC_VAL);
