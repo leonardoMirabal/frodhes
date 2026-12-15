@@ -1577,22 +1577,15 @@ def card_gains(vb, spec, keys):
     the card moves is scaled to the allowed span (tone_span_db / bell_span_db): 0 = held, s = the physical curve's
     shape over s dB."""
     cl = vb["card_level"]
-    t0, t1 = cl["t_s"]
-    pts = card_points()
-    bands = [BANDS["of"][n] for n in keys]
     out = {}
     rep = []
     for card, span in (("tone", cl["tone_span_db"]), ("bell", cl["bell_span_db"])):
         tab = [[None] * NFAM for _ in range(NBAND)]
         spans = []
-        for q, bark in enumerate(FAM_DETENT):
-            kn = [dict(gm.DEFAULT_KNOBS, bark=bark, **{card: r}) for r in pts for _ in keys]
-            y = render_chunks(spec, keys * NPOS, [100] * (len(keys) * NPOS), t1 + 0.01, kn, chunk=440)
-            L = np.array([lufs_k(r, t0, t1) for r in y]).reshape(NPOS, len(keys))
-            D = L - L[8:9, :]                              # re the default point (8 = raw 64, its fraction 16 / 256)
+        dd = card_deltas(vb, spec, keys, card)
+        for q in range(NFAM):
             for b in range(NBAND):
-                ks = [i for i, bb in enumerate(bands) if bb == b]
-                d = D[:, ks].mean(axis=1) if ks else np.zeros(NPOS)
+                d = dd[b][q]
                 sp = float(d.max() - d.min())
                 sc = min(1.0, span / sp) if sp > 0 else 1.0
                 g = 10 ** ((sc * d - d) / 20)               # the level becomes sc x the physical delta
@@ -1603,6 +1596,105 @@ def card_gains(vb, spec, keys):
         out[card] = tab
         rep.append("%s span %.1f..%.1f dB -> %.1f" % (card.upper(), min(spans), max(spans), span))
     return out["tone"], out["bell"], "; ".join(rep)
+
+
+def card_deltas(vb, spec, keys, card):
+    """card_gains' physical curves: [band][family] the golden model's loudness (K-weighted over card_level t_s, v100,
+    the family at its detent) at each of the 17 points of the card re the default point 8, the mean of the band's keys
+    (an all-zero row for a band without keys)"""
+    t0, t1 = vb["card_level"]["t_s"]
+    pts = card_points()
+    bands = [BANDS["of"][n] for n in keys]
+    dd = [[None] * NFAM for _ in range(NBAND)]
+    for q, bark in enumerate(FAM_DETENT):
+        kn = [dict(gm.DEFAULT_KNOBS, bark=bark, **{card: r}) for r in pts for _ in keys]
+        y = render_chunks(spec, keys * NPOS, [100] * (len(keys) * NPOS), t1 + 0.01, kn, chunk=440)
+        L = np.array([lufs_k(r, t0, t1) for r in y]).reshape(NPOS, len(keys))
+        D = L - L[8:9, :]                                  # re the default point (8 = raw 64, its fraction 16 / 256)
+        for b in range(NBAND):
+            ks = [i for i, bb in enumerate(bands) if bb == b]
+            dd[b][q] = D[:, ks].mean(axis=1) if ks else np.zeros(NPOS)
+    return dd
+
+
+def t9_fit(vb):
+    """the torsion level (dB re V1, T9c) the voicing is fitted at: T9c fit_t1_db when given (MARIMBA since 0.9.20),
+    else t1_db. Every fit after the torsion (the gains, the ceilings, the cards, the prune) is made at this level;
+    edge_torsion then moves the torsion alone to t1_db"""
+    return vb["T9c"].get("fit_t1_db", vb["T9c"]["t1_db"])
+
+
+def edge_torsion(vb, spec, st, keys, rebuild):
+    """MARIMBA (T9c fit_t1_db -> t1_db, the user's decision 2026-12-15: hard strikes, STRIKE over 64, clearer): the
+    torsion modes T1 / T2, which sound only off the centreline (STRIKE raw over 64, bars.c bar_init), moved from the
+    level the voicing was fitted at to t1_db, everything else as fitted, so every strike at STRIKE <= 64 is the same
+    integers as before (the key gains, the ceilings, the prune, BAR_POSG points 0..9 untouched: raw 64 is point 8 plus
+    16 / 256 of point 9, bars.c bar_card_gain). Only BAR_POSG's points 10..16 (STRIKE 72..127) follow: (1) the level law refitted on the new torsion (card_gains' sc x the physical
+    delta, sc the fitted row's, the whole row then held inside tone_span_db), (2) the single-strike ceiling held there
+    (card_level peak_ceiling_dbfs over the peak_grid's BELL x HAMMER at each family's detent, and ring_ceiling's
+    corners, RING points from_point..16 at BELL 127 HAMMER 127, less its margin): a point and family over it is
+    turned down by the worst key of the band. Point 9 (raw 65..71 lie between points 8 and 9) is measured and
+    reported, never changed. Returns the new spec"""
+    t1, tf = vb["T9c"]["t1_db"], t9_fit(vb)
+    if t1 == tf:
+        return spec
+    cl = vb["card_level"]
+    span = cl["tone_span_db"]
+    d_fit = card_deltas(vb, spec, keys, "tone")
+    f = 10 ** ((t1 - tf) / 20)
+    for n in keys:
+        st["keys"][n]["tors"] *= f
+    spec = rebuild()
+    d_new = card_deltas(vb, spec, keys, "tone")
+    old = st["pos_gain"]
+    tab = [[list(old[b][q]) for q in range(NFAM)] for b in range(NBAND)]
+    for b in range(NBAND):
+        for q in range(NFAM):
+            a, d = d_fit[b][q], d_new[b][q]
+            sp = float(a.max() - a.min())
+            sc = min(1.0, span / sp) if sp > 0 else 1.0
+            lo = sc * a[:10]                               # the level points 0..9 keep (their rows are kept as ints)
+            t = np.clip(sc * d[10:], lo.max() - span, lo.min() + span)
+            for j, p in enumerate(range(10, NPOS)):
+                tab[b][q][p] = int(round(min(65535, 10 ** ((t[j] - d[p]) / 20) * Q14)))
+    st["pos_gain"] = tab
+    spec = rebuild()
+    # the ceiling at STRIKE 65..127
+    pts = card_points()
+    bands = np.array([BANDS["of"][n] for n in keys])
+    g, rc_ = cl["peak_grid"], cl["ring_ceiling"]
+    ceil_v = 10 ** (cl["peak_ceiling_dbfs"] / 20) * 32768
+    ceil_r = 10 ** ((cl["peak_ceiling_dbfs"] - rc_.get("margin_db", 0.0)) / 20) * 32768
+    down, p9 = [], 1.0
+    for p in range(9, NPOS):
+        for q, bark in enumerate(FAM_DETENT):
+            fac = np.ones(len(keys))
+            for bell in g["bell"]:
+                for ham in g["hammer"]:
+                    kn = dict(gm.DEFAULT_KNOBS, tone=pts[p], bell=bell, bark=bark, hammer=ham)
+                    y = render_chunks(spec, keys, [127] * len(keys), g["dur_s"], kn, chunk=440)
+                    fac = np.minimum(fac, ceil_v / (np.abs(y).max(axis=1) + 1e-12))
+            for rp in range(int(rc_["from_point"]), NPOS):
+                kn = dict(gm.DEFAULT_KNOBS, tone=pts[p], bell=127, bark=bark, hammer=127, decay=min(8 * rp, 127))
+                y = render_chunks(spec, keys, [127] * len(keys), rc_["dur_s"], kn, chunk=440)
+                fac = np.minimum(fac, ceil_r / (np.abs(y).max(axis=1) + 1e-12))
+            if p == 9:
+                p9 = min(p9, float(fac.min()))
+                continue
+            for b in range(NBAND):
+                m = fac[bands == b]
+                if len(m) and m.min() < 1.0:
+                    old_ = tab[b][q][p]
+                    tab[b][q][p] = int(math.floor(old_ * float(m.min())))
+                    down.append(20 * math.log10(tab[b][q][p] / old_))
+    st["pos_gain"] = tab
+    spec = rebuild()
+    print("edge torsion: T1 / T2 %+.1f dB (T9c %.1f -> %.1f dB re V1) at STRIKE over 64; BAR_POSG points 10..16 "
+          "refitted, %d point x family x band cells turned down to the ceiling (at most %.2f dB); point 9 (kept) "
+          "%.2f dB under the ceiling at its worst key" % (
+              t1 - tf, tf, t1, len(down), min(down) if down else 0.0, -20 * math.log10(min(p9, 1e9))), file=sys.stderr)
+    trace("edge", dict(pos=st["pos_gain"]), full=True)
+    return spec
 
 
 def ring_ceiling(vb, spec, st, keys):
@@ -1905,7 +1997,7 @@ def build(vb=None, vspec=None):
         v1 = np.abs(r["slots"][i, 0]).max()
         t1 = np.abs(r["slots"][i, 5]).max()
         if t1 > 0 and v1 > 0:
-            st["keys"][n]["tors"] = 10 ** ((vb["T9c"]["t1_db"] - 20 * math.log10(t1 / v1)) / 20)
+            st["keys"][n]["tors"] = 10 ** ((t9_fit(vb) - 20 * math.log10(t1 / v1)) / 20)
     trace("tors", {n: st["keys"][n]["tors"] for n in keys}, full=True)
     spec = build_spec(vb, phys, fec, ct, st)
     # radiation efficiency per upper mode (R1b): one constant per mode over all keys, the median offset of the model's
@@ -2138,6 +2230,8 @@ def build(vb=None, vspec=None):
     spec = build_spec(vb, phys, fec, ct, st)
     print("pruned %d key x slot pairs (under %.0f dB re V1 at every voicing)" % (npr, pr["db"]), file=sys.stderr)
     st["prune_rel_db"] = [[float(20 * math.log10(x)) if x > 0 else -999.0 for x in row] for row in rel]
+    if mar:                                           # the torsion at its own level, STRIKE over 64 only
+        spec = edge_torsion(vb, spec, st, keys, lambda: build_spec(vb, phys, fec, ct, st))
     # the stability grid (§4.5) for every key
     print("stability grid", file=sys.stderr)
     grid = []
