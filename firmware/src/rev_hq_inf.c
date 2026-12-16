@@ -413,21 +413,21 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
     /* a release: the hold let go (OFF, another TYPE: c->freeze 0 with DECAY still >= 120): the tail fades out in ~2 s
      * (DECAY glides on below 0 to RI_REL, T60 2 s, in ~0.2 s: no step), so silence and a waiting save come soon;
      * DECAY turned down by hand keeps its own law */
-    if (!c->freeze && c->decay >= 120) {
+    if (FX_UNL(!c->freeze && c->decay >= 120)) {
         s->rd = s->rd > RI_REL + 2 * (int32_t)RI_CPT ? s->rd - 2 * (int32_t)RI_CPT : RI_REL;
         dec = s->rd;
     } else {
         dec = c->decay > 119 ? 119 : c->decay;
         s->rd = 119;
     }
-    if (s->gsz != c->size) {
+    if (FX_UNL(s->gsz != c->size)) {
         for (k = 0; k < RI_NL; k++) s->tlen[k] = (uint16_t)((RI_LEN[k] * (uint32_t)(127 + c->size)) / 254u);
         s->gsz = c->size;
     }
     if (s->xf) ch = 1;                                  /* (a SIZE fade: the gains follow the lengths between) */
     else {                                              /* one fade at a time: a new SIZE waits for its end */
         for (k = 0; k < RI_NL; k++) ch |= s->len[k] != s->tlen[k];
-        if (ch) {
+        if (FX_UNL(ch)) {
             if (!s->len[0] || !s->full || !rev_inf_active(s))   /* (a start, a tank silent: at once) */
                 for (k = 0; k < RI_NL; k++) s->len[k] = s->tlen[k];
             else {                                      /* the reads cross-fade from the old lengths to the new */
@@ -443,7 +443,7 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
     if (ch || s->gdec != dec) { ri_gains(s, dec); s->gdec = dec; }
     ct = c->freeze ? 0 : c->damp * RI_KD;
     s->c = s->c < ct ? (ct - s->c > 64 ? s->c + 64 : ct) : (s->c - ct > 64 ? s->c - 64 : ct);
-    if (c->damp != s->ikd) {                    /* (the half rate's k, its pole's square root: the same time constant) */
+    if (FX_UNL(c->damp != s->ikd)) {                    /* (the half rate's k, its pole's square root: the same time constant) */
         int32_t k = (int32_t)(FR_FAR(exp2_neg)((uint32_t)c->damp * RI_KI) >> 1);
         k = k < 12288 ? k : 12288;
         s->ik = c->damp ? 16384 - (rq_sqrt15((16384 - k) << 1) >> 1) : 16384;
@@ -471,7 +471,7 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
         uint32_t I, s0, f = 0;
         int32_t g = c->freeze ? 16384 + (s->dq >> 8) : s->g[k];
         int32_t ck = clampi((((16384 - g) * s->c) >> 9) + s->ca, 0, 14000);   /* the damping (Q14) */
-        if (ck != s->ckh[k]) {                          /* (rev_hq_inf.c: the half rate's pole, its square root at 44.1
+        if (FX_UNL(ck != s->ckh[k])) {                          /* (rev_hq_inf.c: the half rate's pole, its square root at 44.1
                                                          * kHz: the same time constant; made anew only as it moves; the
                                                          * least damping RI_CMINF on top: the half rate's RI_CMIN loss
                                                          * at 8 kHz) */
@@ -506,7 +506,7 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
             }
         }
         I = s->mI[k];
-        if (!s->full) {                                     /* rows older than the start read as 0 */
+        if (FX_UNL(!s->full)) {                             /* rows older than the start read as 0 */
             int32_t v = (int32_t)(I + 1u) - (int32_t)s->age;
             f = v <= 0 ? 0u : v >= (int32_t)RI_NB ? RI_NB : (uint32_t)v;
             for (i = 0; i < f; i++) s->y[i][k] = 0;
@@ -517,7 +517,7 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
             d = w + f + RI_N - I - 1u;
             d = d >= RI_N ? d - RI_N : d;
             int32_t b0 = (g * (16384 - ck)) >> 14, lo = (s->mlo >> k) & 1u;
-            if (s->xf) {                                /* a SIZE fade (a full ring: f 0): the blended rows */
+            if (FX_UNL(s->xf)) {                        /* a SIZE fade (a full ring: f 0): the blended rows */
                 uint32_t e = d + RI_N + (uint32_t)s->len[k] - s->lo[k];
                 FR_FAR(ri_xrows)(ri_xt, rb, d, e >= 2u * RI_N ? e - 2u * RI_N : e >= RI_N ? e - RI_N : e, s->xw);
                 rb = ri_xt, rn = RI_NB + 1u, d = 0;

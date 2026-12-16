@@ -146,7 +146,7 @@ fx_drive_types
 fx_filter
 fx_trem_amp
 fx_trem_k
-+330  # (2026-12-15: fx_trem_x's place kept as padding; the function in the +2258 below, cache sets 97..117: one of the fades the setup flood starts together)
++280  # (2026-12-16: 330 - 16 - 34: fx_trem_k 16 B bigger (its tremolo LFO after its wah path, FX_UNL; FX_SINE in RAM), fx_delay 34 B bigger (FX_SINE in RAM): the code from cho_pos on 34 B earlier, fx_delay's end and dly_fade_a where they were. 2026-12-15: fx_trem_x's place kept as padding; the function in the +2258 below, cache sets 97..117: one of the fades the setup flood starts together)
 cho_pos
 dly_type
 dly_routed
@@ -160,13 +160,13 @@ dly_loop_cd
 fx_delay
 dly_fade_a  # (2026-12-14: dly_fade_c with ANA held, in the padding below: the code after it where it was)
 c1_fx_raw  # (2026-12-14: frodhes.c, once if ever: core 1 held for good; in the padding below, the code after it where it was)
-+658  # (2026-12-14: 1836 - dly_fade_a - c1_fx_raw (94), + what dly_fade_c lost: rv_send_ramp and after where 0.9.19 had them. 0.9.17: fx_delay 34 B smaller, as compiled: the padding keeps the code after it where 0.9.16 measured it. 2026-12-03: 1802 B more, dly_setup_c and dly_rd_c out of fx_delay and its loops: fx_spread on where the FX_C1_SZ build measured it)
++646  # (2026-12-16: 658 - 12, rev_plate_run 12 B bigger (FX_SINE in RAM): its end and fx_process where they were. 2026-12-14: 1836 - dly_fade_a - c1_fx_raw (94), + what dly_fade_c lost: rv_send_ramp and after where 0.9.19 had them. 0.9.17: fx_delay 34 B smaller, as compiled: the padding keeps the code after it where 0.9.16 measured it. 2026-12-03: 1802 B more, dly_setup_c and dly_rd_c out of fx_delay and its loops: fx_spread on where the FX_C1_SZ build measured it)
 rv_send_ramp
 exp2_neg
 rev_locut
 rev_plate_run
 fx_process
-+6  # (2026-11-15: rq_in's one argument less: 6 B smaller; the padding keeps the code after it where 0.9.12's storm passes measured it)
++736  # (2026-12-16: 6 + 4828 - 4098: fx_process's rare branches after its hot path (FX_UNL), fx_reset_state out of it (in the +1594 below); its tables in RAM. 2026-11-15: rq_in's one argument less: 6 B smaller; the padding keeps the code after it where 0.9.12's storm passes measured it)
 c1_fx_job
 c1_lat_job
 fx_spread
@@ -175,6 +175,7 @@ fx_lv_ramp
 fx_spread_dry
 fx_xf_side
 fx_out
++2  # (2026-12-16: fx_out's gate after its hot path (FX_UNL): 2 B smaller)
 ts_in2q
 ts_br2qa
 ts_aa1
@@ -194,7 +195,9 @@ dly_setup_c  # in the padding's room, so the code after it stays where it was)
 +6  # (2026-12-15: eq_df1g to cache set 97, then fx_trem_x: two fades the setup flood starts together, on sets 97..117, off the KHLON drive's code (118..42: kh_*_pass, cold code); the +2258 of 2026-11-15 split around them)
 eq_df1g
 fx_trem_x
-+1594  # (2026-12-15: 2258 - 6 - 328 - 330: rq_sqrt15 and after where they were. 2026-11-15: its warm-up reads, 52 B more: the code after it one cache way (4096 B) on, so every
+fx_tab_ram  # (2026-12-16: fx.c, once at boot (core 1's tables to RAM), and fx_reset_state (CC 10's reset, out of fx_process):
+fx_reset_state  # in the padding's room, so the rest of .text stays where it was, under the .rodata pin)
++662  # (2026-12-16: 1594 - 24 - fx_tab_ram (238) - fx_reset_state (670): rev_inf_run 24 B bigger (its rare branches after its hot path, FX_UNL): rq_sqrt15 and rev_inf_run's start 24 B earlier, its end where it was. 2026-12-15: 2258 - 6 - 328 - 330: rq_sqrt15 and after where they were. 2026-11-15: its warm-up reads, 52 B more: the code after it one cache way (4096 B) on, so every
        # line of it maps to the same set as on 0.9.12's storm passes; 4 KB of flash. 2026-12-03: less dly_rd_c and
        # dly_setup_c: rq_sqrt15 on where the FX_C1_SZ build measured it)
 rq_sqrt15

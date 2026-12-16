@@ -227,11 +227,11 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
 #endif
         int32_t act = 0, send, sk, rk;
         uint32_t cur;
-        if (tgt && (uint32_t)tgt != rv_cur && !rv_fade) {
+        if (FX_UNL(tgt && (uint32_t)tgt != rv_cur && !rv_fade)) {
             if (quiet || !rv_cur) rev_begin((uint32_t)tgt);
             else rv_fade = RV_FADE;
         }
-        else if (quiet && rv_cur == RV_INF && tgt == RV_INF) {   /* (0.9.13: INFINITE again after its tail ended (OFF,
+        else if (FX_UNL(quiet && rv_cur == RV_INF && tgt == RV_INF)) {   /* (0.9.13: INFINITE again after its tail ended (OFF,
                                                         * MIX 0): its whole state to rest, as from another TYPE; it
                                                         * kept its held level, its glides, its lines' read phases) */
             rev_begin(RV_INF);
@@ -248,7 +248,7 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
         FR_FAR2(rv_dry)(L + sb, R + sb, CTL, dryt);              /* (MIX past 64: the dry falls; the send took it whole) */
         if (lcv || rv_lc) rev_locut(rv_in, lcv);
         if (pd || pd_on) fx_predelay(rv_in, pd);
-        if (rv_xin < 32768)                            /* (a TYPE just started: its input fades in) */
+        if (FX_UNL(rv_xin < 32768))                    /* (a TYPE just started: its input fades in) */
             for (j = 0; j < CTL; j++) {
                 rv_xin = rv_xin + 128 < 32768 ? rv_xin + 128 : 32768;
                 rv_in[j] = (int32_t)(((int64_t)rv_in[j] * rv_xin) >> 15);
@@ -272,7 +272,7 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
             else if (cur == RV_PLATE) rev_plate_run(&rev_u.p, rv_x, rv_m, rv_s, &c);
             else FR_FAR(rev_inf_run)(&rev_u.i, rv_x, rv_m, rv_s, &c);
         }
-        if (cur && (rv_fade || !send)) {               /* (the step before each sample: the fade ends at 0, as
+        if (FX_UNL(cur && (rv_fade || !send))) {               /* (the step before each sample: the fade ends at 0, as
                                                         * rev_types.c's; it ended at 1/256, then a step to the new
                                                         * TYPE's empty start) */
             int32_t g = (int32_t)rv_fade << 12;

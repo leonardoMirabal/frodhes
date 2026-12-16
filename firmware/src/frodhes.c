@@ -113,7 +113,11 @@ static void fr_ramx_clear(void)
     uint32_t *d;
     for (d = _ramx_start; d < _ramx_end; d++) *d = 0;
 }
-#define APP_EARLY() (fr_ramx_clear(), (void)fr_c1_boot())
+extern void (*const fx_tab_ram_p)(void);      /* (fx.c fx_tab_ram: core 1's hottest tables to RAM, before the audio
+                                                 * starts; through a pointer defined at the file's end, so the compiler
+                                                 * emits the tables where it did, after the code that reads them: .rodata's
+                                                 * order and addresses as they were) */
+#define APP_EARLY() (fr_ramx_clear(), fx_tab_ram_p(), (void)fr_c1_boot())
 #endif
 #else
 #define FX_RAM FR_RAM
@@ -1979,6 +1983,9 @@ FR_COLD static void app_main(void)
 {
     uint32_t k;
     int link = 0, fresh;
+#if FR_C1 && defined(DINGHY_HOST)
+    fx_tab_ram();                                   /* (the FM-1: APP_EARLY, before the audio starts) */
+#endif
     st_tail = (uint8_t *)pr_user;                   /* the record: the settings, then the user presets (set_store.c) */
     st_new = settings_load(&set, sizeof set) == 0;
 #ifdef OLD_OWNER_AT
@@ -2474,4 +2481,9 @@ __attribute__((noinline)) void c1_fx_raw(uint32_t n)   /* (n: FR_LAT_TAIL) */
         }
     fx_p[FXP_RAW] = 1;
 }
+#endif
+#if FR_C1 && !defined(DINGHY_HOST)
+__attribute__((section(".text.fx_tab_ram_p"))) void (*const fx_tab_ram_p)(void) = fx_tab_ram;   /* (APP_EARLY, above:
+                                                 * last in the file, see there; the call is direct, the pointer folded
+                                                 * away: its own section, so the linker drops it) */
 #endif
