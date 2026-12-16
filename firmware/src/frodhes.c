@@ -881,6 +881,9 @@ static void lat_gate_pub(void)                  /* core 0: the gate's engine and
 #ifndef LAT_HELP
 #define LAT_HELP 2u
 #endif
+#ifndef LAT_TAKE
+#define LAT_TAKE 1                              /* (app_audio: chunk 1's front on core 0 when core 1 is behind) */
+#endif
 #ifndef DINGHY_HOST
 static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent done (1), or not in time (0) */
 {
@@ -1049,6 +1052,13 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
                 d = c1_fxd;
                 if (d < j + k) lat_fx(d, j + k);
             } else {
+#if FR_LAT_TAIL && C1_PRE_C0 && LAT_TAKE
+                /* the block's first interrupt: a frame-sent chunk after its first (chunk 1), whose front core 0 runs
+                 * itself when core 1 is still on the chunk before (c1_front_take): core 1's path there (the last
+                 * block's tail, the block-start work, then these frames) is the interrupt's longer one when the
+                 * effects run heavy; core 0's has the room */
+                if (!o && j && j + k <= e - FR_LAT_TAIL && c1_front_take(j / k, k)) fxf_chunk(c1_mono, j, j + k, LAT_LB);
+#endif
                 fr_c1_sync();
 #if FR_LAT_TAIL && C1_PRE_C0
                 c1_rdy = j + k < e - FR_LAT_TAIL ? j + k : e - FR_LAT_TAIL;   /* core 1: these frames are ready (the
