@@ -294,6 +294,14 @@ static volatile uint32_t fxg_mid;
 #endif
 #define FXC_1 (fxc_o == 0u)
 #define FXC_Z (fxc_e == fxc_n)
+/* the block's start work (fx_blk_pre below): the part of an effect's first chunk that reads only the parameters and the
+ * effect's own state (never the voices, nor what the engine decides at eng_begin: fxc_side, fxc_eng), run by core 1
+ * at its job's start on the two-core LAT build (frodhes.c c1_lat_job), while it waits for chunk 0's voices: the first
+ * chunk's pass, the block's longest (every effect's settings, through a cold cache), carries less. fxb: 0 not yet (the
+ * first chunk does it, as always), 1 done (the first chunk skips it), 2 the first chunk did it (a job that runs after
+ * it does not). Core 0 sets 0 at the block's start (frodhes.c lat_head), before it hands the job over */
+static volatile uint8_t fxb;
+#define FXB_IN (fxb != 1u)
 #ifndef C1_PRE_C0
 #define C1_PRE_C0 0
 #endif
@@ -546,38 +554,56 @@ __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_
 }
 /* noinline (0.9.5): its six loops get their own registers (inlined into app_audio they reloaded the coefficients'
  * and the buffer's addresses per sample: 43-68 instructions a sample, 34-57 now) */
+#if FR_CHUNK
+static struct { uint32_t type, poles, want, inc; int open, rest; int32_t k, base, depth; } fl_b;   /* (the block's, from
+                                                         * its start: the parameters too, fx_set may change fx_p between
+                                                         * chunks; 0.9.13, the audio review D6) */
+/* fx_filter's block start: the LFO's rate and shape, the TYPE's switch (the parameters and the filter's own state only:
+ * fx_blk_pre runs it before the block's first chunk, or the first chunk does) */
+static __attribute__((noinline)) void fx_filter_blk(uint32_t n)
+{
+    uint32_t type, want, inc;
+    int open, rest;
+    int32_t k, base, depth;
+    inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]];   /* (#68: 0.01 .. 12 Hz) */
+    k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]]; base = fx_p[FXP_FL_FREQ] * 516; depth = fx_p[FXP_FL_LFO];
+    lfo_shp = fx_p[FXP_LFO_SHAPE];
+    type = fx_p[FXP_FL_TYPE]; rest = 0;
+    if (fx_lfo_retrig) { fx_lfo_retrig = 0; lfo_ph = 0; }
+    if (type > 6u) type = 0;
+    if (!fl_was_on) {
+        if (!type) { lfo_ph += inc * n; rest = 1; }
+        else {
+            memset(fl_ic, 0, sizeof fl_ic); fl_op = 0; fl_pos = base; fl_was_on = 1; fl_ow = 0; fl_type = (uint8_t)type;
+            fl_cps = -1;
+            fl_kq = k;
+        }
+    }
+    fl_b.rest = rest; fl_b.inc = inc; fl_b.k = k; fl_b.base = base; fl_b.depth = depth;
+    if (!rest) {
+        want = type; type = fl_type;                    /* (poles: fx_filter, from type) */
+        open = (type == 1u || type == 2u) && fx_p[FXP_FL_FREQ] >= 127 && !fx_p[FXP_FL_RESO] && !depth;
+        if (want != type && want && fl_ow && !fl_xw) { fl_xt = (uint8_t)want; fl_xw = 1; fl_op2 = 0; }
+        open |= want != type && !fl_xw;
+        fl_b.want = want; fl_b.type = type; fl_b.open = open;
+    }
+}
+#endif
 FX_C1_SZ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
 {
     static const uint8_t POLES[7] = {0, 2, 3, 2, 3, 2, 2};   /* TYPE -> poles; the mode (LP HP BP NOTCH) is in the switch below */
 #if FR_CHUNK
-    static uint32_t type, poles, want, inc;              /* (the block's, from its first chunk: the parameters too, */
-    static int open, rest;                               /* fx_set may change fx_p between chunks; 0.9.13, the */
-    static int32_t k, base, depth;                       /* audio review D6) */
+    uint32_t type, poles, want, inc;
+    int open;
+    int32_t k, base, depth;
     uint32_t sb, j;
     if (FXC_1) {
-        inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]];   /* (#68: 0.01 .. 12 Hz) */
-        k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]]; base = fx_p[FXP_FL_FREQ] * 516; depth = fx_p[FXP_FL_LFO];
-        lfo_shp = fx_p[FXP_LFO_SHAPE];
-        type = fx_p[FXP_FL_TYPE]; rest = 0;
-        if (fx_lfo_retrig) { fx_lfo_retrig = 0; lfo_ph = 0; }
-        if (type > 6u) type = 0;
-        if (!fl_was_on) {
-            if (!type) { lfo_ph += inc * n; rest = 1; }
-            else {
-                memset(fl_ic, 0, sizeof fl_ic); fl_op = 0; fl_pos = base; fl_was_on = 1; fl_ow = 0; fl_type = (uint8_t)type;
-                fl_cps = -1;
-                fl_kq = k;
-            }
-        }
-        if (!rest) {
-            want = type; type = fl_type;
-            poles = POLES[type];
-            open = (type == 1u || type == 2u) && fx_p[FXP_FL_FREQ] >= 127 && !fx_p[FXP_FL_RESO] && !depth;
-            if (want != type && want && fl_ow && !fl_xw) { fl_xt = (uint8_t)want; fl_xw = 1; fl_op2 = 0; }
-            open |= want != type && !fl_xw;
-        }
+        if (FXB_IN) fx_filter_blk(n);
+        if (!fl_b.rest) fl_b.poles = POLES[fl_b.type];
     }
-    if (rest) return;
+    if (fl_b.rest) return;
+    type = fl_b.type; poles = fl_b.poles; want = fl_b.want; inc = fl_b.inc; open = fl_b.open;
+    k = fl_b.k; base = fl_b.base; depth = fl_b.depth;
     for (sb = fxc_o; sb < fxc_e; sb += 32u) {
 #else
     uint32_t type = fx_p[FXP_FL_TYPE], inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]], sb, j;
@@ -666,6 +692,7 @@ FX_C1_SZ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
         }
     }
 #if FR_CHUNK
+    fl_b.type = type; fl_b.poles = poles;               /* (a crossfade's end: the TYPE taken, for the chunks after) */
     if (FXC_Z && want != type && !fl_ow) {
 #else
     if (want != type && !fl_ow) {                       /* dry now: take the new TYPE (it glides in), or rest */
@@ -1014,15 +1041,19 @@ FX_C1_SZ __attribute__((noinline)) static void fx_trem_x(const int32_t *m, int32
     wah_xw = w1;
 #endif
 }
+#if FR_CHUNK
+static __attribute__((noinline)) void fx_trem_blk(void)   /* the block's start: its parameters (fx_blk_pre) */
+{
+    uint32_t i;
+    for (i = 0; i < sizeof tw_lk / sizeof tw_lk[0]; i++) tw_lk[i] = fx_p[FXP_TW_SW + i];
+    tw_lsync = fx_tw_sync_inc;
+}
+#endif
 static void fx_trem(const int32_t *m, int32_t *L, int32_t *R, uint32_t n)
 {
     int32_t sw;
 #if FR_CHUNK
-    if (FXC_1) {
-        uint32_t i;
-        for (i = 0; i < sizeof tw_lk / sizeof tw_lk[0]; i++) tw_lk[i] = fx_p[FXP_TW_SW + i];
-        tw_lsync = fx_tw_sync_inc;
-    }
+    if (FXC_1 && FXB_IN) fx_trem_blk();
 #endif
     sw = TWP(FXP_TW_SW);
     if (sw != 2) tw_o = (uint8_t)(sw == 1);
@@ -2087,9 +2118,7 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
     uint32_t j, o = fxc_o, e = fxc_e;
     int64_t m0;
     (void)rst;
-    if (FXC_1) {
-        dly_setup_c(n);
-    }
+    if (FXC_1 && FXB_IN) dly_setup_c(n);              /* (or fx_blk_pre did, before the block's first chunk) */
     if (dly_c.quiet) return;
     m0 = dly_c.m;
     if (dly_c.sw)                                       /* the send and the make-up's sums, this chunk */
@@ -2413,6 +2442,9 @@ static void fx_predelay(int32_t *x, uint32_t tgt)      /* one control block: x[]
 /* the reverb's framework (rev_types.c, included after this file): the TYPE (OFF / HALL / PLATE / INFINITE), the send,
  * LOW CUT, the pre-delay, the dispatch to rev_hall or a kernel, the type-change fade and the return; its cost */
 static void fx_reverb(int32_t *L, int32_t *R, uint32_t n);
+#if FR_CHUNK
+static void fx_reverb_blk(void);
+#endif
 static uint32_t rev_cost_us(void);
 static void rev_reset_state(void);
 
@@ -2947,6 +2979,26 @@ static void fxf_chunk(const int32_t *mono, uint32_t o, uint32_t e, uint32_t n)  
     fr_c1_sync();
 }
 #endif
+#if FR_CHUNK && FR_C1 && FR_LAT
+/* the block's start work (fxb above), before its first chunk: core 1 at its job's start (frodhes.c c1_lat_job), in the
+ * effects' order (each part reads only what the parts before it leave). Not on CC 10's block (fx_reset_req: it all at
+ * the first chunk) */
+static __attribute__((noinline)) void fx_blk_pre(uint32_t n)
+{
+    fx_pre_c();                                        /* (the block before's leftovers) */
+    if (fxb || fx_reset_req) return;
+    if (dly_rst) dly_clear_step();
+    if (!fx_p[FXP_RAW]) {                              /* (FXP_RAW: no effect runs) */
+        fx_eq_blk();
+        fx_drive_blk(n);
+        fx_filter_blk(n);
+        fx_trem_blk();
+        dly_setup_c(n);
+        fx_reverb_blk();
+    }
+    fxb = 1;
+}
+#endif
 FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_t n)   /* (into app_audio, as it always was: the 0.9.3 delay fix took it over the inliner's limit, and the mode loop moved) */
 {
 #if C1_PRE_C0
@@ -2960,12 +3012,15 @@ FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_
     if (FXC_1) c1_est_blk++;
 #endif
     if (FXC_1) {                                       /* (CC 10's block: one chunk, frodhes.c) */
-        fx_pre_c();                                    /* (the block before's leftovers, if c1_pre_job did not) */
-        if (FX_UNL(fx_reset_req)) {
-            fx_reset_state(); memset((void *)mono, 0, n * sizeof mono[0]); fx_reset_req = 0;
-            FX_SIDE_ON = 0; sp_g = 32768; sp_aw = 0;
+        if (FXB_IN) {                                  /* (else fx_blk_pre did it) */
+            fxb = 2;
+            fx_pre_c();                                /* (the block before's leftovers, if c1_pre_job did not) */
+            if (FX_UNL(fx_reset_req)) {
+                fx_reset_state(); memset((void *)mono, 0, n * sizeof mono[0]); fx_reset_req = 0;
+                FX_SIDE_ON = 0; sp_g = 32768; sp_aw = 0;
+            }
+            else if (dly_rst) dly_clear_step();
         }
-        else if (dly_rst) dly_clear_step();
         fxc_side = FX_SIDE_ON;                         /* (the engine decides it at its block's start, eng_begin) */
 #ifdef FX_ENG_LVL
         fxc_eng = engc_fx;                             /* (the bars' level for the level-reading effects, the same:

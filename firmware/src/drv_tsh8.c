@@ -450,35 +450,43 @@ static void ts_first(int32_t a)
 }
 
 #if FR_CHUNK
+static const int32_t *ts_g0;                       /* (the block's: the swap's old table, its crossfade's) */
+/* the block's start (drive.c drv_types_blk: before the block's first chunk, or at it): the rows, the table's build
+ * and swap (the knobs and the TYPE's own state only) */
+static __attribute__((noinline)) void drv_tsh8_blk(uint32_t n, const drv_ctl_t *c)
+{
+    int32_t a = c->amount, t = c->tone;
+    ts_g0 = 0;
+    if (!ts_ok) return;
+#ifdef DINGHY_HOST
+    ts_nb = 0;
+#endif
+    if (ts_ra < 0) { ts_ra = a; ts_rt = t; ts_set(a, t); }
+    else if (ts_ra != a || ts_rt != t) { ts_ra = ts_step(ts_ra, a); ts_rt = ts_step(ts_rt, t); ts_set(ts_ra, ts_rt); }
+    if (ts_bpos < 0) {
+        if (ts_trow != ts_ra) {
+            int32_t d = ts_ra - ts_trow;
+            ts_brow = ts_trow + (d > TSH8_TSTEP ? TSH8_TSTEP : d < -TSH8_TSTEP ? -TSH8_TSTEP : d);
+            ts_bpos = 0;
+        }
+    } else if (ts_bpos < (int32_t)TSH8_NODES) {
+        uint32_t e = (uint32_t)ts_bpos + TSH8_SLICE;
+        if (e > TSH8_NODES) e = TSH8_NODES;
+        TS_BUILD(ts_tab[ts_cur ^ 1u], ts_brow, (uint32_t)ts_bpos, e);
+        ts_bpos = (int32_t)e;
+    } else {
+        ts_cur ^= 1u; ts_trow = ts_brow; ts_bpos = -1;
+        if (n >= TSH8_XF) ts_g0 = ts_tab[ts_cur ^ 1u];
+    }
+}
 static void drv_tsh8_run(const int32_t *in, int32_t *out, uint32_t n, const drv_ctl_t *c)
 {                                                  /* (FR_C1: a chunk, fx.c fxc_o / fxc_e; the rows, the table's
-                                                    * build and swap at the first, the swap's crossfade in it) */
-    int32_t a = c->amount, t = c->tone;
-    const int32_t *g0 = 0;
+                                                    * build and swap before the first (drv_tsh8_blk), the swap's
+                                                    * crossfade in it) */
+    const int32_t *g0 = FXC_1 ? ts_g0 : 0;
     uint32_t o = fxc_o, k = fxc_e - o;
+    (void)n; (void)c;
     if (!ts_ok) { if (out != in) memcpy(out + o, in + o, k * sizeof *out); return; }
-    if (FXC_1) {
-#ifdef DINGHY_HOST
-        ts_nb = 0;
-#endif
-        if (ts_ra < 0) { ts_ra = a; ts_rt = t; ts_set(a, t); }
-        else if (ts_ra != a || ts_rt != t) { ts_ra = ts_step(ts_ra, a); ts_rt = ts_step(ts_rt, t); ts_set(ts_ra, ts_rt); }
-        if (ts_bpos < 0) {
-            if (ts_trow != ts_ra) {
-                int32_t d = ts_ra - ts_trow;
-                ts_brow = ts_trow + (d > TSH8_TSTEP ? TSH8_TSTEP : d < -TSH8_TSTEP ? -TSH8_TSTEP : d);
-                ts_bpos = 0;
-            }
-        } else if (ts_bpos < (int32_t)TSH8_NODES) {
-            uint32_t e = (uint32_t)ts_bpos + TSH8_SLICE;
-            if (e > TSH8_NODES) e = TSH8_NODES;
-            TS_BUILD(ts_tab[ts_cur ^ 1u], ts_brow, (uint32_t)ts_bpos, e);
-            ts_bpos = (int32_t)e;
-        } else {
-            ts_cur ^= 1u; ts_trow = ts_brow; ts_bpos = -1;
-            if (n >= TSH8_XF) g0 = ts_tab[ts_cur ^ 1u];
-        }
-    }
 #if TSH8_AA
     FR_FAR(ts_kernel_aa)(ts_brp, ts_tonep, g0, ts_tab[ts_cur], in + o, out + o, k);
 #else

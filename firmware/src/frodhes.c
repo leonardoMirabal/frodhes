@@ -834,9 +834,10 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 #endif
     FLT_BURN(flt_c1);                           /* (FR_FAULT: core 1's extra load, CC 118; counted as its work) */
 #if defined(C1PF_ON)
-    if (!lat_o) { uint32_t q0 = fm1_ticks(); fx_pre_c(); C1PF(55, fm1_ticks() - q0); }
+    if (!lat_o) { uint32_t q0 = fm1_ticks(); fx_blk_pre(LAT_LB); C1PF(55, fm1_ticks() - q0); }
 #else
-    if (!lat_o) fx_pre_c();                     /* (the block's start only: it flushes the block before's rows) */
+    if (!lat_o) fx_blk_pre(LAT_LB);             /* (the block's start only: it flushes the block before's rows, then
+                                                 * the effects' settings, before chunk 0's voices are in: fx.c fxb) */
 #endif
 #ifndef DINGHY_HOST
     while (c1_fxd < fxc_ce)
@@ -893,6 +894,10 @@ static void lat_gate_pub(void)                  /* core 0: the gate's engine and
 #endif
 #ifndef LAT_TAKE
 #define LAT_TAKE 1                              /* (app_audio: chunk 1's front on core 0 when core 1 is behind) */
+#endif
+#ifndef LAT_EARLY
+#define LAT_EARLY 1                             /* (app_audio: the block's job handed over at its first interrupt's
+                                                 * start, before chunk 0's voices, when the last tail is over) */
 #endif
 #ifndef DINGHY_HOST
 static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent done (1), or not in time (0) */
@@ -991,6 +996,7 @@ static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_
 #endif
         c1_rdy = 0; c1_fxd = 0;
         c1_job.mono = c1_mono; c1_job.n = LAT_LB;
+        fxb = 0;                                /* (the effects' block start not done: fx.c fx_blk_pre) */
     }
 #if FR_LAT_TAIL
     lat_ob = (int32_t *)(uintptr_t)((uintptr_t)out + (uintptr_t)FR_LAT_TAIL * 2u * sizeof *out - (uintptr_t)o * 2u * sizeof *out);
@@ -1000,6 +1006,26 @@ static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_
     fxc_ce = e;                                 /* (core 1's job stops there; fx.c's gate) */
     fr_c1_sync();
 }
+/* the interrupt's start (lat_head) and its job handed over to core 1: 1 = core 0 runs the effects itself (solo) */
+static __attribute__((noinline)) uint32_t lat_start(int32_t *out, uint32_t o, uint32_t e, uint32_t t0)
+{
+    lat_head(out, o, e, t0);
+    if (lat_solo || !fr_c1_run(c1_lat_job, 0)) { if (!o) fx_pre_c(); return 1; }
+    return 0;
+}
+#if FR_LAT_TAIL && C1_PRE_C0 && LAT_EARLY
+/* LAT_EARLY: at the block's first interrupt, with the last interrupt's tail over (core 1 free), the interrupt's start
+ * and the job's hand-over come first (app_audio): core 1 then runs the block's start work (fx.c fx_blk_pre: the block
+ * before's rows, the effects' settings) while core 0 renders chunk 0's voices, not after them (it waited for chunk 0
+ * anyway: ~600 us at the block's start; the first chunk's pass was the block's longest). The tail over, lat_head waits
+ * for nothing; neither it nor the job touches what the voices do (as in the order after chunk 0, where the tail may
+ * still run meanwhile). 0: not now (lat_start after chunk 0), 2: done, 3: done, the effects on core 0 */
+static __attribute__((noinline)) uint32_t lat_early(int32_t *out, uint32_t e, uint32_t t0)
+{
+    if (!fr_c1_live() || (lat_pend && fr_c1_busy())) return 0;
+    return 2u | lat_start(out, 0, e, t0);
+}
+#endif
 #if defined(C1PF_ON)
 static __attribute__((noinline)) void lat_pf_rdy(uint32_t r)   /* (items 67 / 70: chunks 0 / 1 ready, at) */
 {
@@ -1054,6 +1080,13 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
          * eng_mid and eng_chunk write the voices' state, c1_mono and rh_side [o, o + k) (the tail reads the frames
          * before o); the effects latch the engine's block values at the block's first chunk (fxc_side, fxc_eng), and
          * the gate reads eng_cur and eng_mid_at as core 0 publishes them (lat_gate_pub) once that tail is over */
+#if FR_LAT_TAIL && C1_PRE_C0 && LAT_EARLY
+        const uint32_t early = o ? 0u : lat_early(out, e, t0);   /* (the block's first interrupt: its start and
+                                                 * the job's hand-over before chunk 0's voices, when it can) */
+        solo = early & 1u;
+#else
+        const uint32_t early = 0;
+#endif
         if (!o) eng_begin(LAT_LB);
 #if FR_LAT_EV
         else eng_mid(o);                        /* (note-ons with a free voice: from this interrupt's first frame) */
@@ -1062,7 +1095,7 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
             eng_chunk(c1_mono, j, j + k);       /* core 0: chunk j's voices */
             if (j + k == LAT_LB) { eng_end(c1_mono, LAT_LB); lat_gate_pub(); }
             if (j == o) {
-                lat_head(out, o, e, t0);
+                if (!early) solo = lat_start(out, o, e, t0);
                 lat_gate_pub();
 #if APP_TAIL_EARLY && FR_LAT_TAIL
                 /* out's first FR_LAT_TAIL frames (the last interrupt's tail) are final once that job is over (lat_head)
@@ -1072,7 +1105,6 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
                  * tap) then runs before core 0 waits for core 1 (the same samples) */
                 te = !fx_p[FXP_RAW] && (!o || (gate_g == 32768 && gate_tgt == 32768));
 #endif
-                if (lat_solo || !fr_c1_run(c1_lat_job, 0)) { solo = 1; if (!o) fx_pre_c(); }
             }
 #ifndef DINGHY_HOST
             if (!solo && !fr_c1_busy()) {       /* (the job over before its frames: refused, or core 1 held) */
