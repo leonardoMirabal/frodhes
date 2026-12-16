@@ -135,6 +135,17 @@ and rescan in your DAW. To remove the plugin, delete the three bundles.
 EOF
     rm -f "$O/frodhes-plugin-macos.zip"
     (cd "$S" && ditto -c -k --sequesterRsrc --keepParent Frodhes "$O/frodhes-plugin-macos.zip")
+    # notarized: the bundles get their tickets (stapler adds Contents/CodeResources) before the .pkg takes its copy,
+    # so the zip and the .pkg hold the same bundles (v0.9.20's tag run: the .pkg's bundles were not stapled)
+    if [ -n "${FRP_NOTARY_PROFILE:-}" ]; then   # (needs FRP_SIGN_ID and FRP_INSTALLER_ID: Apple refuses ad-hoc code)
+        [ -n "${FRP_SIGN_ID:-}" ] && [ -n "${FRP_INSTALLER_ID:-}" ] || die "notarizing needs both signing identities"
+        xcrun notarytool submit "$O/frodhes-plugin-macos.zip" --keychain-profile "$FRP_NOTARY_PROFILE" --wait
+        for x in CLAP/Frodhes.clap VST3/Frodhes.vst3 Components/Frodhes.component; do
+            xcrun stapler staple "$S/Frodhes/$x"
+        done
+        rm -f "$O/frodhes-plugin-macos.zip"
+        (cd "$S" && ditto -c -k --sequesterRsrc --keepParent Frodhes "$O/frodhes-plugin-macos.zip")
+    fi
 
     # the installer: one component package a format (not relocatable: Installer must not "update" a copy of the
     # bundle it finds elsewhere), a distribution that installs into the user's home only
@@ -180,17 +191,18 @@ EOF
     rm -f "$O/frodhes-plugin-macos.pkg"
     productbuild "$@" "$O/frodhes-plugin-macos.pkg" >/dev/null
 
-    if [ -n "${FRP_NOTARY_PROFILE:-}" ]; then   # (needs FRP_SIGN_ID and FRP_INSTALLER_ID: Apple refuses ad-hoc code)
-        [ -n "${FRP_SIGN_ID:-}" ] && [ -n "${FRP_INSTALLER_ID:-}" ] || die "notarizing needs both signing identities"
+    if [ -n "${FRP_NOTARY_PROFILE:-}" ]; then
         xcrun notarytool submit "$O/frodhes-plugin-macos.pkg" --keychain-profile "$FRP_NOTARY_PROFILE" --wait
         xcrun stapler staple "$O/frodhes-plugin-macos.pkg"
-        xcrun notarytool submit "$O/frodhes-plugin-macos.zip" --keychain-profile "$FRP_NOTARY_PROFILE" --wait
-        for x in CLAP/Frodhes.clap VST3/Frodhes.vst3 Components/Frodhes.component; do
-            xcrun stapler staple "$S/Frodhes/$x"
-        done
-        rm -f "$O/frodhes-plugin-macos.zip"
-        (cd "$S" && ditto -c -k --sequesterRsrc --keepParent Frodhes "$O/frodhes-plugin-macos.zip")
     fi
+    # the .pkg's payload and the zip: the same bundles, byte for byte (plugin.yml checks it again after installer(8))
+    rm -rf "$S/x" "$S/z"; pkgutil --expand-full "$O/frodhes-plugin-macos.pkg" "$S/x"
+    ditto -x -k "$O/frodhes-plugin-macos.zip" "$S/z"
+    for x in CLAP:clap VST3:vst3 Components:component; do
+        d=${x%%:*}; e=${x#*:}
+        diff -r "$S/z/Frodhes/$d/Frodhes.$e" "$S/x/$e.pkg/Payload/Frodhes.$e" ||
+            die "Frodhes.$e: the .pkg and the zip hold different bundles"
+    done
     rm -rf "$S"
     ls -l "$O/frodhes-plugin-macos.pkg" "$O/frodhes-plugin-macos.zip"
 }

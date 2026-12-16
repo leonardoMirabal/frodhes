@@ -215,7 +215,9 @@ year) on the maintainer's own Apple account, so it is not set up yet. When it is
 4. For releases, add the repository secrets `MACOS_DEVID_P12_BASE64` (`base64 -i devid.p12`),
    `MACOS_DEVID_P12_PASSWORD`, `MACOS_SIGN_ID`, `MACOS_INSTALLER_ID`, `MACOS_NOTARY_APPLE_ID`, `MACOS_NOTARY_TEAM_ID`
    and `MACOS_NOTARY_APP_PASSWORD`. release.yml's job `plugin` then signs and notarizes (plugin.yml's step
-   "Developer ID"); without them it stays ad hoc and says so in the log.
+   "Developer ID"), and so does the plugin check of a PR from a `release-*` branch, so the tag repeats a signed run
+   that already passed; without them it stays ad hoc and says so in the log. The bundles are stapled before the
+   `.pkg` takes its copy, and `tools/plugin_pack.sh` fails when the `.pkg` and the zip hold different bundles.
 5. Check a signed package: `pkgutil --check-signature frodhes-plugin-macos.pkg`, `spctl -a -vv -t install
    frodhes-plugin-macos.pkg`, `codesign -dv --verbose=4 Frodhes.component`, `xcrun stapler validate`.
 

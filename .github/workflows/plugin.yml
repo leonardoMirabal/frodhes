@@ -5,7 +5,7 @@ name: plugin
 # (workflow_call, with the tag's version) and attaches the packages afterwards (job plugin-release there).
 #   macos     universal (arm64 + x86_64, macOS 11): make plugin, make test-plugin (the coroutine, the headless host's
 #             selftest, the parameter table, a quick Gate D), the .pkg and the .zip (ad-hoc signed; Developer ID and
-#             notarization only when release.yml asks and the secrets exist), the .pkg installed with installer(8)
+#             notarization when release.yml asks or on a release-* branch's PR, and the secrets exist), the .pkg installed with installer(8)
 #             into the runner's home, then clap-validator, pluginval (strictness 10) and auval -strict on it
 #   windows   x64 with clang-cl + lld-link and the static CRT (the same toolchain file as the cross build from macOS,
 #             tools/plugin_win.sh), the zip, the dependency check, the coroutine (fibers), the window's controller and
@@ -17,7 +17,7 @@ name: plugin
 # Every job's packages are its artifact (plugin-macos, plugin-windows, plugin-linux-<arch>).
 on:
   pull_request:
-    paths: ['plugin/**', 'firmware/src/**', 'firmware/gen/**', 'web/web_hal.c', 'tools/plugin_*', 'tools/gate_d.py',
+    paths: ['docs/releases/**', 'plugin/**', 'firmware/src/**', 'firmware/gen/**', 'web/web_hal.c', 'tools/plugin_*', 'tools/gate_d.py',
             'tools/gen_plugin_params.py', 'tools/gate_m.py', 'tests/baselines/**', 'Makefile', 'LICENSE', 'LICENSES/**', '.github/workflows/plugin.yml']
   push:
     branches: [main]
@@ -76,10 +76,12 @@ jobs:
         run: make plugin
       - name: tests (coroutine, headless host selftest, parameter table, quick Gate D)
         run: make test-plugin PY=python3
-      # ---- Developer ID signing (docs/PLUGIN.md "Signing"): only for release.yml, only with every secret present.
-      # Without them the bundles are signed ad hoc and the .pkg is unsigned (the documented default).
-      - name: Developer ID (release only, when the secrets exist)
-        if: ${{ inputs.sign }}
+      # ---- Developer ID signing (docs/PLUGIN.md "Signing"): for release.yml and for a release-* branch's PR (the release
+      # PR runs the tag's signed + notarized path, so the tag meets nothing new: v0.9.20's tag was the first run of
+      # it and failed), only with every secret present. Without them the bundles are signed ad hoc and the .pkg is
+      # unsigned (the documented default).
+      - name: Developer ID (release and release PRs, when the secrets exist)
+        if: ${{ inputs.sign || startsWith(github.head_ref, 'release-') }}
         env:
           P12: ${{ secrets.MACOS_DEVID_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MACOS_DEVID_P12_PASSWORD }}
