@@ -52,6 +52,20 @@ def test_plugin_asset_sh(tmp_path, line, have, code, attached):
     assert got == sorted(f for p in attached for f in NAMES[p])
 
 
+def test_release_pr_runs_the_tags_signed_path():
+    # v0.9.20: the signed + notarized macOS path ran for the first time on the tag and failed (the .pkg's bundles were
+    # not stapled, the zip's were). A release-* branch's PR now signs and notarizes as the tag does, and the pack
+    # script stops when the .pkg and the zip differ.
+    wf = yaml.safe_load(open(os.path.join(WF, "plugin.yml")))
+    assert "docs/releases/**" in wf[True]["pull_request"]["paths"]
+    dev = [st for st in wf["jobs"]["macos"]["steps"] if st.get("name", "").startswith("Developer ID")]
+    assert len(dev) == 1 and "startsWith(github.head_ref, 'release-')" in dev[0]["if"] and "inputs.sign" in dev[0]["if"]
+    pack = open(os.path.join(ROOT, "tools", "plugin_pack.sh")).read()
+    mac = pack[pack.index("macos() {"):pack.index("windows() {")]
+    assert mac.index('stapler staple "$S/Frodhes/$x"') < mac.index("pkgbuild --analyze")
+    assert "the .pkg and the zip hold different bundles" in mac
+
+
 def test_plugin_workflow_artifacts_are_the_fixed_names():
     wf = yaml.safe_load(open(os.path.join(WF, "plugin.yml")))
     on = wf[True]
