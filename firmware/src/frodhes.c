@@ -337,7 +337,7 @@ static uint32_t smk_btn_leds;                   /* the SMK's own buttons' LEDs (
  * first chunk). 46-51 one block's own values, not maxima: the block whose app_audio ended latest since the block's
  * start (46, that end) and in it 47 core 0's voices done @, 48 core 0's voice time, 49 its eng_begin, 50 core 1's last
  * frame done @, 51 the blocks since the last Program Change (presets.c preset_load; a count, not us) */
-#define PROF_NST 66u                            /* (+ 52-55, FR_LAT_TAIL: core 1's ranges per block: 52 the tail's
+#define PROF_NST 74u                            /* (+ 52-55, FR_LAT_TAIL: core 1's ranges per block: 52 the tail's
                                                  * summed, 53 the others' summed, 54 the calls (a count x 24), 55
                                                  * fx_pre_c; 56-65 FR_LAT_TAIL + C1_PRE_C0, core 0's wait at an
                                                  * interrupt's end (lat_wait_help): 56 the most it noticed core 1's
@@ -346,7 +346,12 @@ static uint32_t smk_btn_leds;                   /* the SMK's own buttons' LEDs (
                                                  * whole, 60 its voices done @, 61 its wait, 62 its late notice, 63 its
                                                  * fronts, 64 its wait for the last tail (lat_head), 65 which (24: the
                                                  * block's first, 48 its second)) */
-static volatile uint32_t lat_pf_sent;               /* core 1: its frames sent done, at (c1_stream_step) */
+static volatile uint32_t lat_pf_sent;
+/* (66-73: the block's first interrupt with the longest whole: core 1's last tail done @ (0: before the block's start),
+ * chunk 0 ready @, core 1 on it @, done @, chunk 1 ready @, frames sent done @, chunk 1's front on core 0 (24), the
+ * whole) */
+static volatile uint32_t lat_pf_tle, lat_pf_c0s, lat_pf_c0e, lat_pf_c1e;
+static uint32_t lat_pf_r32, lat_pf_r64, lat_pf_tk;               /* core 1: its frames sent done, at (c1_stream_step) */
 static uint32_t lat_pf_w, lat_pf_ov, lat_pf_fr, lat_pf_hw, lat_pf_vd;   /* core 0: this interrupt's (items 56-58, 64) */
 static volatile uint32_t c1_pf_t0;
 static volatile uint32_t c1_pf_d22;                 /* core 1: this block's item 22 (the snapshot's 50) */
@@ -604,9 +609,14 @@ static int c1_stream_step(void)                 /* the frames ready, not done: t
 #if defined(C1PF_ON)
     {
         static uint32_t s_t, s_o, s_k;
-        uint32_t a0 = fm1_ticks();
+        uint32_t a0 = fm1_ticks(), a1;
+        if (!o) lat_pf_c0s = a0;
         fx_process(c1_job.mono, o < fxc_ce - FR_LAT_TAIL ? lat_ob : lat_sb, n);
-        a0 = fm1_ticks() - a0;
+        a1 = fm1_ticks();
+        if (fxc_ce == 128u && r == 32u) lat_pf_c0e = a1;
+        if (fxc_ce == 128u && r == 64u) lat_pf_c1e = a1;
+        if (r == n) lat_pf_tle = a1;
+        a0 = a1 - a0;
         if (!o) s_t = s_o = s_k = 0;
         if (o < fxc_ce - FR_LAT_TAIL) s_o += a0; else s_t += a0;
         s_k++;
@@ -990,6 +1000,30 @@ static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_
     fxc_ce = e;                                 /* (core 1's job stops there; fx.c's gate) */
     fr_c1_sync();
 }
+#if defined(C1PF_ON)
+static __attribute__((noinline)) void lat_pf_rdy(uint32_t r)   /* (items 67 / 70: chunks 0 / 1 ready, at) */
+{
+    if (r == 32u) lat_pf_r32 = fm1_ticks();
+    if (r == 64u) lat_pf_r64 = fm1_ticks();
+}
+static __attribute__((noinline)) void lat_pf_snap(uint32_t o, uint32_t t0)   /* (out of app_audio: its pin) */
+{   /* the snapshot (items 59-65): the longest interrupt's parts */
+        uint32_t wh = fm1_ticks() - t0;
+        if (wh > prof_st_max[59]) {
+            prof_st_max[59] = wh; prof_st_max[60] = lat_pf_vd; prof_st_max[61] = lat_pf_w; prof_st_max[62] = lat_pf_ov;
+            prof_st_max[63] = lat_pf_fr; prof_st_max[64] = lat_pf_hw; prof_st_max[65] = o ? 48u : 24u;
+        }
+        if (!o && wh > prof_st_max[73]) {
+#define LAT_PF_AT(x) ((x) - t0 < 0x80000000u ? (x) - t0 : 0u)
+            prof_st_max[73] = wh; prof_st_max[66] = LAT_PF_AT(lat_pf_tle); prof_st_max[67] = LAT_PF_AT(lat_pf_r32);
+            prof_st_max[68] = LAT_PF_AT(lat_pf_c0s); prof_st_max[69] = LAT_PF_AT(lat_pf_c0e);
+            prof_st_max[70] = LAT_PF_AT(lat_pf_r64); prof_st_max[71] = LAT_PF_AT(lat_pf_c1e); prof_st_max[72] = lat_pf_tk;
+#undef LAT_PF_AT
+        }
+        if (!o) lat_pf_tk = 0;
+        lat_pf_vd = lat_pf_w = lat_pf_ov = lat_pf_fr = lat_pf_hw = 0;
+}
+#endif
 static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
 {
     uint32_t o = lat_o, e = o + n, j, k = LAT_LB / C1_SUB, solo = 0, d;
@@ -1057,12 +1091,20 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
                  * itself when core 1 is still on the chunk before (c1_front_take): core 1's path there (the last
                  * block's tail, the block-start work, then these frames) is the interrupt's longer one when the
                  * effects run heavy; core 0's has the room */
-                if (!o && j && j + k <= e - FR_LAT_TAIL && c1_front_take(j / k, k)) fxf_chunk(c1_mono, j, j + k, LAT_LB);
+                if (!o && j && j + k <= e - FR_LAT_TAIL && c1_front_take(j / k, k)) {
+                    fxf_chunk(c1_mono, j, j + k, LAT_LB);
+#if defined(C1PF_ON)
+                    lat_pf_tk = 24u;
+#endif
+                }
 #endif
                 fr_c1_sync();
 #if FR_LAT_TAIL && C1_PRE_C0
                 c1_rdy = j + k < e - FR_LAT_TAIL ? j + k : e - FR_LAT_TAIL;   /* core 1: these frames are ready (the
                                                  * tail's: lat_wait_help) */
+#if defined(C1PF_ON)
+                if (!o) lat_pf_rdy(j + k);
+#endif
 #else
                 c1_rdy = j + k;                 /* core 1: these frames are ready */
 #endif
@@ -1139,14 +1181,7 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
     if (us > prof_max_us) prof_max_us = us;
 #if defined(C1PF_ON)
     C1PF(o ? 22u : 20u, fm1_ticks() - t0);      /* (C1_PROF: this interrupt's whole, the block's first / a later one) */
-    {   /* the snapshot (items 59-65): the longest interrupt's parts */
-        uint32_t wh = fm1_ticks() - t0;
-        if (wh > prof_st_max[59]) {
-            prof_st_max[59] = wh; prof_st_max[60] = lat_pf_vd; prof_st_max[61] = lat_pf_w; prof_st_max[62] = lat_pf_ov;
-            prof_st_max[63] = lat_pf_fr; prof_st_max[64] = lat_pf_hw; prof_st_max[65] = o ? 48u : 24u;
-        }
-        lat_pf_vd = lat_pf_w = lat_pf_ov = lat_pf_fr = lat_pf_hw = 0;
-    }
+    lat_pf_snap(o, t0);                         /* (the snapshot, items 59-73) */
 #endif
     prof_over = us > LAT_SHED_US ? prof_over + 1u : 0u;   /* (two interrupts over 5.0 ms x n / 256: shed a voice) */
     if (prof_over >= 2u) { eng_shed_req = 1; prof_over = 0; }
