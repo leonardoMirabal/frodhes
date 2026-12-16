@@ -337,9 +337,17 @@ static uint32_t smk_btn_leds;                   /* the SMK's own buttons' LEDs (
  * first chunk). 46-51 one block's own values, not maxima: the block whose app_audio ended latest since the block's
  * start (46, that end) and in it 47 core 0's voices done @, 48 core 0's voice time, 49 its eng_begin, 50 core 1's last
  * frame done @, 51 the blocks since the last Program Change (presets.c preset_load; a count, not us) */
-#define PROF_NST 56u                            /* (+ 52-55, FR_LAT_TAIL: core 1's ranges per block: 52 the tail's
+#define PROF_NST 66u                            /* (+ 52-55, FR_LAT_TAIL: core 1's ranges per block: 52 the tail's
                                                  * summed, 53 the others' summed, 54 the calls (a count x 24), 55
-                                                 * fx_pre_c) */
+                                                 * fx_pre_c; 56-65 FR_LAT_TAIL + C1_PRE_C0, core 0's wait at an
+                                                 * interrupt's end (lat_wait_help): 56 the most it noticed core 1's
+                                                 * frames sent late (in a front of its own), 57 its wait, 58 its fronts;
+                                                 * the interrupt with the longest whole since the last read: 59 that
+                                                 * whole, 60 its voices done @, 61 its wait, 62 its late notice, 63 its
+                                                 * fronts, 64 its wait for the last tail (lat_head), 65 which (24: the
+                                                 * block's first, 48 its second)) */
+static volatile uint32_t lat_pf_sent;               /* core 1: its frames sent done, at (c1_stream_step) */
+static uint32_t lat_pf_w, lat_pf_ov, lat_pf_fr, lat_pf_hw, lat_pf_vd;   /* core 0: this interrupt's (items 56-58, 64) */
 static volatile uint32_t c1_pf_t0;
 static volatile uint32_t c1_pf_d22;                 /* core 1: this block's item 22 (the snapshot's 50) */
 static volatile uint8_t c1_pf_pc;                   /* the main loop: a Program Change was loaded (preset_load) */
@@ -633,6 +641,9 @@ static int c1_stream_step(void)                 /* the frames ready, not done: t
     fr_c1_sync();
     c1_fxd = r;
     fr_c1_sync();
+#if defined(C1PF_ON) && FR_LAT && FR_LAT_TAIL
+    if (r == fxc_ce - FR_LAT_TAIL) lat_pf_sent = fm1_ticks();
+#endif
     return 1;
 }
 #if defined(FR_FAULT) && FR_C1 && !defined(DINGHY_HOST)
@@ -875,13 +886,33 @@ static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent d
 {
     const uint32_t want = e - FR_LAT_TAIL, k = LAT_LB / C1_SUB;
     uint32_t t0 = fm1_ticks(), t = want, r = 0;
+#if defined(C1PF_ON)
+    uint32_t pf_fr = 0, pf_a;
+    lat_pf_sent = 0;
+#endif
     for (;;) {
         fr_c1_sync();
         if (c1_fxd >= want) { fr_c1_sync(); if (c1_fxd >= want) { r = 1; break; } }   /* (twice, as c1_stream_step) */
         if (!fr_c1_busy() || fm1_ticks() - t0 > us * FM1_TICKS_PER_US) break;
-        if (t < want + LAT_HELP * k && t < e && fxf_rd() == t) { fxf_chunk(c1_mono, t, t + k, LAT_LB); t += k; }
+        if (t < want + LAT_HELP * k && t < e && fxf_rd() == t) {
+#if defined(C1PF_ON)
+            pf_a = fm1_ticks();
+#endif
+            fxf_chunk(c1_mono, t, t + k, LAT_LB); t += k;
+#if defined(C1PF_ON)
+            pf_fr += fm1_ticks() - pf_a;
+#endif
+        }
         else fr_c1_pause();
     }
+#if defined(C1PF_ON)
+    {
+        uint32_t now = fm1_ticks(), sent = lat_pf_sent;
+        lat_pf_w = now - t0; lat_pf_fr = pf_fr;
+        lat_pf_ov = r && sent && now - sent < lat_pf_w ? now - sent : 0u;
+        C1PF(56, lat_pf_ov); C1PF(57, lat_pf_w); C1PF(58, lat_pf_fr);
+    }
+#endif
     fr_c1_sync();
     c1_rdy = e;                                 /* core 1: the tail's frames too */
     fr_c1_sync();
@@ -914,8 +945,14 @@ static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_
         lat_pend = 0;
 #ifndef DINGHY_HOST
         {
+#if defined(C1PF_ON)
+            uint32_t hw0 = fm1_ticks();
+#endif
             int r = fr_c1_wait_us(LAT_DEADLINE_US);   /* (0: done; -1: late, core 1 held: core 0 below) */
             (void)r;
+#if defined(C1PF_ON)
+            lat_pf_hw = fm1_ticks() - hw0;
+#endif
         }
 #else
         while (c1_fxd < lat_pe) c1_stream_step();   /* (the host twin: core 1's rest) */
@@ -1027,6 +1064,7 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         }
 #if defined(C1PF_ON)
         C1PF(o ? 21u : 16u, fm1_ticks() - t0);  /* (C1_PROF: core 0's voices done, the block's first interrupt / a later one) */
+        lat_pf_vd = fm1_ticks() - t0;
 #endif
 #if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
         if (e == LAT_LB) host_race_check();
@@ -1091,6 +1129,14 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
     if (us > prof_max_us) prof_max_us = us;
 #if defined(C1PF_ON)
     C1PF(o ? 22u : 20u, fm1_ticks() - t0);      /* (C1_PROF: this interrupt's whole, the block's first / a later one) */
+    {   /* the snapshot (items 59-65): the longest interrupt's parts */
+        uint32_t wh = fm1_ticks() - t0;
+        if (wh > prof_st_max[59]) {
+            prof_st_max[59] = wh; prof_st_max[60] = lat_pf_vd; prof_st_max[61] = lat_pf_w; prof_st_max[62] = lat_pf_ov;
+            prof_st_max[63] = lat_pf_fr; prof_st_max[64] = lat_pf_hw; prof_st_max[65] = o ? 48u : 24u;
+        }
+        lat_pf_vd = lat_pf_w = lat_pf_ov = lat_pf_fr = lat_pf_hw = 0;
+    }
 #endif
     prof_over = us > LAT_SHED_US ? prof_over + 1u : 0u;   /* (two interrupts over 5.0 ms x n / 256: shed a voice) */
     if (prof_over >= 2u) { eng_shed_req = 1; prof_over = 0; }
