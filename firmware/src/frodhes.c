@@ -823,7 +823,7 @@ static void lat_fx(uint32_t o, uint32_t e)      /* core 0: the effects of frames
  * addresses. tools/build.py: the hot functions' start and end symbols. The risk to measure: core 1's flash reads in
  * that window share the flash with core 0's eng_begin and chunk 0 (DLY_PRE's reads there slowed core 0's voices) */
 #ifndef C1_WARM
-#define C1_WARM 255
+#define C1_WARM 0                              /* (off: its flash reads slowed core 0 on the FM-1, 2026-12-16) */
 #endif
 #define C1W_SPANS(X) X(fx_process, fx_process) X(cmp_gr_at, xf_post_c) X(eq_df1, fx_eq) X(drv_blend, fx_drive_types) \
     X(fx_trem_amp, fx_trem_k) X(wah_sub, ph_glide) X(fx_spread, fx_out) X(dly_wstep, dly_fade_a) X(dly_rd_c, dly_rd_c) \
@@ -957,8 +957,9 @@ static void lat_gate_pub(void)                  /* core 0: the gate's engine and
 #define LAT_TAKE 1                              /* (app_audio: chunk 1's front on core 0 when core 1 is behind) */
 #endif
 #ifndef LAT_EARLY
-#define LAT_EARLY 1                             /* (app_audio: the block's job handed over at its first interrupt's
-                                                 * start, before chunk 0's voices, when the last tail is over) */
+#define LAT_EARLY 0                             /* (app_audio: the block's job handed over at its first interrupt's
+                                                 * start, before chunk 0's voices, when the last tail is over. Off:
+                                                 * it slowed core 0 on the FM-1, 2026-12-16) */
 #endif
 #ifndef DINGHY_HOST
 static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent done (1), or not in time (0) */

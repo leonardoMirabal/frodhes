@@ -186,8 +186,8 @@ fx_pd_slow    # (2026-12-16 b: the pre-delay's fill / tap fade, noinline: out of
 fx_blk_pre    # (2026-12-16 c: the effects' block start, core 1 at its job's start, before chunk 0's voices are in:
 drv_tsh8_blk  # fx.c fxb; in the padding's room, as the other parts, each after the function it came out of or
 fx_trem_blk   # in a padding's room)
-lat_start
-lat_early
+lat_start     # (2026-12-16 e: lat_early out with LAT_EARLY 0; the code after it moved up by its size, the layout
+              # the FM-1 measured best: 0 reads over 2400 on row 277 with the PC storm)
 +198  # (2026-12-16 d: 206 - 8, fx_blk_pre 8 B bigger (C1_WARM). 2026-12-16 b: 736 + 228 - fx_pd_slow (204): fx_process 228 B smaller and fx_pd_slow in its room: c1_fx_job and after where 372bc96c had them. 2026-12-16: 6 + 4828 - 4098: fx_process's rare branches after its hot path (FX_UNL), fx_reset_state out of it (in the +1594 below); its tables in RAM. 2026-11-15: rq_in's one argument less: 6 B smaller; the padding keeps the code after it where 0.9.12's storm passes measured it)
 c1_fx_job
 c1_lat_job
