@@ -834,6 +834,8 @@ def test_after_merge_allows_host_tests_after_the_release_commit(tree, monkeypatc
     rel.main(["0.9.3", "--after-merge", "--no-emulator", "--yes"])
     assert "git tag -a v0.9.3 -m Frodhes 0.9.3" in calls and "./build.sh --c1 --release 0.9.3" in calls
     assert not rel.release_infra("tools/build.py") and not rel.release_infra("firmware/src/ext_vel.h")
+    assert rel.release_infra("tools/plugin_pack.sh") and rel.release_infra("docs/PLUGIN.md")   # packaging, no code
+    assert not rel.release_infra("plugin/src/bridge.c") and not rel.release_infra("docs/MANUAL.md")
 
 
 def test_after_merge_needs_a_version():

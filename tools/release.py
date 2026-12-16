@@ -1329,12 +1329,16 @@ RELEASE_INFRA = (".github/workflows/", "tools/ci_gate.sh", "tools/release.py", "
 # v0.9.17: a CI fix after the release commit touched only host tests and tools no build reads (the release PR's CI
 # runs them; step 3 still rebuilds every package and checks its sha256)
 HOST_TEST_ONLY = ("tests/", "tools/test_map.py", "tools/gen_ext_vel.py")
+# v0.9.20: the plugin's packaging (signing, notarizing, the .pkg and the zip) and its signing notes changed after the
+# release commit; they build no code, and plugin.yml packs, installs, validates and compares the packages on the PR
+# and again on the tag (release-* PRs: Developer ID + notarization, as the tag)
+PACKAGING = ("tools/plugin_pack.sh", "docs/PLUGIN.md")
 
 
 def release_infra(path):
     """a file of the release machinery (workflows, the ci gate, this tool and their tests) or a host test / a tool no
     build reads: changing it after the release commit changes nothing that ships, and --after-merge's step 3 still rebuilds and checks every sha256"""
-    return path.startswith(RELEASE_INFRA + HOST_TEST_ONLY)
+    return path.startswith(RELEASE_INFRA + HOST_TEST_ONLY + PACKAGING)
 
 
 CI_NEED = ("host", "mpc")   # ci.yml's jobs that must succeed (tools/ci_gate.sh's CI_GATE_JOBS)
