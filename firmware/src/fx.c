@@ -2983,10 +2983,16 @@ static void fxf_chunk(const int32_t *mono, uint32_t o, uint32_t e, uint32_t n)  
 /* the block's start work (fxb above), before its first chunk: core 1 at its job's start (frodhes.c c1_lat_job), in the
  * effects' order (each part reads only what the parts before it leave). Not on CC 10's block (fx_reset_req: it all at
  * the first chunk) */
+#if !defined(DINGHY_HOST) && defined(__PI32V2__)
+static void c1_warm_blk(uint32_t on);                  /* (frodhes.c C1_WARM: the block's reads ahead) */
+#define C1_WARM_BLK(on) c1_warm_blk(on)
+#else
+#define C1_WARM_BLK(on) ((void)0)
+#endif
 static __attribute__((noinline)) void fx_blk_pre(uint32_t n)
 {
     fx_pre_c();                                        /* (the block before's leftovers) */
-    if (fxb || fx_reset_req) return;
+    if (fxb || fx_reset_req) { C1_WARM_BLK(0u); return; }
     if (dly_rst) dly_clear_step();
     if (!fx_p[FXP_RAW]) {                              /* (FXP_RAW: no effect runs) */
         fx_eq_blk();
@@ -2997,6 +3003,7 @@ static __attribute__((noinline)) void fx_blk_pre(uint32_t n)
         fx_reverb_blk();
     }
     fxb = 1;
+    C1_WARM_BLK(1u);
 }
 #endif
 FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_t n)   /* (into app_audio, as it always was: the 0.9.3 delay fix took it over the inliner's limit, and the mode loop moved) */

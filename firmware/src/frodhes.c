@@ -813,16 +813,77 @@ static void lat_fx(uint32_t o, uint32_t e)      /* core 0: the effects of frames
 #endif
     c1_fxd = e;
 }
+#if !defined(DINGHY_HOST) && defined(__PI32V2__)
+/* C1_WARM (the FM-1's two-core build): in the block's first job, while core 1 waits for chunk 0's frames, it reads
+ * ahead through the flash cache the code of its first pass over the block (chunk 0: every effect's code on a cold
+ * cache, ~600 flash lines at ~0.7 us each): one load per 32-byte line, 4 lines a step between its checks for the
+ * frames, until chunk 0's first frames are done. The spans (c1w.t: hot functions, c1_hot.txt) in chunk 0's order;
+ * the effects switched off skipped. A read changes nothing but the cache: the same integers. C1_WARM: its budget, 8
+ * lines a unit (0 off, 255 all); a .data byte, so the builds A/B'd on the FM-1 have the same code at the same
+ * addresses. tools/build.py: the hot functions' start and end symbols. The risk to measure: core 1's flash reads in
+ * that window share the flash with core 0's eng_begin and chunk 0 (DLY_PRE's reads there slowed core 0's voices) */
+#ifndef C1_WARM
+#define C1_WARM 255
+#endif
+#define C1W_SPANS(X) X(fx_process, fx_process) X(cmp_gr_at, xf_post_c) X(eq_df1, fx_eq) X(drv_blend, fx_drive_types) \
+    X(fx_trem_amp, fx_trem_k) X(wah_sub, ph_glide) X(fx_spread, fx_out) X(dly_wstep, dly_fade_a) X(dly_rd_c, dly_rd_c) \
+    X(rq_in, rev_hqh_run) X(rqh_dif, rqh_mix8) X(rv_send_ramp, rev_plate_run) X(pl_in, pl_taps_ms) \
+    X(rev_inf_run, rev_inf_run) X(rq_ret, rq_ret) X(ri_input, ri_mix) X(fx_width, fx_width)
+#define C1W_SYM(a, e) extern const char __hot_##a[], __hot_end_##e[];
+#define C1W_ROW(a, e) __hot_##a, __hot_end_##e,
+C1W_SPANS(C1W_SYM)
+static __attribute__((section(".data.c1_warm"))) struct {   /* (RAM, its own section: no table in flash moves, and
+                                                 * clang's global merging leaves it out, so no other code changes) */
+    const char *t[2u * 17u];                    /* the spans: start, end */
+    uintptr_t a, e;                             /* the span being read: its next line, its end */
+    uint32_t m, l, i;                           /* this block: its spans (a bit each), the lines left, the next span */
+    volatile uint8_t budget;                    /* C1_WARM */
+} c1w = { { C1W_SPANS(C1W_ROW) }, 0, 0, 0, 0, 0, C1_WARM };
+#define C1W_N 17u
+static __attribute__((noinline)) void c1_warm_blk(uint32_t on)   /* fx.c fx_blk_pre: this block's spans (on: its
+                                                 * latches done there) */
+{
+    uint32_t m = 1u | 2u | 4u | 16u | 64u | 1u << 16, t = (uint32_t)fx_p[FXP_RV_TYPE];   /* (fx_process, COMP's and
+                                                 * the crossfades', EQ, TREM, OUT, WIDTH: each from its switch only, so
+                                                 * this reads no effect's state; a tail switched off: not read ahead) */
+    if (fx_p[FXP_DRV_SW]) m |= 8u;
+    if (fx_p[FXP_PH_SW] || fx_p[FXP_TW_SW] == 2) m |= 32u;
+    if (fx_p[FXP_DL_SW]) m |= 3u << 7;
+    if (t >= RV_N) t = RV_HALL;
+    if (t && fx_p[FXP_RV_DEPTH]) m |= 1u << 14 | (t == RV_HALL ? 3u << 9 : t == RV_PLATE ? 3u << 11 : 5u << 13);
+    c1w.m = on && !fx_p[FXP_RAW] ? m : 0u;
+    c1w.l = 8u * c1w.budget; c1w.i = 0; c1w.a = c1w.e = 0;
+}
+static __attribute__((noinline)) int c1_warm_step(void)   /* 1: a step done; 0: none left this block */
+{
+    uint32_t k;
+    if (c1_fxd) return 0;                       /* (chunk 0 done: its pass ran) */
+    while (c1w.a >= c1w.e) {
+        while (c1w.i < C1W_N && !(c1w.m >> c1w.i & 1u)) c1w.i++;
+        if (!c1w.l || c1w.i >= C1W_N) return 0;
+        c1w.a = (uintptr_t)c1w.t[2u * c1w.i] & ~(uintptr_t)31u; c1w.e = (uintptr_t)c1w.t[2u * c1w.i + 1u];
+        c1w.i++;
+    }
+    for (k = 0; k < 4u && c1w.a < c1w.e && c1w.l; k++, c1w.a += 32u, c1w.l--) {
+        uint32_t v = *(const uint32_t *)c1w.a;  /* (the line in; HAL_KEEP_REG: the load stays) */
+        HAL_KEEP_REG(v);
+    }
+    return 1;
+}
+#define C1_WARM_STEP() c1_warm_step()
+#else
+#define C1_WARM_STEP() 0
+#endif
 #if DLY_PRE
 /* core 1 waiting for core 0's frames in the block's second job: the delay's reads ahead of its frames (fx.c
  * dly_pre_step). Not in the first job: its waits overlap core 0's longest interrupt (eng_begin's, the whole ISR's
  * worst: hil_c1_soak whole_us), and core 1's reads there slowed core 0's voices */
 static int c1_dly_step(void)
 {
-    return fxc_ce == LAT_LB && dly_pre_step();
+    return fxc_ce == LAT_LB ? dly_pre_step() : C1_WARM_STEP();   /* (the first job: C1_WARM's reads ahead) */
 }
 #else
-#define c1_dly_step() 0
+#define c1_dly_step() C1_WARM_STEP()
 #endif
 static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 {
