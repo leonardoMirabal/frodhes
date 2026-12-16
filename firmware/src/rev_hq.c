@@ -170,6 +170,19 @@ static FX_RAM __attribute__((noinline)) void rq_ret(int32_t *L, int32_t *R, int3
         R[j] += m - s;
     }
 }
+/* fx_reverb's fade step (a TYPE change, or MIX at 0 with a tail): out of its hot path (noinline: the lines core 1
+ * reads every pass; the same integers). Returns act */
+__attribute__((noinline)) static int32_t rv_fade_step(void)
+{
+    int32_t g = (int32_t)rv_fade << 12, act = 0;
+    uint32_t i;
+    for (i = 0; i < RQ_NC; i++) {
+        g -= 4096 / (int32_t)RQ_NC;
+        act |= rv_m[i] | rv_s[i];
+        if (rv_fade) { rv_m[i] = mul15(rv_m[i], g); rv_s[i] = mul15(rv_s[i], g); }
+    }
+    return rv_fade ? 1 : act;
+}
 #if FR_CHUNK
 /* fx_reverb for a chunk (fx.c fxc_o / fxc_e): the settings, MIX's send and return at the first chunk, the control
  * blocks of the chunk */
@@ -178,7 +191,7 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
     static int32_t v, tgt, zv, sendn, sendo, size, dv, lcv, off, damp, rko, rq, vl, skn, sko, rest, dryt;
     static uint32_t pd;
     static int quiet;
-    uint32_t sb, i, j;
+    uint32_t sb, j;
     if (FXC_1) {
         int32_t tv;
         v = fx_p[FXP_RV_DEPTH]; tgt = fx_p[FXP_RV_TYPE]; zv = fx_p[FXP_RV_SIZE];
@@ -275,13 +288,7 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
         if (FX_UNL(cur && (rv_fade || !send))) {               /* (the step before each sample: the fade ends at 0, as
                                                         * rev_types.c's; it ended at 1/256, then a step to the new
                                                         * TYPE's empty start) */
-            int32_t g = (int32_t)rv_fade << 12;
-            for (i = 0; i < RQ_NC; i++) {
-                g -= 4096 / (int32_t)RQ_NC;
-                act |= rv_m[i] | rv_s[i];
-                if (rv_fade) { rv_m[i] = mul15(rv_m[i], g); rv_s[i] = mul15(rv_s[i], g); }
-            }
-            if (rv_fade) act = 1;
+            act = FR_FAR(rv_fade_step)();               /* (act was 0 here) */
         }
         if (cur) FR_FAR(rq_ret)(L + sb, R + sb, rk);
         if (rv_fade && !--rv_fade) {

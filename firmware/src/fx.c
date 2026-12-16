@@ -70,25 +70,26 @@ static int16_t fx_sine_r[1025] POOL;
 static int16_t fx_tanh_r[257] POOL;
 static uint16_t fx_log2f_r[256] POOL, fx_exp2f_r[256] POOL, fx_cmp_atk_r[128] POOL;   /* (not FX_CMP_REL: a uint8_t array in RAM
                                                  * aliases every store; fx_process grew 74 B) */
-static uint32_t fx_wah_f_r[64] POOL;
+static uint32_t fx_wah_f_r[64] POOL, fx_lfo_inc_r[128] POOL;
 static void fx_tab_ram2(void);                  /* (fx.c's own: LK_S, CMP_DTH, after them) */
 __attribute__((noinline)) static void fx_tab_ram(void)   /* (its own section: in c1_hot.txt's padding) */
 {
     memcpy(fx_sine_r, FX_SINE, sizeof fx_sine_r); memcpy(fx_tanh_r, FX_TANH, sizeof fx_tanh_r);
     memcpy(fx_log2f_r, FX_LOG2F, sizeof fx_log2f_r); memcpy(fx_exp2f_r, FX_EXP2F_O, sizeof fx_exp2f_r);
     memcpy(fx_cmp_atk_r, FX_CMP_ATK, sizeof fx_cmp_atk_r);
-    memcpy(fx_wah_f_r, FX_WAH_F, sizeof fx_wah_f_r);
+    memcpy(fx_wah_f_r, FX_WAH_F, sizeof fx_wah_f_r); memcpy(fx_lfo_inc_r, FX_LFO_INC, sizeof fx_lfo_inc_r);
     fx_tab_ram2();
 }
 _Static_assert(sizeof fx_sine_r == sizeof FX_SINE && sizeof fx_tanh_r == sizeof FX_TANH && sizeof fx_log2f_r == sizeof FX_LOG2F
                && sizeof fx_exp2f_r == sizeof FX_EXP2F_O && sizeof fx_cmp_atk_r == sizeof FX_CMP_ATK
-               && sizeof fx_wah_f_r == sizeof FX_WAH_F, "fx_tab_ram: a table's size");
+               && sizeof fx_wah_f_r == sizeof FX_WAH_F && sizeof fx_lfo_inc_r == sizeof FX_LFO_INC, "fx_tab_ram: a table's size");
 #define FX_SINE ((void)FX_SINE, fx_sine_r)
 #define FX_TANH ((void)FX_TANH, fx_tanh_r)
 #define FX_LOG2F ((void)FX_LOG2F, fx_log2f_r)
 #define FX_EXP2F_O ((void)FX_EXP2F_O, fx_exp2f_r)
 #define FX_CMP_ATK ((void)FX_CMP_ATK, fx_cmp_atk_r)
 #define FX_WAH_F ((void)FX_WAH_F, fx_wah_f_r)
+#define FX_LFO_INC ((void)FX_LFO_INC, fx_lfo_inc_r)
 #endif
 
 enum { FXP_DRIVE, FXP_TW_SW, FXP_TW_DEPTH, FXP_TW_RATE, FXP_TW_MODE, FXP_TW_SHAPE,
@@ -2367,6 +2368,25 @@ FR_RAM2 static __attribute__((noinline)) void rv_dry(int32_t *L, int32_t *R, uin
     }
     rv_dg = g;
 }
+/* fx_predelay's loop while the line fills or the tap moves (noinline: out of the hot path, the same integers) */
+__attribute__((noinline)) static void fx_pd_slow(int32_t *x, uint32_t tgt)
+{
+    uint32_t j;
+    for (j = 0; j < CTL; j++) {
+        int32_t a;
+        pd_buf[pd_w & (PD_LEN - 1u)] = x[j];
+        if (pd_fill < PD_LEN) pd_fill++;
+        a = pd_d < pd_fill ? pd_buf[(pd_w - pd_d) & (PD_LEN - 1u)] : 0;
+        if (pd_x) {                                     /* 256 samples from the old tap to the new one */
+            int32_t b = pd_d0 < pd_fill ? pd_buf[(pd_w - pd_d0) & (PD_LEN - 1u)] : 0;
+            a = b + (int32_t)(((int64_t)(a - b) * (int32_t)(pd_x << 7)) >> 15);
+            if (++pd_x > 256u) pd_x = 0;
+        }
+        x[j] = a;
+        pd_w++;
+    }
+    if (!pd_x && !pd_d && !tgt) pd_on = 0;              /* back at 0: no line */
+}
 static void fx_predelay(int32_t *x, uint32_t tgt)      /* one control block: x[] delayed by the tap */
 {
     uint32_t j;
@@ -2388,20 +2408,7 @@ static void fx_predelay(int32_t *x, uint32_t tgt)      /* one control block: x[]
         if (!pd_d && !tgt) pd_on = 0;                   /* back at 0: no line */
         return;
     }
-    for (j = 0; j < CTL; j++) {
-        int32_t a;
-        pd_buf[pd_w & (PD_LEN - 1u)] = x[j];
-        if (pd_fill < PD_LEN) pd_fill++;
-        a = pd_d < pd_fill ? pd_buf[(pd_w - pd_d) & (PD_LEN - 1u)] : 0;
-        if (FX_UNL(pd_x)) {                             /* 256 samples from the old tap to the new one */
-            int32_t b = pd_d0 < pd_fill ? pd_buf[(pd_w - pd_d0) & (PD_LEN - 1u)] : 0;
-            a = b + (int32_t)(((int64_t)(a - b) * (int32_t)(pd_x << 7)) >> 15);
-            if (++pd_x > 256u) pd_x = 0;
-        }
-        x[j] = a;
-        pd_w++;
-    }
-    if (!pd_x && !pd_d && !tgt) pd_on = 0;              /* back at 0: no line */
+    FR_FAR(fx_pd_slow)(x, tgt);                         /* (the line filling, the tap moving) */
 }
 /* the reverb's framework (rev_types.c, included after this file): the TYPE (OFF / HALL / PLATE / INFINITE), the send,
  * LOW CUT, the pre-delay, the dispatch to rev_hall or a kernel, the type-change fade and the return; its cost */

@@ -166,7 +166,8 @@ exp2_neg
 rev_locut
 rev_plate_run
 fx_process
-+736  # (2026-12-16: 6 + 4828 - 4098: fx_process's rare branches after its hot path (FX_UNL), fx_reset_state out of it (in the +1594 below); its tables in RAM. 2026-11-15: rq_in's one argument less: 6 B smaller; the padding keeps the code after it where 0.9.12's storm passes measured it)
+fx_pd_slow    # (2026-12-16 b: the pre-delay's fill / tap fade, noinline: out of fx_process's hot path, in its room)
++760  # (2026-12-16 b: 736 + 228 - fx_pd_slow (204): fx_process 228 B smaller and fx_pd_slow in its room: c1_fx_job and after where 372bc96c had them. 2026-12-16: 6 + 4828 - 4098: fx_process's rare branches after its hot path (FX_UNL), fx_reset_state out of it (in the +1594 below); its tables in RAM. 2026-11-15: rq_in's one argument less: 6 B smaller; the padding keeps the code after it where 0.9.12's storm passes measured it)
 c1_fx_job
 c1_lat_job
 fx_spread
@@ -197,11 +198,16 @@ eq_df1g
 fx_trem_x
 fx_tab_ram  # (2026-12-16: fx.c, once at boot (core 1's tables to RAM), and fx_reset_state (CC 10's reset, out of fx_process):
 fx_reset_state  # in the padding's room, so the rest of .text stays where it was, under the .rodata pin)
-+662  # (2026-12-16: 1594 - 24 - fx_tab_ram (238) - fx_reset_state (670): rev_inf_run 24 B bigger (its rare branches after its hot path, FX_UNL): rq_sqrt15 and rev_inf_run's start 24 B earlier, its end where it was. 2026-12-15: 2258 - 6 - 328 - 330: rq_sqrt15 and after where they were. 2026-11-15: its warm-up reads, 52 B more: the code after it one cache way (4096 B) on, so every
+rv_fade_step  # (2026-12-16 b: the reverb's TYPE fade step (fx_process) and INFINITE's gains (DECAY / SIZE moving:
+ri_gains      # rev_inf_run), noinline, out of their hot paths: in the padding's room; ri_ck, ri_young: INFINITE's damping
+ri_ck         # anew and a young ring's first rows, the same)
+ri_young
++372  # (2026-12-16 b: 662 - rv_fade_step (84) - ri_gains (82) - ri_ck (44) - ri_young (50) - fx_tab_ram 30 B bigger (FX_LFO_INC to RAM): rq_sqrt15 and rev_inf_run where 372bc96c had them. 2026-12-16: 1594 - 24 - fx_tab_ram (238) - fx_reset_state (670): rev_inf_run 24 B bigger (its rare branches after its hot path, FX_UNL): rq_sqrt15 and rev_inf_run's start 24 B earlier, its end where it was. 2026-12-15: 2258 - 6 - 328 - 330: rq_sqrt15 and after where they were. 2026-11-15: its warm-up reads, 52 B more: the code after it one cache way (4096 B) on, so every
        # line of it maps to the same set as on 0.9.12's storm passes; 4 KB of flash. 2026-12-03: less dly_rd_c and
        # dly_setup_c: rq_sqrt15 on where the FX_C1_SZ build measured it)
 rq_sqrt15
 rev_inf_run
++112  # (2026-12-16 b: rev_inf_run 112 B smaller (ri_gains, ri_ck, ri_young out of it): rq_ret and after where 372bc96c had them)
 rq_ret
 rqh_dif
 rqh_end

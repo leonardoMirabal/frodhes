@@ -320,7 +320,8 @@ FX_RAM __attribute__((noinline)) static void ri_xrows(int16_t *t, const int16_t 
 }
 
 /* the gains (Q14) for DECAY d (0..119: T60 4 .. 60 s, 4 x 15^(d / 119)) at the lines' lengths now */
-static inline __attribute__((always_inline)) void ri_gains(rev_inf_t *s, int32_t d)     /* (d down to RI_REL: 131072 + d x 2151 stays > 0) */
+__attribute__((noinline)) static void ri_gains(rev_inf_t *s, int32_t d)     /* (d down to RI_REL: 131072 + d x 2151 stays > 0; noinline:
+                                                                    * DECAY or SIZE moving only, out of rev_inf_run's hot path) */
 {
     /* 32768 / T60, less the loop's own losses measured in the 500 Hz .. 1 kHz octaves (the rounding, the lines'
      * allpasses: ~0.004 / s; tests/py/test_rev_types.py's T60) */
@@ -403,6 +404,21 @@ FX_RAM __attribute__((noinline)) static int32_t ri_mix(const int32_t *y, const i
     return act;
 }
 
+/* a line's damping anew (it moved), and the rows before a young ring's start: rev_inf_run's rare paths (noinline: out
+ * of its hot path, the lines core 1 reads every pass; the same integers) */
+__attribute__((noinline)) static void ri_ck(rev_inf_t *s, uint32_t k, int32_t ck)
+{
+    s->ckh[k] = ck;
+    s->ckf[k] = (rq_sqrt15(ck << 1) >> 1) + RI_CMINF;
+    s->ckf[k] = s->ckf[k] < RI_CKFMAX ? s->ckf[k] : RI_CKFMAX;
+}
+__attribute__((noinline)) static uint32_t ri_young(rev_inf_t *s, uint32_t k, uint32_t I)
+{
+    int32_t v = (int32_t)(I + 1u) - (int32_t)s->age;
+    uint32_t i, f = v <= 0 ? 0u : v >= (int32_t)RI_NB ? RI_NB : (uint32_t)v;
+    for (i = 0; i < f; i++) s->y[i][k] = 0;
+    return f;
+}
 /* one tank block: RI_NB samples of s->x in, the taps into mo / so */
 static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t *mo, int32_t *so, const rev_ctl_t *c, int32_t xi)
 {
@@ -440,7 +456,7 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
             }
         }
     }
-    if (ch || s->gdec != dec) { ri_gains(s, dec); s->gdec = dec; }
+    if (ch || s->gdec != dec) { FR_FAR(ri_gains)(s, dec); s->gdec = dec; }
     ct = c->freeze ? 0 : c->damp * RI_KD;
     s->c = s->c < ct ? (ct - s->c > 64 ? s->c + 64 : ct) : (s->c - ct > 64 ? s->c - 64 : ct);
     if (FX_UNL(c->damp != s->ikd)) {                    /* (the half rate's k, its pole's square root: the same time constant) */
@@ -475,9 +491,7 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
                                                          * kHz: the same time constant; made anew only as it moves; the
                                                          * least damping RI_CMINF on top: the half rate's RI_CMIN loss
                                                          * at 8 kHz) */
-            s->ckh[k] = ck;
-            s->ckf[k] = (rq_sqrt15(ck << 1) >> 1) + RI_CMINF;
-            s->ckf[k] = s->ckf[k] < RI_CKFMAX ? s->ckf[k] : RI_CKFMAX;
+            FR_FAR(ri_ck)(s, k, ck);
         }
         ck = s->ckf[k];
         if (!((k ^ s->rr) & RI_RRS) || !s->mI[k]) {       /* the read: every 4th block (LITE: 8th; 2.9 / 5.8 ms) */
@@ -506,11 +520,8 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
             }
         }
         I = s->mI[k];
-        if (FX_UNL(!s->full)) {                             /* rows older than the start read as 0 */
-            int32_t v = (int32_t)(I + 1u) - (int32_t)s->age;
-            f = v <= 0 ? 0u : v >= (int32_t)RI_NB ? RI_NB : (uint32_t)v;
-            for (i = 0; i < f; i++) s->y[i][k] = 0;
-        }
+        if (FX_UNL(!s->full))                               /* rows older than the start read as 0 */
+            f = FR_FAR(ri_young)(s, k, I);
         if (f < RI_NB) {
             const int16_t *rb = s->ring + k;
             uint32_t rn = RI_N;
