@@ -191,7 +191,7 @@ def test_release_workflow_wiring():
     assert j["release"]["needs"] == ["ci-gate", "host", "web", "move", "plugin", "mpc"]
     # the fallback host tests: their own job on ci.yml's arm64 runner; the build stays on x86_64 (the JieLi toolchain)
     assert j["host"]["if"] == "needs.ci-gate.outputs.passed != 'true'" and j["host"]["needs"] == "ci-gate"
-    assert j["host"]["runs-on"] == "ubuntu-24.04-arm" and j["release"]["runs-on"] == "ubuntu-latest"
+    assert j["host"]["runs-on"] == "ubuntu-24.04-arm" and j["release"]["runs-on"] == "ubuntu-26.04"
     tests = [s for s in j["host"]["steps"] if "make test" in s.get("run", "")]
     assert len(tests) == 1 and "make pytest" in tests[0]["run"]
     assert not [s for s in j["release"]["steps"] if "make test" in s.get("run", "") or "pytest" in s.get("run", "")]
@@ -339,13 +339,13 @@ def test_the_emulator_is_live_when_the_release_is():
     assert runs[t].endswith('"${GITHUB_REF_NAME#v}"') and "chromium webkit" in " ".join(runs)
     assert next(i for i, r in enumerate(runs) if "tools/get_emsdk.sh" in r) < b < t < u
     assert web["steps"][u]["with"]["name"] == "web-dist" and web["steps"][u]["with"]["path"] == "web/dist"
-    assert web["container"] == "mcr.microsoft.com/playwright/python:v1.64.0-noble" and "--with-deps" not in " ".join(runs)
+    assert web["container"].startswith("mcr.microsoft.com/playwright/python:v1.64.0-noble@sha256:") and "--with-deps" not in " ".join(runs)
     rel = wf["jobs"]["release"]
     st = rel["steps"]
-    names = [s.get("name") or s.get("uses") for s in st]
-    order = ["build", "build the SMK-37 packages", "draft release", "actions/download-artifact@v4",
-             "actions/checkout@v4", "deploy the emulator", "wait for Pages", "publish the release"]
-    idx = [len(names) - 1 - names[::-1].index(n) if n == "actions/checkout@v4" else names.index(n) for n in order]
+    names = [s.get("name") or (s.get("uses") or "").split("@")[0] for s in st]   # (an action by name: pinned to a sha)
+    order = ["build", "build the SMK-37 packages", "draft release", "actions/download-artifact",
+             "actions/checkout", "deploy the emulator", "wait for Pages", "publish the release"]
+    idx = [len(names) - 1 - names[::-1].index(n) if n == "actions/checkout" else names.index(n) for n in order]
     assert idx == sorted(idx) and idx[-1] == len(st) - 1, names                     # publishing is the very last step
     assert st[idx[3]]["with"] == {"name": "web-dist", "path": "web/dist"}          # the bytes the selftest passed
     assert st[idx[4]]["with"] == {"ref": "gh-pages", "path": "build/pages"}
@@ -365,7 +365,7 @@ def test_ci_builds_the_emulator_and_never_deploys():
     runs = " ".join(" ".join(s.get("run", "").split()) for s in ci["jobs"]["web"]["steps"])
     assert "sh tools/get_emsdk.sh" in runs and "sh web/build.sh" in runs
     assert "playwright install chromium webkit" in runs and "--with-deps" not in runs     # the image has the libraries
-    assert ci["jobs"]["web"]["container"] == "mcr.microsoft.com/playwright/python:v1.64.0-noble"
+    assert ci["jobs"]["web"]["container"].startswith("mcr.microsoft.com/playwright/python:v1.64.0-noble@sha256:")
     assert "playwright==1.64.0" in runs                                             # the image's version
     assert "tools/release.py --web-selftest web/dist dev" in runs                 # a local build says dev
     assert "tools/pytest_run.py -q -rs -- tests/py/test_web_knobs.py > knobs.txt" in runs and "! grep -q SKIPPED knobs.txt" in runs

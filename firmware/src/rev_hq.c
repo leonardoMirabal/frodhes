@@ -170,37 +170,66 @@ static FX_RAM __attribute__((noinline)) void rq_ret(int32_t *L, int32_t *R, int3
         R[j] += m - s;
     }
 }
+/* fx_reverb's fade step (a TYPE change, or MIX at 0 with a tail): out of its hot path (noinline: the lines core 1
+ * reads every pass; the same integers). Returns act */
+__attribute__((noinline)) static int32_t rv_fade_step(void)
+{
+    int32_t g = (int32_t)rv_fade << 12, act = 0;
+    uint32_t i;
+    for (i = 0; i < RQ_NC; i++) {
+        g -= 4096 / (int32_t)RQ_NC;
+        act |= rv_m[i] | rv_s[i];
+        if (rv_fade) { rv_m[i] = mul15(rv_m[i], g); rv_s[i] = mul15(rv_s[i], g); }
+    }
+    return rv_fade ? 1 : act;
+}
 #if FR_CHUNK
 /* fx_reverb for a chunk (fx.c fxc_o / fxc_e): the settings, MIX's send and return at the first chunk, the control
  * blocks of the chunk */
+static struct {                                         /* (the block's, from its start: fx_reverb_blk) */
+    int32_t v, tgt, zv, sendn, sendo, size, dv, lcv, off, damp, rko, rq, vl, skn, sko, rest, dryt;
+    uint32_t pd;
+    int quiet;
+} rv_b;
+/* fx_reverb's block start: the settings, MIX's send and return (the parameters and the reverb's own state only: fx.c
+ * fx_blk_pre runs it before the block's first chunk, or the first chunk does) */
+static __attribute__((noinline)) void fx_reverb_blk(void)
+{
+    int32_t v, tgt, zv, sendn, sendo, dv, tv, rq, vl;
+    v = fx_p[FXP_RV_DEPTH]; tgt = fx_p[FXP_RV_TYPE]; zv = fx_p[FXP_RV_SIZE];
+    sendn = tgt ? RV_SEND(v) : 0; sendo = tgt ? RV_SEND(v) : 0; rv_b.size = 40 + (zv ? zv : v) * 70 / 127;
+    dv = fx_p[FXP_RV_DECAY]; tv = fx_p[FXP_RV_TONE]; rv_b.lcv = fx_p[FXP_RV_LOCUT];
+    rv_b.off = ((dv - 64) * 15) / 32;
+    rv_b.damp = tv >= 64 ? 60 - ((tv - 64) * 60) / 63 : 60 + ((64 - tv) * 90) / 64;
+    rv_b.pd = FX_PDLY_SAMPLES(fx_p[FXP_RV_PREDLY]);
+    rv_b.quiet = !rv_running;
+    if (tgt >= (int32_t)RV_N) tgt = RV_HALL;
+    if (!rv_running) rv_mg = fx_p[FXP_RV_MOD] << 4;
+    if (!rv_running || rv_vl < 0 || fx_quiet_blocks >= 2u) { rv_vl = v; rv_sk = sendn; rv_sko = sendo ? v * 258 : 0; }
+    vl = rv_vl;
+    rq = vl > 0 ? (RV_SEND(vl) << 14) / (vl * 258) : 32768;   /* (INFINITE: its return x rq / 2^15) */
+    if (sendo) sendo = v == vl ? v * 258 : (RV_SEND(v) << 14) / rq;
+    rv_b.rko = (rq << 15) + 1;
+    rv_b.skn = rv_sk; rv_sk = sendn; rv_b.sko = rv_sko; rv_sko = sendo;
+    rv_b.dryt = RV_DRYT(v, tgt, dv);
+    rv_b.rest = !sendn && !rv_running && !rv_fade;
+    if (!rv_b.rest) rv_running = 1;
+    rv_b.v = v; rv_b.tgt = tgt; rv_b.zv = zv; rv_b.sendn = sendn; rv_b.sendo = sendo; rv_b.dv = dv;
+    rv_b.rq = rq; rv_b.vl = vl;
+}
 static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
 {
-    static int32_t v, tgt, zv, sendn, sendo, size, dv, lcv, off, damp, rko, rq, vl, skn, sko, rest, dryt;
-    static uint32_t pd;
-    static int quiet;
-    uint32_t sb, i, j;
-    if (FXC_1) {
-        int32_t tv;
-        v = fx_p[FXP_RV_DEPTH]; tgt = fx_p[FXP_RV_TYPE]; zv = fx_p[FXP_RV_SIZE];
-        sendn = tgt ? RV_SEND(v) : 0; sendo = tgt ? RV_SEND(v) : 0; size = 40 + (zv ? zv : v) * 70 / 127;
-        dv = fx_p[FXP_RV_DECAY]; tv = fx_p[FXP_RV_TONE]; lcv = fx_p[FXP_RV_LOCUT];
-        off = ((dv - 64) * 15) / 32;
-        damp = tv >= 64 ? 60 - ((tv - 64) * 60) / 63 : 60 + ((64 - tv) * 90) / 64;
-        pd = FX_PDLY_SAMPLES(fx_p[FXP_RV_PREDLY]);
-        quiet = !rv_running;
-        if (tgt >= (int32_t)RV_N) tgt = RV_HALL;
-        if (!rv_running) rv_mg = fx_p[FXP_RV_MOD] << 4;
-        if (!rv_running || rv_vl < 0 || fx_quiet_blocks >= 2u) { rv_vl = v; rv_sk = sendn; rv_sko = sendo ? v * 258 : 0; }
-        vl = rv_vl;
-        rq = vl > 0 ? (RV_SEND(vl) << 14) / (vl * 258) : 32768;   /* (INFINITE: its return x rq / 2^15) */
-        if (sendo) sendo = v == vl ? v * 258 : (RV_SEND(v) << 14) / rq;
-        rko = (rq << 15) + 1;
-        skn = rv_sk; rv_sk = sendn; sko = rv_sko; rv_sko = sendo;
-        dryt = RV_DRYT(v, tgt, dv);
-        rest = !sendn && !rv_running && !rv_fade;
-        if (!rest) rv_running = 1;
+    uint32_t sb, j;
+    if (FXC_1 && FXB_IN) fx_reverb_blk();
+    if (rv_b.rest) {                                    /* (the dry back to whole) */
+        FR_FAR2(rv_dry)(L + fxc_o, R + fxc_o, fxc_e - fxc_o, 32768);
+        return;
     }
-    if (rest) { FR_FAR2(rv_dry)(L + fxc_o, R + fxc_o, fxc_e - fxc_o, 32768); return; }   /* (the dry back to whole) */
+    const int32_t v = rv_b.v, tgt = rv_b.tgt, zv = rv_b.zv, sendn = rv_b.sendn, sendo = rv_b.sendo, size = rv_b.size;
+    const int32_t dv = rv_b.dv, lcv = rv_b.lcv, off = rv_b.off, damp = rv_b.damp, rko = rv_b.rko, skn = rv_b.skn;
+    const int32_t sko = rv_b.sko, dryt = rv_b.dryt;
+    const uint32_t pd = rv_b.pd;
+    int quiet = rv_b.quiet;
     for (sb = fxc_o; sb < fxc_e; sb += CTL) {
 #else
 static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
@@ -227,11 +256,11 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
 #endif
         int32_t act = 0, send, sk, rk;
         uint32_t cur;
-        if (tgt && (uint32_t)tgt != rv_cur && !rv_fade) {
+        if (FX_UNL(tgt && (uint32_t)tgt != rv_cur && !rv_fade)) {
             if (quiet || !rv_cur) rev_begin((uint32_t)tgt);
             else rv_fade = RV_FADE;
         }
-        else if (quiet && rv_cur == RV_INF && tgt == RV_INF) {   /* (0.9.13: INFINITE again after its tail ended (OFF,
+        else if (FX_UNL(quiet && rv_cur == RV_INF && tgt == RV_INF)) {   /* (0.9.13: INFINITE again after its tail ended (OFF,
                                                         * MIX 0): its whole state to rest, as from another TYPE; it
                                                         * kept its held level, its glides, its lines' read phases) */
             rev_begin(RV_INF);
@@ -248,7 +277,7 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
         FR_FAR2(rv_dry)(L + sb, R + sb, CTL, dryt);              /* (MIX past 64: the dry falls; the send took it whole) */
         if (lcv || rv_lc) rev_locut(rv_in, lcv);
         if (pd || pd_on) fx_predelay(rv_in, pd);
-        if (rv_xin < 32768)                            /* (a TYPE just started: its input fades in) */
+        if (FX_UNL(rv_xin < 32768))                    /* (a TYPE just started: its input fades in) */
             for (j = 0; j < CTL; j++) {
                 rv_xin = rv_xin + 128 < 32768 ? rv_xin + 128 : 32768;
                 rv_in[j] = (int32_t)(((int64_t)rv_in[j] * rv_xin) >> 15);
@@ -272,16 +301,10 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
             else if (cur == RV_PLATE) rev_plate_run(&rev_u.p, rv_x, rv_m, rv_s, &c);
             else FR_FAR(rev_inf_run)(&rev_u.i, rv_x, rv_m, rv_s, &c);
         }
-        if (cur && (rv_fade || !send)) {               /* (the step before each sample: the fade ends at 0, as
+        if (FX_UNL(cur && (rv_fade || !send))) {               /* (the step before each sample: the fade ends at 0, as
                                                         * rev_types.c's; it ended at 1/256, then a step to the new
                                                         * TYPE's empty start) */
-            int32_t g = (int32_t)rv_fade << 12;
-            for (i = 0; i < RQ_NC; i++) {
-                g -= 4096 / (int32_t)RQ_NC;
-                act |= rv_m[i] | rv_s[i];
-                if (rv_fade) { rv_m[i] = mul15(rv_m[i], g); rv_s[i] = mul15(rv_s[i], g); }
-            }
-            if (rv_fade) act = 1;
+            act = FR_FAR(rv_fade_step)();               /* (act was 0 here) */
         }
         if (cur) FR_FAR(rq_ret)(L + sb, R + sb, rk);
         if (rv_fade && !--rv_fade) {
@@ -292,6 +315,9 @@ static void fx_reverb(int32_t *L, int32_t *R, uint32_t n)
             memset(rv_inb, 0, sizeof rv_inb);
         }
     }
+#if FR_CHUNK
+    rv_b.quiet = quiet;                                /* (the chunks after this one: as it left it) */
+#endif
 }
 
 static uint32_t rev_cost_us(void)

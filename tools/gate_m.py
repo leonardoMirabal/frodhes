@@ -394,6 +394,11 @@ def gate(a):
               f"{BASE16.relative_to(ROOT)}")
         return 0
     want16 = read_sums(BASE16)
+    listed = {ln.split()[2].rstrip(":") for ln in BASE16.read_text().splitlines() if ln.startswith("# host-only ")}
+    if listed != set(host):                    # (1.0.0: a new host-only script passed here, failed test_gate_m in CI)
+        new, gone = sorted(set(host) - listed), sorted(listed - set(host))
+        raise SystemExit(f"Gate M: {BASE16.relative_to(ROOT)}'s host-only list is stale (new: {', '.join(new) or '-'}; "
+                         f"gone: {', '.join(gone) or '-'}): tools/gate_m.py --save")
     snap = snapshot()
     print("Gate M: the plugin as replayed: " + ", ".join(f"{f} {h[:12]}" for f, h in sorted(snap.items())))
     got = render("replay", midi, a.jobs)

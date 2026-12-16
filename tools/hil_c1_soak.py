@@ -206,7 +206,9 @@ def judge(reads, row=None, lat=None):
             if j < jobs_last:
                 bad.append(f"{t:.0f} s: the jobs counter dropped {jobs_last} -> {j} (a reset)")
             jobs_last = j
-        lims = [("app_us", B["app_us"]), ("whole_us", B["whole_us"]), ("busy_us", B["c1_busy_us"]), ("stack", B["stack"])]
+        lims = [("app_us", B["app_us"]), ("whole_us", B["whole_us"]), ("stack", B["stack"])]
+        if not lat:                                       # (a LAT build: the span over 5805 is a warning, the user
+            lims.append(("busy_us", B["c1_busy_us"]))     # 2026-12-15: late / holds / recoveries 0 are the gate)
         if lat:
             lims.append(("work_us", B["c1_work_us"]))
             if "work_us" not in r:
@@ -232,6 +234,14 @@ def judge(reads, row=None, lat=None):
         if k not in [s.split(": ", 1)[1].split(" ")[0] for s in seen]:
             seen.append(b)
     return ("PASS" if not bad else "FAIL"), seen
+
+
+def warnings(reads, row=None, lat=None):
+    """a LAT build: the reads whose span (46) went over its bar (reported, not judged)"""
+    lat = LAT if lat is None else lat
+    lim = bars(row, lat)["c1_busy_us"]
+    over = [r for r in reads if lat and r.get("busy_us", 0) > lim]
+    return [f"{len(over)} reads with busy_us > {lim} (max {max(r['busy_us'] for r in over)})"] if over else []
 
 
 def selftest():
@@ -273,7 +283,9 @@ def _selftest():
     assert w["busy_us"] == 43 << 7 and w["work_us"] == 31 << 7 | 32, w
     assert judge([dict(w, t=0)], "276", lat=True)[0] == "PASS"
     assert judge([dict(w, t=0, busy_us=5805, work_us=5000)], "276", lat=True)[0] == "PASS"
-    assert judge([dict(w, t=0, busy_us=5806)], "276", lat=True)[0] == "FAIL"
+    assert judge([dict(w, t=0, busy_us=5806)], "276", lat=True)[0] == "PASS"
+    assert warnings([dict(w, t=0, busy_us=5806)], "276", lat=True) == ["1 reads with busy_us > 5805 (max 5806)"]
+    assert warnings([dict(w, t=0, busy_us=5805)], "276", lat=True) == []
     assert judge([dict(w, t=0, work_us=5004)], "276", lat=True)[0] == "FAIL"
     assert judge([dict(w, t=0, rec1=1)], "276", lat=True)[0] == "FAIL"
     assert judge([dict(w, t=0, rec0=1)], "276", lat=True)[0] == "FAIL"
@@ -658,6 +670,8 @@ def write_report(a, p, reads, rec, complete, interim=False):
                 f"{last.get('late')}, holds {last.get('holds')}, recoveries {last.get('rec1')} / {last.get('rec0')}\n")
         for w in why:
             f.write(f"- FAIL: {w}\n")
+        for w in warnings(reads, a.row):
+            f.write(f"- WARN: {w}\n")
     if not interim:
         print(open(base + ".md").read(), flush=True)
     return verdict

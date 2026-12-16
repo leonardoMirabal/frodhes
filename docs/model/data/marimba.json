@@ -96,7 +96,9 @@
  },
  "T9c": {
   "_doc": "torsion level: T1 slot peak re V1 in the first 20 ms at TONE +63 (the edge), DEFAULT mallet, v100",
-  "t1_db": -15.0,
+  "t1_db": -12.0,
+  "fit_t1_db": -15.0,
+  "_doc_2026_12_15": "t1_db -15 -> -12 (the user, 0.9.20: STRIKE 64 vs 127 on C4 was 3.2 dB, 0.2 over the scan's 3 dB bar, the jack 3.0): the voicing stays fitted at fit_t1_db (the key gains, the ceilings, the prune, BAR_POSG points 0..9), so STRIKE <= 64 is unchanged; gen_bars.edge_torsion moves T1 / T2 alone and refits BAR_POSG points 10..16 (level law and ceiling)",
   "src": "VIBES T9c (the user asked for an audible edge); RUCZ §IV.C (torsion only off the centreline)",
   "status": "ESTIMATE",
   "settle": "listening pack C (edge strikes)"

@@ -26,6 +26,9 @@
 #ifndef FX_C1_SZ                                /* (frodhes.c: minsize on core 1's functions, two-core firmware) */
 #define FX_C1_SZ
 #endif
+/* a branch the audio seldom takes (a switch-on, a reset, a fade's start): its code after the function's hot path, so the
+ * lines core 1 reads every pass are fewer (the shared flash cache: tools/c1_sets.py); the same result, bit for bit */
+#define FX_UNL(x) __builtin_expect(!!(x), 0)
 #ifndef FX_ENG_K                                /* the engine's level as the level-reading effects see it (engine.c:
                                                  * the bars'); 1 without it */
 #define FX_ENG_K 32768
@@ -58,6 +61,35 @@
 #define POOL
 #else
 #define POOL __attribute__((section(".pool")))
+#endif
+#if FR_C1
+/* the two-core build: the tables core 1 reads on every pass, in RAM (copied at boot, fx_tab_ram: frodhes.c APP_EARLY,
+ * before the audio starts; app_main again on the host). From flash each line of them read was a line of the 32 KB cache
+ * the two cores share, ~0.7 us a miss: ~16 lines a pass on a host twin of row 277's storm. The same numbers */
+static int16_t fx_sine_r[1025] POOL;
+static int16_t fx_tanh_r[257] POOL;
+static uint16_t fx_log2f_r[256] POOL, fx_exp2f_r[256] POOL, fx_cmp_atk_r[128] POOL;   /* (not FX_CMP_REL: a uint8_t array in RAM
+                                                 * aliases every store; fx_process grew 74 B) */
+static uint32_t fx_wah_f_r[64] POOL, fx_lfo_inc_r[128] POOL;
+static void fx_tab_ram2(void);                  /* (fx.c's own: LK_S, CMP_DTH, after them) */
+__attribute__((noinline)) static void fx_tab_ram(void)   /* (its own section: in c1_hot.txt's padding) */
+{
+    memcpy(fx_sine_r, FX_SINE, sizeof fx_sine_r); memcpy(fx_tanh_r, FX_TANH, sizeof fx_tanh_r);
+    memcpy(fx_log2f_r, FX_LOG2F, sizeof fx_log2f_r); memcpy(fx_exp2f_r, FX_EXP2F_O, sizeof fx_exp2f_r);
+    memcpy(fx_cmp_atk_r, FX_CMP_ATK, sizeof fx_cmp_atk_r);
+    memcpy(fx_wah_f_r, FX_WAH_F, sizeof fx_wah_f_r); memcpy(fx_lfo_inc_r, FX_LFO_INC, sizeof fx_lfo_inc_r);
+    fx_tab_ram2();
+}
+_Static_assert(sizeof fx_sine_r == sizeof FX_SINE && sizeof fx_tanh_r == sizeof FX_TANH && sizeof fx_log2f_r == sizeof FX_LOG2F
+               && sizeof fx_exp2f_r == sizeof FX_EXP2F_O && sizeof fx_cmp_atk_r == sizeof FX_CMP_ATK
+               && sizeof fx_wah_f_r == sizeof FX_WAH_F && sizeof fx_lfo_inc_r == sizeof FX_LFO_INC, "fx_tab_ram: a table's size");
+#define FX_SINE ((void)FX_SINE, fx_sine_r)
+#define FX_TANH ((void)FX_TANH, fx_tanh_r)
+#define FX_LOG2F ((void)FX_LOG2F, fx_log2f_r)
+#define FX_EXP2F_O ((void)FX_EXP2F_O, fx_exp2f_r)
+#define FX_CMP_ATK ((void)FX_CMP_ATK, fx_cmp_atk_r)
+#define FX_WAH_F ((void)FX_WAH_F, fx_wah_f_r)
+#define FX_LFO_INC ((void)FX_LFO_INC, fx_lfo_inc_r)
 #endif
 
 enum { FXP_DRIVE, FXP_TW_SW, FXP_TW_DEPTH, FXP_TW_RATE, FXP_TW_MODE, FXP_TW_SHAPE,
@@ -251,8 +283,25 @@ static uint8_t fxc_side;                                 /* FX_SIDE_ON, latched 
 static uint8_t fxc_eng;                                  /* the engine (engc_fx), latched there too: FX_ENG_K / G / DT
                                                           * of the block core 1 processes, not of the one core 0 began */
 static const int32_t *fxc_mono;                          /* the block's dry voices (fx_process's mono: whole at the last chunk) */
+#if FR_CHUNK && FR_LAT
+/* the gate's engine (eng_cur) and the frame a note started at (eng_mid_at), as core 0 published them for the frames
+ * core 1 runs (frodhes.c lat_gate_pub): core 0 begins the next block's voices while core 1 still runs the block
+ * before's tail, whose gate reads them */
+static volatile uint8_t fxg_cur;
+#if FR_LAT_EV
+static volatile uint32_t fxg_mid;
+#endif
+#endif
 #define FXC_1 (fxc_o == 0u)
 #define FXC_Z (fxc_e == fxc_n)
+/* the block's start work (fx_blk_pre below): the part of an effect's first chunk that reads only the parameters and the
+ * effect's own state (never the voices, nor what the engine decides at eng_begin: fxc_side, fxc_eng), run by core 1
+ * at its job's start on the two-core LAT build (frodhes.c c1_lat_job), while it waits for chunk 0's voices: the first
+ * chunk's pass, the block's longest (every effect's settings, through a cold cache), carries less. fxb: 0 not yet (the
+ * first chunk does it, as always), 1 done (the first chunk skips it), 2 the first chunk did it (a job that runs after
+ * it does not). Core 0 sets 0 at the block's start (frodhes.c lat_head), before it hands the job over */
+static volatile uint8_t fxb;
+#define FXB_IN (fxb != 1u)
 #ifndef C1_PRE_C0
 #define C1_PRE_C0 0
 #endif
@@ -505,38 +554,56 @@ __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_
 }
 /* noinline (0.9.5): its six loops get their own registers (inlined into app_audio they reloaded the coefficients'
  * and the buffer's addresses per sample: 43-68 instructions a sample, 34-57 now) */
+#if FR_CHUNK
+static struct { uint32_t type, poles, want, inc; int open, rest; int32_t k, base, depth; } fl_b;   /* (the block's, from
+                                                         * its start: the parameters too, fx_set may change fx_p between
+                                                         * chunks; 0.9.13, the audio review D6) */
+/* fx_filter's block start: the LFO's rate and shape, the TYPE's switch (the parameters and the filter's own state only:
+ * fx_blk_pre runs it before the block's first chunk, or the first chunk does) */
+static __attribute__((noinline)) void fx_filter_blk(uint32_t n)
+{
+    uint32_t type, want, inc;
+    int open, rest;
+    int32_t k, base, depth;
+    inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]];   /* (#68: 0.01 .. 12 Hz) */
+    k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]]; base = fx_p[FXP_FL_FREQ] * 516; depth = fx_p[FXP_FL_LFO];
+    lfo_shp = fx_p[FXP_LFO_SHAPE];
+    type = fx_p[FXP_FL_TYPE]; rest = 0;
+    if (fx_lfo_retrig) { fx_lfo_retrig = 0; lfo_ph = 0; }
+    if (type > 6u) type = 0;
+    if (!fl_was_on) {
+        if (!type) { lfo_ph += inc * n; rest = 1; }
+        else {
+            memset(fl_ic, 0, sizeof fl_ic); fl_op = 0; fl_pos = base; fl_was_on = 1; fl_ow = 0; fl_type = (uint8_t)type;
+            fl_cps = -1;
+            fl_kq = k;
+        }
+    }
+    fl_b.rest = rest; fl_b.inc = inc; fl_b.k = k; fl_b.base = base; fl_b.depth = depth;
+    if (!rest) {
+        want = type; type = fl_type;                    /* (poles: fx_filter, from type) */
+        open = (type == 1u || type == 2u) && fx_p[FXP_FL_FREQ] >= 127 && !fx_p[FXP_FL_RESO] && !depth;
+        if (want != type && want && fl_ow && !fl_xw) { fl_xt = (uint8_t)want; fl_xw = 1; fl_op2 = 0; }
+        open |= want != type && !fl_xw;
+        fl_b.want = want; fl_b.type = type; fl_b.open = open;
+    }
+}
+#endif
 FX_C1_SZ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
 {
     static const uint8_t POLES[7] = {0, 2, 3, 2, 3, 2, 2};   /* TYPE -> poles; the mode (LP HP BP NOTCH) is in the switch below */
 #if FR_CHUNK
-    static uint32_t type, poles, want, inc;              /* (the block's, from its first chunk: the parameters too, */
-    static int open, rest;                               /* fx_set may change fx_p between chunks; 0.9.13, the */
-    static int32_t k, base, depth;                       /* audio review D6) */
+    uint32_t type, poles, want, inc;
+    int open;
+    int32_t k, base, depth;
     uint32_t sb, j;
     if (FXC_1) {
-        inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]];   /* (#68: 0.01 .. 12 Hz) */
-        k = (int32_t)FX_FL_K[fx_p[FXP_FL_RESO]]; base = fx_p[FXP_FL_FREQ] * 516; depth = fx_p[FXP_FL_LFO];
-        lfo_shp = fx_p[FXP_LFO_SHAPE];
-        type = fx_p[FXP_FL_TYPE]; rest = 0;
-        if (fx_lfo_retrig) { fx_lfo_retrig = 0; lfo_ph = 0; }
-        if (type > 6u) type = 0;
-        if (!fl_was_on) {
-            if (!type) { lfo_ph += inc * n; rest = 1; }
-            else {
-                memset(fl_ic, 0, sizeof fl_ic); fl_op = 0; fl_pos = base; fl_was_on = 1; fl_ow = 0; fl_type = (uint8_t)type;
-                fl_cps = -1;
-                fl_kq = k;
-            }
-        }
-        if (!rest) {
-            want = type; type = fl_type;
-            poles = POLES[type];
-            open = (type == 1u || type == 2u) && fx_p[FXP_FL_FREQ] >= 127 && !fx_p[FXP_FL_RESO] && !depth;
-            if (want != type && want && fl_ow && !fl_xw) { fl_xt = (uint8_t)want; fl_xw = 1; fl_op2 = 0; }
-            open |= want != type && !fl_xw;
-        }
+        if (FXB_IN) fx_filter_blk(n);
+        if (!fl_b.rest) fl_b.poles = POLES[fl_b.type];
     }
-    if (rest) return;
+    if (fl_b.rest) return;
+    type = fl_b.type; poles = fl_b.poles; want = fl_b.want; inc = fl_b.inc; open = fl_b.open;
+    k = fl_b.k; base = fl_b.base; depth = fl_b.depth;
     for (sb = fxc_o; sb < fxc_e; sb += 32u) {
 #else
     uint32_t type = fx_p[FXP_FL_TYPE], inc = fx_lfo_sync_inc ? fx_lfo_sync_inc : FX_FLFO_INC[fx_p[FXP_LFO_RATE]], sb, j;
@@ -625,6 +692,7 @@ FX_C1_SZ static __attribute__((noinline)) void fx_filter(int32_t *m, uint32_t n)
         }
     }
 #if FR_CHUNK
+    fl_b.type = type; fl_b.poles = poles;               /* (a crossfade's end: the TYPE taken, for the chunks after) */
     if (FXC_Z && want != type && !fl_ow) {
 #else
     if (want != type && !fl_ow) {                       /* dry now: take the new TYPE (it glides in), or rest */
@@ -858,7 +926,7 @@ FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_
     for (sb = 0; sb < n; sb += 32u) {
 #endif
         int32_t tl = 32768, tr = 32768, dl, dr, gl = tw_gl, gr = tw_gr, wgq = wah_g << 5, wgs = 0, wq = wah_q;
-        if (sw == 1) {                                  /* tremolo: the LFO this sub-block */
+        if (FX_UNL(sw == 1)) {                          /* tremolo: the LFO this sub-block */
             int32_t lfo = osc_sine(tw_ph), shp = TWP(FXP_TW_SHAPE);
             lfo = clampi((int32_t)(((int64_t)lfo * (32768 + 7 * 258 * shp)) >> 15), -32767, 32767);
             /* sine -> rounded square (x up to 8: 64-bit, 0.9.3: in 32 bits it overflowed above SHAPE 18) */
@@ -973,15 +1041,19 @@ FX_C1_SZ __attribute__((noinline)) static void fx_trem_x(const int32_t *m, int32
     wah_xw = w1;
 #endif
 }
+#if FR_CHUNK
+static __attribute__((noinline)) void fx_trem_blk(void)   /* the block's start: its parameters (fx_blk_pre) */
+{
+    uint32_t i;
+    for (i = 0; i < sizeof tw_lk / sizeof tw_lk[0]; i++) tw_lk[i] = fx_p[FXP_TW_SW + i];
+    tw_lsync = fx_tw_sync_inc;
+}
+#endif
 static void fx_trem(const int32_t *m, int32_t *L, int32_t *R, uint32_t n)
 {
     int32_t sw;
 #if FR_CHUNK
-    if (FXC_1) {
-        uint32_t i;
-        for (i = 0; i < sizeof tw_lk / sizeof tw_lk[0]; i++) tw_lk[i] = fx_p[FXP_TW_SW + i];
-        tw_lsync = fx_tw_sync_inc;
-    }
+    if (FXC_1 && FXB_IN) fx_trem_blk();
 #endif
     sw = TWP(FXP_TW_SW);
     if (sw != 2) tw_o = (uint8_t)(sw == 1);
@@ -1436,6 +1508,12 @@ static const uint16_t CMP_DTH[80] = {
     22170, 13354, 10954, 53474, 53858, 11851, 35283, 8030, 35390, 13339, 15749, 47340,
     21109, 42383, 12304, 7893, 33871, 51956, 6608, 24134};
 static const uint16_t CMP_DTH0[16];                     /* (zeros: the sub-blocks under the threshold) */
+#if FR_C1
+static uint16_t cmp_dth_r[80] POOL;                     /* (in RAM: fx_tab_ram) */
+#define CMP_DTH_R ((void)CMP_DTH, cmp_dth_r)
+#else
+#define CMP_DTH_R CMP_DTH
+#endif
 static int32_t cmp_hd, cmp_gs;                         /* (cmp_gs: the reduction, its release smoothed, log2 Q12 x 16) */
 #ifndef CMP_KRM
 #define CMP_KRM 1
@@ -1642,7 +1720,7 @@ static void fx_comp(int32_t *m, uint32_t n)
     uint32_t sb, j;
 #if FR_CHUNK
     if (!on && !cmp_xw) { fx_cmp_gr = 0; return; }
-    if (!cmp_xw && FXC_1) {                           /* switched on from rest: the detector from the first chunk's
+    if (FX_UNL(!cmp_xw && FXC_1)) {                   /* switched on from rest: the detector from the first chunk's
                                                        * peak (one core: the block's; its later samples are not
                                                        * rendered yet), run again over the whole block at its end
                                                        * (below); the block whole (one chunk): its own, as one core */
@@ -1652,7 +1730,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         printf("C1EST cmp %u\n", c1_est_blk);
 #endif
     }
-    if (cmp_redo || (!cmp_xw && FXC_1)) {             /* (the switch-on block's input peak so far, before the gain) */
+    if (FX_UNL(cmp_redo || (!cmp_xw && FXC_1))) {     /* (the switch-on block's input peak so far, before the gain) */
         int32_t p0 = cmp_pkc;
         for (j = fxc_o; j < fxc_e; j++) if (iabs(m[j]) > cmp_pkc) cmp_pkc = iabs(m[j]);
         if (FXC_1) {
@@ -1683,7 +1761,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         fx_cmp_gr = gr;
         g1 = cmp_exp2(cmp_glide(mk) - gr + cmp_give(amk, gr));
         cmp_ds = cmp_ds * 1664525u + 1013904223u;
-        dt = cmp_env >= (128 << 8) ? CMP_DTH + (cmp_ds >> 26) : CMP_DTH0;
+        dt = cmp_env >= (128 << 8) ? CMP_DTH_R + (cmp_ds >> 26) : CMP_DTH0;
         step = (g1 - g0) / 16;
         for (j = sb; j < sb + 16u; j++) {
             g0 += step;
@@ -1692,7 +1770,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         cmp_g = g1;
     }
     xf_post_c(m, 0, xf_d[0], 0, n, cmp_xw, w1);
-    if (FXC_Z && cmp_redo) {                          /* the switch-on block's end: the detector and the gain run again
+    if (FX_UNL(FXC_Z && cmp_redo)) {                  /* the switch-on block's end: the detector and the gain run again
                                                        * over the whole block's input (the dry voices: COMP is first)
                                                        * from its own peak, as one core ran them: from the next block's
                                                        * second sub-block on COMP is one core's again; the estimate is
@@ -1732,7 +1810,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         fx_cmp_gr = gr;
         g1 = cmp_exp2(cmp_glide(mk) - gr + cmp_give(amk, gr));
         cmp_ds = cmp_ds * 1664525u + 1013904223u;
-        dt = cmp_env >= (128 << 8) ? CMP_DTH + (cmp_ds >> 26) : CMP_DTH0;
+        dt = cmp_env >= (128 << 8) ? CMP_DTH_R + (cmp_ds >> 26) : CMP_DTH0;
         step = (g1 - g0) / 16;
         for (j = sb; j < sb + 16u && j < n; j++) {
             g0 += step;
@@ -2040,9 +2118,7 @@ static void fx_delay_t(int32_t *L, int32_t *R, uint32_t n, const int rst)
     uint32_t j, o = fxc_o, e = fxc_e;
     int64_t m0;
     (void)rst;
-    if (FXC_1) {
-        dly_setup_c(n);
-    }
+    if (FXC_1 && FXB_IN) dly_setup_c(n);              /* (or fx_blk_pre did, before the block's first chunk) */
     if (dly_c.quiet) return;
     m0 = dly_c.m;
     if (dly_c.sw)                                       /* the send and the make-up's sums, this chunk */
@@ -2321,6 +2397,25 @@ FR_RAM2 static __attribute__((noinline)) void rv_dry(int32_t *L, int32_t *R, uin
     }
     rv_dg = g;
 }
+/* fx_predelay's loop while the line fills or the tap moves (noinline: out of the hot path, the same integers) */
+__attribute__((noinline)) static void fx_pd_slow(int32_t *x, uint32_t tgt)
+{
+    uint32_t j;
+    for (j = 0; j < CTL; j++) {
+        int32_t a;
+        pd_buf[pd_w & (PD_LEN - 1u)] = x[j];
+        if (pd_fill < PD_LEN) pd_fill++;
+        a = pd_d < pd_fill ? pd_buf[(pd_w - pd_d) & (PD_LEN - 1u)] : 0;
+        if (pd_x) {                                     /* 256 samples from the old tap to the new one */
+            int32_t b = pd_d0 < pd_fill ? pd_buf[(pd_w - pd_d0) & (PD_LEN - 1u)] : 0;
+            a = b + (int32_t)(((int64_t)(a - b) * (int32_t)(pd_x << 7)) >> 15);
+            if (++pd_x > 256u) pd_x = 0;
+        }
+        x[j] = a;
+        pd_w++;
+    }
+    if (!pd_x && !pd_d && !tgt) pd_on = 0;              /* back at 0: no line */
+}
 static void fx_predelay(int32_t *x, uint32_t tgt)      /* one control block: x[] delayed by the tap */
 {
     uint32_t j;
@@ -2342,24 +2437,14 @@ static void fx_predelay(int32_t *x, uint32_t tgt)      /* one control block: x[]
         if (!pd_d && !tgt) pd_on = 0;                   /* back at 0: no line */
         return;
     }
-    for (j = 0; j < CTL; j++) {
-        int32_t a;
-        pd_buf[pd_w & (PD_LEN - 1u)] = x[j];
-        if (pd_fill < PD_LEN) pd_fill++;
-        a = pd_d < pd_fill ? pd_buf[(pd_w - pd_d) & (PD_LEN - 1u)] : 0;
-        if (pd_x) {                                     /* 256 samples from the old tap to the new one */
-            int32_t b = pd_d0 < pd_fill ? pd_buf[(pd_w - pd_d0) & (PD_LEN - 1u)] : 0;
-            a = b + (int32_t)(((int64_t)(a - b) * (int32_t)(pd_x << 7)) >> 15);
-            if (++pd_x > 256u) pd_x = 0;
-        }
-        x[j] = a;
-        pd_w++;
-    }
-    if (!pd_x && !pd_d && !tgt) pd_on = 0;              /* back at 0: no line */
+    FR_FAR(fx_pd_slow)(x, tgt);                         /* (the line filling, the tap moving) */
 }
 /* the reverb's framework (rev_types.c, included after this file): the TYPE (OFF / HALL / PLATE / INFINITE), the send,
  * LOW CUT, the pre-delay, the dispatch to rev_hall or a kernel, the type-change fade and the return; its cost */
 static void fx_reverb(int32_t *L, int32_t *R, uint32_t n);
+#if FR_CHUNK
+static void fx_reverb_blk(void);
+#endif
 static uint32_t rev_cost_us(void);
 static void rev_reset_state(void);
 
@@ -2372,6 +2457,16 @@ static int32_t dc_l, dc_r, dce_l, dce_r;
 #define LK 32u
 /* the limiter's gain ramp over a sub-block: a raised cosine (no slope step at the sub-block edges), Q15, ends on 1 */
 static const uint16_t LK_S[LK] = {79,315,705,1247,1935,2761,3719,4799,5990,7282,8661,10114,11628,13188,14778,16384,17990,19580,21140,22654,24107,25486,26778,27969,29049,30007,30833,31521,32063,32453,32689,32768};
+#if FR_C1
+static uint16_t lk_s_r[LK] POOL;                        /* (in RAM: fx_tab_ram) */
+static void fx_tab_ram2(void)
+{
+    memcpy(lk_s_r, LK_S, sizeof lk_s_r); memcpy(cmp_dth_r, CMP_DTH, sizeof cmp_dth_r);
+}
+#define LK_S_R ((void)LK_S, lk_s_r)
+#else
+#define LK_S_R LK_S
+#endif
 static int32_t lk_l[LK], lk_r[LK], lk_pk, lk_g = 32768;
 static inline __attribute__((always_inline)) int32_t lk_need(int32_t pk) { return pk > LIM_T ? (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)pk) : 32768; }
 #if FR_OWN
@@ -2417,7 +2512,7 @@ static volatile uint8_t fx_reset_req;
 static int32_t wd_buf[512] POOL;                        /* the high-passed dry, WD_D back */
 static uint32_t wd_w;
 static int32_t wd_lp, wd_h2, wd_g;                      /* the band-pass' states (wd_lp Q8); the width's gain (Q15) */
-static void fx_reset_state(void)
+__attribute__((noinline)) static void fx_reset_state(void)   /* (out of fx_process: CC 10, once) */
 {
     lfo_ph = 0; lfo_rnd = 0x9E3779B9u; tw_ph = 0; ph_ph = 0; cp_ph = 0; dly_wow = 0; dly_flt = 0;
     ph_cq = -1; memset(&ph_st, 0, sizeof ph_st); ph_apv = 0; fx_lv_dith = 0x2545F491u;
@@ -2726,7 +2821,7 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
             /* limiting: g0 (the last sub-block's tgt, <= lk_need of its pn, which is lk_pk now) and tgt are both
              * <= lk_need(lk_pk) and the ramp stays between them, so |x g >> 15| <= lk_pk lk_need(lk_pk) >> 15 <=
              * LIM_T (-2.7 dBFS): no clip after it (the master clip never acted and is gone, 0.9.5) */
-            int32_t g = g0 + (int32_t)(((int64_t)(tgt - g0) * LK_S[i]) >> 15), xl = lk_l[i], xr = lk_r[i];
+            int32_t g = g0 + (int32_t)(((int64_t)(tgt - g0) * LK_S_R[i]) >> 15), xl = lk_l[i], xr = lk_r[i];
             lk_l[i] = fx_L[sb + (uint32_t)i]; lk_r[i] = fx_R[sb + (uint32_t)i];
             if (g != 32768) { xl = (int32_t)(((int64_t)xl * g) >> 15); xr = (int32_t)(((int64_t)xr * g) >> 15); }
             po[2 * i] = xl; po[2 * i + 1] = xr;          /* (no clip: <= LIM_T) */
@@ -2758,13 +2853,13 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
     {
         static int32_t gate_g0;                        /* the gain at the block's first frame */
         static uint32_t gate_done;                     /* the block's frames gated */
-        int32_t t0 = gate_tgt, glo = eng_cur ? GATE_LO_BARS : GATE_LO;
+        int32_t t0 = gate_tgt, glo = fxg_cur ? GATE_LO_BARS : GATE_LO;
         uint32_t js;
         if (fxc_e != fxc_ce - FR_LAT_TAIL && !FXC_Z) return;
         if (!gate_done) gate_g0 = gate_g;
         if (pk >= glo) { gate_quiet = 0; gate_tgt = 32768; }
         else if (FXC_Z && ++gate_quiet >= GATE_HOLD) { gate_quiet = GATE_HOLD; gate_tgt = 0; }
-        if (gate_tgt < t0 && gate_done) {
+        if (FX_UNL(gate_tgt < t0 && gate_done)) {
             int32_t g = gate_g0;
             for (j = 0; j < gate_done; j++) {
                 if (g < gate_tgt) g = g + 512 > gate_tgt ? gate_tgt : g + 512;
@@ -2774,12 +2869,12 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
         }
         js = gate_done;
 #if FR_LAT_EV
-        if (gate_tgt > t0 && eng_mid_at > gate_done && eng_mid_at < fxc_e && eng_mid_at == fxc_ce - FR_LAT_HALF) {
+        if (FX_UNL(gate_tgt > t0 && fxg_mid > gate_done && fxg_mid < fxc_e && fxg_mid == fxc_ce - FR_LAT_HALF)) {
             /* a note started at this interrupt's first frame (engine.c eng_mid) opens the gate: it opens from that
              * frame, as one core's opens from the block's start for the note there. The frames before it (the last
              * interrupt's, under the threshold: they kept the gate as it was at their own run) keep its old course;
              * opened from them instead, a note from silence had its first frames unramped, by chance of its start */
-            const uint32_t m = eng_mid_at;
+            const uint32_t m = fxg_mid;
             const int32_t rnd0 = t0 ? 0 : GATE_RND;
             if (gate_g != 32768 || t0 != 32768)
                 for (j = gate_done; j < m; j++) {
@@ -2793,7 +2888,7 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
             js = m;
         }
 #endif
-        if (gate_g != 32768 || gate_tgt != 32768) {
+        if (FX_UNL(gate_g != 32768 || gate_tgt != 32768)) {
             const int32_t rnd = gate_tgt ? 0 : GATE_RND;
             for (j = js; j < fxc_e; j++) {
                 if (gate_g < gate_tgt) gate_g = gate_g + 512 > gate_tgt ? gate_tgt : gate_g + 512;
@@ -2884,6 +2979,33 @@ static void fxf_chunk(const int32_t *mono, uint32_t o, uint32_t e, uint32_t n)  
     fr_c1_sync();
 }
 #endif
+#if FR_CHUNK && FR_C1 && FR_LAT
+/* the block's start work (fxb above), before its first chunk: core 1 at its job's start (frodhes.c c1_lat_job), in the
+ * effects' order (each part reads only what the parts before it leave). Not on CC 10's block (fx_reset_req: it all at
+ * the first chunk) */
+#if !defined(DINGHY_HOST) && defined(__PI32V2__)
+static void c1_warm_blk(uint32_t on);                  /* (frodhes.c C1_WARM: the block's reads ahead) */
+#define C1_WARM_BLK(on) c1_warm_blk(on)
+#else
+#define C1_WARM_BLK(on) ((void)0)
+#endif
+static __attribute__((noinline)) void fx_blk_pre(uint32_t n)
+{
+    fx_pre_c();                                        /* (the block before's leftovers) */
+    if (fxb || fx_reset_req) { C1_WARM_BLK(0u); return; }
+    if (dly_rst) dly_clear_step();
+    if (!fx_p[FXP_RAW]) {                              /* (FXP_RAW: no effect runs) */
+        fx_eq_blk();
+        fx_drive_blk(n);
+        fx_filter_blk(n);
+        fx_trem_blk();
+        dly_setup_c(n);
+        fx_reverb_blk();
+    }
+    fxb = 1;
+    C1_WARM_BLK(1u);
+}
+#endif
 FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_t n)   /* (into app_audio, as it always was: the 0.9.3 delay fix took it over the inliner's limit, and the mode loop moved) */
 {
 #if C1_PRE_C0
@@ -2897,12 +3019,15 @@ FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_
     if (FXC_1) c1_est_blk++;
 #endif
     if (FXC_1) {                                       /* (CC 10's block: one chunk, frodhes.c) */
-        fx_pre_c();                                    /* (the block before's leftovers, if c1_pre_job did not) */
-        if (fx_reset_req) {
-            fx_reset_state(); memset((void *)mono, 0, n * sizeof mono[0]); fx_reset_req = 0;
-            FX_SIDE_ON = 0; sp_g = 32768; sp_aw = 0;
+        if (FXB_IN) {                                  /* (else fx_blk_pre did it) */
+            fxb = 2;
+            fx_pre_c();                                /* (the block before's leftovers, if c1_pre_job did not) */
+            if (FX_UNL(fx_reset_req)) {
+                fx_reset_state(); memset((void *)mono, 0, n * sizeof mono[0]); fx_reset_req = 0;
+                FX_SIDE_ON = 0; sp_g = 32768; sp_aw = 0;
+            }
+            else if (dly_rst) dly_clear_step();
         }
-        else if (dly_rst) dly_clear_step();
         fxc_side = FX_SIDE_ON;                         /* (the engine decides it at its block's start, eng_begin) */
 #ifdef FX_ENG_LVL
         fxc_eng = engc_fx;                             /* (the bars' level for the level-reading effects, the same:
@@ -2910,7 +3035,7 @@ FX_C1_SZ FX_PROC_ATTR void fx_process(const int32_t *mono, int32_t *out, uint32_
 #endif
         fxc_mono = mono;
     }
-    if (fx_p[FXP_RAW]) {
+    if (FX_UNL(fx_p[FXP_RAW])) {
         for (j = fxc_o; j < fxc_e; j++) { out[2u * j] = mono[j]; out[2u * j + 1u] = mono[j]; }
         return;
     }

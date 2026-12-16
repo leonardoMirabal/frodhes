@@ -27,3 +27,5 @@ ui_panel
 ui_presets
 vibes_motor_page
 wah_shape
+# The FM-1 only: the USB host and SETUP's USB HOST card (usb_host.c, FR_USB_CARD)
+usb_host

@@ -82,3 +82,39 @@ def test_usb_host_on_in_the_fm1_two_core_build_only(monkeypatch):
     assert "-DFR_USB_HOST=1" not in defs(["--c1"], {"FR_USB_HOST": "0"})
     assert not any("FR_USB_HOST" in d for d in defs(["--board", "smk37", "--c1"]))
     assert not any("FR_USB_HOST" in d for d in defs(["--board", "smk37"]))
+
+
+def _body(src, head):
+    """the body of the C function that starts with head (to its closing brace at column 0)"""
+    i = src.index(head + "\n{")
+    return src[i:src.index("\n}\n", i)]
+
+
+def test_usb_host_waits_take_the_keys_and_midi():
+    """an enumeration waits on the bus for up to seconds (uh_wait, uh_csr0): it takes the keys and the incoming MIDI
+    meanwhile (frodhes.c uh_idle, the main loop's own midi_pass), so the 64-event ring never drops a note-off and no
+    key goes unheard (the 0.9.19 review: a stuck note was possible)"""
+    host = (SRC / "usb_host.c").read_text()
+    assert "uh_idle();" in _body(host, "static void uh_wait(uint32_t ms)")
+    assert "uh_idle();" in _body(host, "static int uh_csr0(uint32_t set, uint32_t clr)")
+    fr = (SRC / "frodhes.c").read_text()
+    idle = _body(fr, "static void uh_idle(void)")
+    for call in ("keys_pass();", "midi_pass(lat_mid());", "src_poll();", "eng_pump();", "seq_poll();", "mo_poll();"):
+        assert call in idle, call
+    assert "if (in || fm1_ms == t) return;" in idle                # never inside itself, a pass a millisecond
+    main = _body(fr, "FR_COLD static void app_main(void)")
+    assert main.count("midi_pass(lat_mid());") == 1 and "midi_get_h(" not in main   # the same code as the main loop
+
+
+def test_usb_host_rx_size_and_bend():
+    """the IN endpoint takes no packet longer than the device's endpoint (8-byte units; uh_rx holds 64 + 4), and the
+    pitch bend resets when the device is lost or the port goes back to the computer"""
+    host = (SRC / "usb_host.c").read_text()
+    start = _body(host, "static void uh_start(const uhd_midi_t *m)")
+    assert "sie_wr(S_RXMAXP, (m->in_mps + 7u) >> 3);" in start and "S_RXMAXP, 0xFF" not in start
+    assert "uh_rx[64 + 4]" in host
+    task = _body(host, "static void uh_task(uint32_t now)")
+    lost = task[task.index("if (uh.lost) {"):]
+    assert "eng_bend_reset();" in lost[:lost.index("return;")]
+    off = task[task.index("if (!uh.want && uh.state != UH_OFF) {"):]
+    assert "eng_bend_reset();" in off[:off.index("return;")]

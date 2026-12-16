@@ -1,0 +1,19 @@
+# The Python packages of CI's host jobs (ci.yml host-pytest, release.yml host) and every dependency they pull in,
+# exact versions: the one list tools/ci_local.sh installs, and the versions every other pip line in .github/workflows
+# must use for the same package (tests/py/test_ci_pins.py; ci.yml's move job keeps its own numpy/scipy for Debian
+# bookworm's Python 3.11). The workflows keep the pins inline (plugin-attach.yml checks out old tags, which have no
+# copy of this file): change a version here and on every workflow line together.
+Pillow==13.0.0
+numpy==2.5.4
+scipy==1.18.1
+websockets==16.1.1
+pytest==9.2.0
+pytest-xdist==3.8.0
+mido==1.3.3
+PyYAML==6.0.3
+# their dependencies (pip's resolution of the list above, 2026-12-14): pinned too, so nothing floats
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+execnet==2.1.2

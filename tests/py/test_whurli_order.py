@@ -40,7 +40,7 @@ def test_move_screen_order():
 def test_ids_unchanged():
     s = open(os.path.join(ROOT, "plugin/ui/frui_params.h")).read()
     names = re.search(r"FRN_TYPE\[\]\s*=\s*\{([^}]*)\}", s).group(1)
-    assert [x.strip().strip('"') for x in names.split(",")] == [
+    assert re.findall(r'"([^"]*)"', names) == [   # (the quoted names: a build's own, FR_NAMES_TYPE_LONG, follow them)
         "STAGE 77", "SUITCASE", "EARLY FELT", "BELL DYNO", "VIBES", "MARIMBA", "WHURLI"]
 
 

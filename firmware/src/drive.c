@@ -588,25 +588,33 @@ static DRV_BSS volatile uint8_t drv_rst_req;
  * first chunk (dr_sal set there: dr_w's value at the block's end, which fx_spread's first chunk reads); the TYPE's run
  * gets the chunk (drv_<name>_run with fxc_o / fxc_e) */
 static struct { int32_t sw, w0, w1, d4, g0, g1, g4, ek, eg; uint8_t rest, all; drv_ctl_t c; } drv_c;
+/* fx_drive_types' block start (fx_drive_blk: before the block's first chunk, or at it): the switch's and the TYPE's
+ * settings, the blend's ramp, the TYPE's own rows (the knobs and the drive's own state only; the engine's level,
+ * which eng_begin decides, at the first chunk: fx_drive_types) */
+static __attribute__((noinline)) void drv_types_blk(uint32_t n, int32_t sw)
+{
+    int32_t d = fx_p[FXP_DRIVE], mv = fx_p[FXP_DRV_MIX], wt = !sw ? 0 : DR_WET(mv), dt = !sw ? 32768 : DR_DRY(mv);
+    if (drv_rst_req) { uint32_t t; drv_rst_req = 0; for (t = 2u; t < DRV_N; t++) drv_reset(t); }
+    if (!d) { wt = 0; dt = 32768; d = 1; }
+    dr_w &= ~255; dr_d &= ~255;
+    drv_c.rest = !wt && !dr_w && dr_d == 32768;
+    if (drv_c.rest) return;
+    drv_c.c.amount = d; drv_c.c.tone = fx_p[FXP_DRV_TONE]; drv_c.c.row = fx_p[FXP_DRIVE_ROW] & 3;
+    drv_c.all = dr_w == 32768 && wt == 32768 && !dr_d && !dt;
+    drv_c.w0 = dr_w; drv_c.w1 = drv_glide(dr_w, wt, (int32_t)(16u * n));
+    drv_c.d4 = (drv_c.w1 - drv_c.w0) >> 6;              /* (n: DRV_BLK) */
+    drv_c.g0 = dr_d; drv_c.g1 = drv_glide(dr_d, dt, (int32_t)(16u * n));
+    drv_c.g4 = (drv_c.g1 - drv_c.g0) >> 6;
+    if (drv_on == 3u) drv_tsh8_blk(n, &drv_c.c);       /* (the TYPE's rows: KHLON's at its first chunk) */
+    else if (drv_on == 4u) drv_ohcd_blk(&drv_c.c);
+    else if (drv_on == 5u) drv_bhlue_blk(&drv_c.c);
+}
 FX_C1_SZ static __attribute__((noinline)) void fx_drive_types(int32_t *m, uint32_t n, int32_t sw)
 {
     uint32_t o = fxc_o, k = fxc_e - o;
-    if (FXC_1) {
-        int32_t d = fx_p[FXP_DRIVE], mv = fx_p[FXP_DRV_MIX], wt = !sw ? 0 : DR_WET(mv), dt = !sw ? 32768 : DR_DRY(mv);
-        if (drv_rst_req) { uint32_t t; drv_rst_req = 0; for (t = 2u; t < DRV_N; t++) drv_reset(t); }
-        if (!d) { wt = 0; dt = 32768; d = 1; }
-        dr_w &= ~255; dr_d &= ~255;
-        drv_c.rest = !wt && !dr_w && dr_d == 32768;
-        if (drv_c.rest) return;
-        drv_c.c.amount = d; drv_c.c.tone = fx_p[FXP_DRV_TONE]; drv_c.c.row = fx_p[FXP_DRIVE_ROW] & 3;
-        drv_c.ek = FX_ENG_K; drv_c.eg = FX_ENG_G;       /* (the engine's level: drv_lvl) */
-        drv_c.all = dr_w == 32768 && wt == 32768 && !dr_d && !dt;
-        drv_c.w0 = dr_w; drv_c.w1 = drv_glide(dr_w, wt, (int32_t)(16u * n));
-        drv_c.d4 = (drv_c.w1 - drv_c.w0) >> 6;          /* (n: DRV_BLK) */
-        drv_c.g0 = dr_d; drv_c.g1 = drv_glide(dr_d, dt, (int32_t)(16u * n));
-        drv_c.g4 = (drv_c.g1 - drv_c.g0) >> 6;
-    }
+    (void)sw;                                           /* (its settings: drv_types_blk) */
     if (drv_c.rest) return;
+    if (FXC_1) { drv_c.ek = FX_ENG_K; drv_c.eg = FX_ENG_G; }   /* (the engine's level: drv_lvl) */
     if (drv_c.ek != 32768) {                            /* the bars: read 3 dB up, given back 3 dB down (drv_lvl) */
         int32_t *y = drv_c.all ? m : drv_wet;
         drv_lvl(m, y, o, o + k, drv_c.ek);
@@ -630,13 +638,21 @@ static __attribute__((noinline)) int32_t drv_switch(uint32_t t)
     dr_ton = 0; dr_tg = 4096;
     return (int32_t)t;
 }
+static int32_t drv_bsw;                                 /* (the block's switch: fx_drive_blk) */
+/* fx_drive's block start (fx.c fx_blk_pre: before the block's first chunk, or at it): the switch, another TYPE's
+ * switch-over, the TYPEs' settings (FDRV's: dr_classic at the first chunk, they read the engine's level) */
+static __attribute__((noinline)) void fx_drive_blk(uint32_t n)
+{
+    int32_t sw = fx_p[FXP_DRV_SW];
+    if (sw && sw != (int32_t)drv_on) sw = drv_switch((uint32_t)sw);
+    drv_bsw = sw;
+    if (drv_on != 1u) drv_types_blk(n, sw);
+}
 static inline void fx_drive(int32_t *m, uint32_t n)
 {
-    static int32_t sw;
-    if (FXC_1) {
-        sw = fx_p[FXP_DRV_SW];
-        if (sw && sw != (int32_t)drv_on) sw = drv_switch((uint32_t)sw);
-    }
+    int32_t sw;
+    if (FXC_1 && FXB_IN) fx_drive_blk(n);
+    sw = drv_bsw;
     if (drv_on == 1u) { fx_drive_classic(m, n, sw); if (FXC_1) dr_sal = dr_share(dr_c.w_end, dr_c.d_end); }
     else { fx_drive_types(m, n, sw); dr_sal = 0; }
 }

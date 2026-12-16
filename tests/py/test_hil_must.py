@@ -715,3 +715,205 @@ def test_s4_keeps_the_take_with_an_event(monkeypatch, tmp_path):
     rows = {r["check"]: r for r in mu.rep.rows}                  # (the fake answers no counters: those FAIL)
     assert rows[f"USB: {m.USB_ROW}"]["status"] == "ok"
     assert not os.path.exists(tmp_path / "clean" / "takes")
+
+
+# ---- S1's stream state: the FM-1 streaming while the host records (2026-12-16) -------------------------------------
+# T1 S1 read "not flowing" on its last reply, the one taken right after stress_max closed its own recorder, whenever
+# hil_crackle had run before it (the 0.9.20 pristine image too; every USB counter 0). The row now judges every reply
+# inside the takes (Dev.mark) and the end with this tool's own recorder alive (end_state); a stop still fails.
+
+class _SDev:
+    """hil_must.Dev as Must.stress_max uses it: query() answers with the FM-1's stream state of the moment (state(t)),
+    every reply to the taps, the send time kept; mark() as Dev's; feeds the recorder u while it is alive"""
+
+    def __init__(self, clock, state, u=None):
+        self.clock, self.state, self.u = clock, state, u
+        self.taps, self.threads, self.t_sent, self.marks = [], [], None, []
+        self.mark = m.Dev.mark.__get__(self)
+
+    def query(self, wait=0.25):
+        self.t_sent = t = self.clock.monotonic()
+        if self.u is not None and self.u.alive:
+            self.u.t_cb = t
+        got = reply(usb=dict(GOOD, state=self.state(t)))
+        self.clock.sleep(wait)
+        for f in list(self.taps):
+            f(got)
+        return got
+
+    def send(self, *a):
+        pass
+
+
+class _U:
+    """this tool's recorder (Rec): its callbacks run (t_cb: now) until aborted"""
+
+    def __init__(self, clock):
+        self.clock, self.alive, self.t_last, self.stopped = clock, True, None, False
+        self.s = self
+
+    @property
+    def t_cb(self):
+        return self.clock.monotonic() if self.alive else self.t_last
+
+    @t_cb.setter
+    def t_cb(self, v):
+        self.t_last = v
+
+    def stop(self):
+        self.stopped = True
+
+    def abort(self):
+        self.t_last, self.alive = self.clock.monotonic(), False
+
+
+class _P:
+    """Poller without the thread: the replies come from every query (the taps)"""
+
+    def __init__(self, dev):
+        self.dev, self.acc = dev, m.Acc()
+        self.f = lambda got: self.acc.add(m.parse_reply(got), dev.t_sent)
+
+    def __enter__(self):
+        self.dev.taps.append(self.f)
+        return self.acc
+
+    def __exit__(self, *a):
+        self.dev.taps.remove(self.f)
+
+
+FLOW48 = 2 | 4 | 8 | 1
+STOP48 = 4 | 8 | 1
+
+
+def test_s1_state_inside_the_takes():
+    a = m.Acc()
+    for t, st in ((0.5, FLOW48), (1.0, FLOW48), (1.5, FLOW48), (2.0, FLOW48), (9.0, STOP48)):
+        a.add(m.parse_reply(reply(usb=dict(GOOD, state=st))), t)
+    takes = [(0.2, 1.2), (1.4, 2.2)]
+    row = m.take_state_row(a, 48000, takes)
+    assert row[3] == "ok" and "4/4 replies inside 2 take(s)" in row[1]   # (9.0: after the takes, not this row's)
+    assert fails(m.gate_counters(a, 48000)) == ["USB stream state"]       # (the old reading: the last reply)
+    assert fails(m.gate_counters(a, 48000, takes)) == []
+    assert m.take_state_row(a, 44100, takes)[3] == "FAIL"                 # the wrong rate
+    b = m.Acc()
+    for t, st in ((0.5, FLOW48), (1.6, STOP48), (2.0, FLOW48)):           # one reply stopped, mid-take 2
+        b.add(m.parse_reply(reply(usb=dict(GOOD, state=st))), t)
+    row = m.take_state_row(b, 48000, takes)
+    assert row[3] == "FAIL" and "1/3 replies" in row[1] and "take 2, 0.2 s in" in row[1]
+    assert m.take_state_row(b, 48000, [(5.0, 6.0)])[3] == "FAIL"          # no reply inside a take: nothing judged
+    assert m.take_state_row(b, 48000, [])[3] == "FAIL"
+
+
+def test_s1_end_state(monkeypatch):
+    T = _T()
+    monkeypatch.setattr(m, "time", T)
+    u = _U(T)
+    # Core Audio restarting the device's I/O as stress_max's recorder closes: back to flowing within the settle
+    d = _SDev(T, lambda t: STOP48 if t < 0.6 else FLOW48, u)
+    u.t_cb = T.monotonic()
+    r = m.end_state(d, u, 48000)
+    assert r[0][3] == "ok" and "flowing, 48 kHz" in r[0][1]
+    # the FM-1 not streaming again while this tool records: FAIL
+    T.t = 0.0
+    d = _SDev(T, lambda t: STOP48, u)
+    u.t_cb = T.monotonic()
+    r = m.end_state(d, u, 48000)
+    assert r[0][3] == "FAIL" and "not flowing" in r[0][1] and "this tool recording" in r[0][1]
+    # our own recorder stopped (PortAudio restarted under it, an abort): nothing measured, FAIL
+    u.alive, u.t_last = False, T.monotonic() - 30.0
+    r = m.end_state(_SDev(T, lambda t: FLOW48, u), u, 48000)
+    assert r[0][3] == "FAIL" and "own recorder stopped" in r[0][1]
+
+
+def _s1(monkeypatch, state, fault=None):
+    """Must.stress_max with a fake stress_max: 3 takes of 4 s (a reply every 0.5 s, its own recorder) then its
+    recorder closed; state(t) the FM-1's stream state; fault: FRODHES_S1_FAULT"""
+    T = _T()
+    monkeypatch.setattr(m, "time", T)
+    monkeypatch.setattr(m, "Poller", _P)
+    if fault:
+        monkeypatch.setenv("FRODHES_S1_FAULT", fault)
+    else:
+        monkeypatch.delenv("FRODHES_S1_FAULT", raising=False)
+    u, ctx = _U(T), {}
+    dev = _SDev(T, lambda t: state(t, u, ctx), u)
+
+    class Cap:
+        streams = {"usb": u}
+    dev.caps = [Cap]
+    timers = []
+
+    class Timer:                                       # (FRODHES_S1_FAULT's timer on the fake clock)
+        def __init__(self, secs, f):
+            self.at, self.f, self.done = T.monotonic() + secs, f, False
+            timers.append(self)
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            self.done = True
+    monkeypatch.setattr(m.threading, "Timer", Timer)
+    got = {}
+
+    def fn(r, rep, rate=48000, dev=None, usb=None):
+        got["usb"] = usb
+        for _ in range(3):
+            dev.mark("start")
+            for _ in range(8):
+                for tm in timers:
+                    if not tm.done and T.monotonic() >= tm.at:
+                        tm.done = True
+                        tm.f()
+                dev.query()
+                T.sleep(0.25)
+            dev.mark("end")
+            T.sleep(1.0)
+        ctx["closed"] = T.monotonic()                  # (its recorder closed here)
+        return True, "stress_max 48000 Hz: PASS"
+    rows = []
+    me = type("M", (), {})()
+    me.a = type("A", (), dict(s1_worst=1, s1_recipe=1, engines=("rhodes",)))()
+    me.dev, me.usb = dev, 7
+    me.open_usb = lambda rate, secs: u
+    me.rep = type("R", (), dict(add=lambda self, sc, case, rr, c=None: rows.extend(rr)))()
+    m.Must.stress_max(me, fn, 48000)
+    return {r[0]: r for r in rows}, got
+
+
+def test_s1_after_a_crackle_run_passes(monkeypatch):
+    """the s1ab case: flowing in every take; right after stress_max closes its recorder the stream reads "not flowing"
+    for a moment (the I/O restarted), then flows again under this tool's recorder: S1 passes. stress_max got our
+    device index"""
+    def state(t, u, ctx):
+        c = ctx.get("closed")
+        return STOP48 if c is not None and t < c + 0.5 else FLOW48
+    r, got = _s1(monkeypatch, state)
+    assert r["USB stream state"][3] == "ok" and "24/24 replies inside 3 take(s)" in r["USB stream state"][1]
+    assert r["USB stream state at the end"][3] == "ok"
+    assert got["usb"] == 7
+    import inspect
+    import hil_crackle
+    assert "usb" in inspect.signature(hs.TESTS["stress_max"]).parameters
+    assert "usb" in inspect.signature(hil_crackle.t1).parameters and "udev" in inspect.signature(
+        hil_crackle.Device).parameters
+
+
+def test_s1_fails_on_a_stream_stop(monkeypatch):
+    """the FM-1 stopping in a take (the image, the firmware) fails the row, though it flows again by the end"""
+    r, _ = _s1(monkeypatch, lambda t, u, ctx: STOP48 if 6.0 < t < 7.0 else FLOW48)
+    assert r["USB stream state"][3] == "FAIL" and "take 2" in r["USB stream state"][1]
+    assert r["USB stream state at the end"][3] == "ok"
+    # the FM-1 stopping for good after the takes: the end row fails
+    r, _ = _s1(monkeypatch, lambda t, u, ctx: STOP48 if t > 15.0 else FLOW48)
+    assert r["USB stream state"][3] == "ok" and r["USB stream state at the end"][3] == "FAIL"
+
+
+def test_s1_fault_stops_the_host_streams(monkeypatch):
+    """FRODHES_S1_FAULT=stop:SECS (the proof on the FM-1): every host recorder aborted mid-take; the FM-1 then sees no
+    host (here: the state follows the recorder) and both rows fail"""
+    r, _ = _s1(monkeypatch, lambda t, u, ctx: FLOW48 if u.alive else STOP48, fault="stop:5")
+    assert r["USB stream state"][3] == "FAIL"
+    end = r["USB stream state at the end"]
+    assert end[3] == "FAIL" and "own recorder stopped" in end[1]

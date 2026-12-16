@@ -239,7 +239,7 @@ def test_release_yml_builds_the_move_package():
     import yaml                          # (PyYAML, installed in CI: a missing module fails, never skips)
     j = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", "release.yml")))["jobs"]
     mv = j["move"]
-    assert mv["runs-on"] == "ubuntu-24.04-arm" and mv["container"] == "debian:bookworm"      # (ci.yml's move job)
+    assert mv["runs-on"] == "ubuntu-24.04-arm" and mv["container"].startswith("debian:bookworm@sha256:")   # (ci.yml's move job)
     runs = " ".join(s.get("run", "") for s in mv["steps"])
     assert 'make move MOVE_RUN= MOVE_VER="${GITHUB_REF_NAME#v}"' in runs and "make test" not in runs
     up = [s for s in mv["steps"] if s.get("uses", "").startswith("actions/upload-artifact")][0]["with"]
@@ -251,7 +251,7 @@ def test_release_yml_builds_the_move_package():
     assert a < b < c and st[a]["with"] == {"name": "move-package", "path": "build/move-ci"}
     assert " ".join(st[b]["run"].split()) == ('sh tools/move_asset.sh "${GITHUB_REF_NAME#v}" '
                                               'build/move-ci/frodhes-module.tar.gz build/publish/move')
-    assert st[0]["uses"] == "actions/checkout@v4" and st[0]["with"]["fetch-depth"] == 0     # (the release commit)
+    assert st[0]["uses"].startswith("actions/checkout@") and st[0]["with"]["fetch-depth"] == 0     # (the release commit)
 
 
 def test_release_publish_step_attaches_the_move_when_there(tmp_path):

@@ -584,21 +584,27 @@ __attribute__((noinline)) static void dly_loop_ca(int32_t *L, int32_t *R, uint32
 {
     dly_loop_c(L, R, n, 1, target, col, fb, wet, dgt);
 }
-/* dly_fade for a chunk (the reads; the send's ramp is dly_wr_c's) */
-__attribute__((noinline)) static void dly_fade_c(int32_t *L, int32_t *R, uint32_t n, int tape, int32_t msk,
-                                                 int32_t target, int32_t col, int32_t fb, int32_t wet, int32_t dgt,
-                                                 int32_t gs)
+/* dly_fade for a chunk (the reads; the send's ramp is dly_wr_c's). am: ANA's share a fixed at 0 (DIG, tape 0) or
+ * 32768 (ANA, tape 1), or moving (tape 2 / 3, the DIG <-> ANA fade): the fixed ones are this loop with a constant,
+ * the same integers (x * 32768 >> 15 is x; cd is 0), without the share's per-sample work (2026-12-14: the OFF tail and
+ * the routed fade ran ~600 us a block on core 1, the loops ~330) */
+static inline __attribute__((always_inline)) void dly_fade_k(int32_t *L, int32_t *R, uint32_t n, int tape, int32_t msk,
+                                                             int32_t target, int32_t col, int32_t fb, int32_t wet,
+                                                             int32_t dgt, int32_t gs, const int am)
 {
     uint32_t o = fxc_o, e = fxc_e, w = dly_w, wow = dly_wow, flt = dly_flt, j, c = dly_rst ? w - dly_rb : 0x7FFFFFFFu;
     int32_t dd = dly_d, lp = dly_lp, hp = dly_hp, dg = dly_dg, g = dly_xg, ek = FX_ENG_K, eg = FX_ENG_G;
-    int32_t a = tape == 0 ? 0 : tape == 1 ? 32768 : dly_xm, da = tape == 2 ? TP_FADE : tape == 3 ? -TP_FADE : 0;
-    int32_t cd = tape >= 2 ? ((col * 19661) >> 15) - col : 0, c0 = col;
+    int32_t a = am == 0 ? 0 : am == 1 ? 32768 : tape == 0 ? 0 : tape == 1 ? 32768 : dly_xm;
+    int32_t da = am != 2 ? 0 : tape == 2 ? TP_FADE : tape == 3 ? -TP_FADE : 0;
+    int32_t cd = am != 2 ? 0 : tape >= 2 ? ((col * 19661) >> 15) - col : 0, c0 = col;
     int32_t ws = DLY_WSTEP(dly_wk, wet, n), wq = (dly_wk << 8) + ws * (int32_t)o;
     int32_t tn = dly_tn, tx = dly_tx;
     for (j = o; j < e; j++) {
         int32_t d, r, f;
-        a = PH_CL(a + da, 0, 32768);
-        col = c0 + (int32_t)(((int64_t)cd * a) >> 15);
+        if (am == 2) {
+            a = PH_CL(a + da, 0, 32768);
+            col = c0 + (int32_t)(((int64_t)cd * a) >> 15);
+        }
         if (a) {
             int32_t sf;
             if (a >= 16384) dd += PH_CL((target - dd) >> 12, -16, 16); else dd += PH_CL(target - dd, -256, 256);
@@ -636,6 +642,20 @@ __attribute__((noinline)) static void dly_fade_c(int32_t *L, int32_t *R, uint32_
     dly_w = w; dly_wow = wow; dly_flt = flt; dly_d = dd; dly_lp = lp; dly_hp = hp; dly_dg = dg;
     dly_xg = g; dly_xm = a; dly_tn = tn; dly_tx = tx;
     dly_wm = 1; dly_wp = 0; dly_wk_msk = msk;
+}
+/* ANA held (tape 1): its own function, placed in fx_delay's padding (firmware/c1_hot.txt), so the code after it keeps
+ * its place in the flash cache */
+__attribute__((noinline)) static void dly_fade_a(int32_t *L, int32_t *R, uint32_t n, int32_t msk, int32_t target,
+                                                 int32_t col, int32_t fb, int32_t wet, int32_t dgt, int32_t gs)
+{
+    dly_fade_k(L, R, n, 1, msk, target, col, fb, wet, dgt, gs, 1);
+}
+__attribute__((noinline)) static void dly_fade_c(int32_t *L, int32_t *R, uint32_t n, int tape, int32_t msk,
+                                                 int32_t target, int32_t col, int32_t fb, int32_t wet, int32_t dgt,
+                                                 int32_t gs)
+{
+    if (tape == 1) { dly_fade_a(L, R, n, msk, target, col, fb, wet, dgt, gs); return; }
+    dly_fade_k(L, R, n, tape, msk, target, col, fb, wet, dgt, gs, 2);
 }
 #endif
 /* tp_mod for a chunk: dly_dt[fxc_o .. fxc_e) */

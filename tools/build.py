@@ -274,8 +274,11 @@ def build_app():
             ro = (uh and [n for n in ro if n.split(None, 1)[0] == ".rodata.usbhost"]) or \
                  [n for n in ro if n.split(None, 1)[0] == f".rodata.{BOARD}"] or \
                  [n for n in ro if n.split(None, 1)[0] == ".rodata"]
+            # (each hot function's start and end as symbols, __hot_NAME / __hot_end_NAME: frodhes.c c1_warm_step reads
+            # the lines between them ahead of core 1's first pass of the block; PROVIDE: no code moves)
             txt = txt.replace("KEEP(*(.text.app_audio)) " + k, "KEEP(*(.text.app_audio)) . = 0x12E0; " + k +
-                              "".join(f" . = . + {int(n[1:])};" if n.startswith("+") else f" *(.text.{n})"
+                              "".join(f" . = . + {int(n[1:])};" if n.startswith("+") else
+                                      f" PROVIDE(__hot_{n} = .); *(.text.{n}) PROVIDE(__hot_end_{n} = .);"
                                       for n in names if n))
             if ro:
                 r = " *(.text*) *(.rodata*)"

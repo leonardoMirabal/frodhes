@@ -41,6 +41,7 @@
 #include "../frp_ui_iface.h"
 #include "../gui_clap.h"
 #include "../gui_shot.h"
+#include "../../firmware/src/fr_names.h"   /* a build's own TYPE / preset names and wordmark (none: the tables') */
 
 #include "frp_git.h"                 /* FRP_GIT: the commit of a dev build (plugin/cmake/git_rev.cmake) */
 #ifndef FRP_GIT
@@ -146,16 +147,38 @@ static bool p_value(const clap_plugin_t *plugin, clap_id id, double *out)
     frp_plugin_t *p = plugin->plugin_data;
     return frp_inst_get(p->in, id, out) == 0;
 }
+/* a parameter's value text: params_map.h's FRP_TEXT; a build with its own names (firmware/src/fr_names.h) takes the
+ * TYPE's from FR_NAMES_TYPE_LONG and the presets' from the slots' table ("F04 " + frp_fact_info's name: presets.c's
+ * and the variants' with that build's names), the rest as generated */
+#ifdef FR_NAMES_H
+static const char *const NM_TYPE[] = {0, FR_NAMES_TYPE_LONG};   /* (0: the generated text) */
+static const char *p_text(int i, uint32_t v, char *b, uint32_t n)
+{
+    char nm[FRP_PNAME];
+    if (FRP_PARAMS[i].id == 0u && v < sizeof NM_TYPE / sizeof NM_TYPE[0] && NM_TYPE[v]) return NM_TYPE[v];   /* P_TYPE */
+    if (FRP_PARAMS[i].id == FRP_ID_PRESET && v < FRP_NFACTORY && !frp_fact_info(v, nm, sizeof nm, 0)) {
+        snprintf(b, n, "F%02u %s", (unsigned)v + 1u, nm);
+        return b;
+    }
+    return FRP_TEXT[FRP_PARAMS[i].text0 + v];
+}
+#define P_TEXT_BUF char ptb[FRP_PNAME + 8];
+#define P_TEXT(i, v) p_text((i), (uint32_t)(v), ptb, sizeof ptb)
+#else
+#define P_TEXT_BUF
+#define P_TEXT(i, v) FRP_TEXT[FRP_PARAMS[i].text0 + (uint32_t)(v)]
+#endif
 static bool p_to_text(const clap_plugin_t *plugin, clap_id id, double value, char *out, uint32_t size)
 {
     int i = pidx(id);
     int32_t v;
+    P_TEXT_BUF
     (void)plugin;
     if (i < 0 || !size) return false;
     v = (int32_t)floor(value + 0.5);
     if (v < 0) v = 0;
     if (v > FRP_PARAMS[i].hi) v = FRP_PARAMS[i].hi;
-    snprintf(out, size, "%s", FRP_TEXT[FRP_PARAMS[i].text0 + (uint32_t)v]);
+    snprintf(out, size, "%s", P_TEXT(i, v));
     return true;
 }
 static bool p_from_text(const clap_plugin_t *plugin, clap_id id, const char *text, double *out)
@@ -163,10 +186,11 @@ static bool p_from_text(const clap_plugin_t *plugin, clap_id id, const char *tex
     int i = pidx(id);
     char *end;
     double x;
+    P_TEXT_BUF
     (void)plugin;
     if (i < 0 || !text) return false;
     for (uint32_t v = 0; v <= FRP_PARAMS[i].hi; v++) {   /* a value's own text ("4.2 kHz", "MARIMBA") */
-        if (!strcasecmp(text, FRP_TEXT[FRP_PARAMS[i].text0 + v])) { *out = v; return true; }
+        if (!strcasecmp(text, P_TEXT(i, v))) { *out = v; return true; }
     }
     x = strtod(text, &end);                              /* else the raw value 0..hi */
     if (end == text) return false;
@@ -739,12 +763,13 @@ void frp_ui_param_text(const frp_core *c, uint32_t id, int v, char *val, uint32_
     static const char *const UNITS[] = { "Hz", "kHz", "ms", "s", "dB", "c" };
     int i = pidx(id);
     const char *t, *sp;
+    P_TEXT_BUF
     (void)c;
     if (nval) val[0] = 0;
     if (nunit) unit[0] = 0;
     if (i < 0 || !nval) return;
     v = v < 0 ? 0 : v > FRP_PARAMS[i].hi ? FRP_PARAMS[i].hi : v;
-    t = FRP_TEXT[FRP_PARAMS[i].text0 + (uint32_t)v];
+    t = P_TEXT(i, v);
     sp = strrchr(t, ' ');
     if (sp && !FRP_PARAMS[i].stepped)
         for (uint32_t k = 0; k < sizeof UNITS / sizeof UNITS[0]; k++)
@@ -797,7 +822,7 @@ int frp_ui_preset_current(const frp_core *c, frp_preset_info *out, int *edited)
     else if (sn.pname[0] && (k = frp_user_find(sn.pname)) >= 0) idx = (int)FRP_NFACTORY + k;
     if (idx >= 0) return frp_ui_preset_info(c, idx, out) ? -1 : idx;
     memset(out, 0, sizeof *out);
-    snprintf(out->name, sizeof out->name, "%s", sn.pname[0] ? sn.pname : "FRODHES");
+    snprintf(out->name, sizeof out->name, "%s", sn.pname[0] ? sn.pname : FR_NAMES_MARK);
     return -1;
 }
 /* a whole new sound asked (a preset, UNDO): the UI's own writes are no longer what it shows (they come after) */

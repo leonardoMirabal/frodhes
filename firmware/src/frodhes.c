@@ -93,6 +93,7 @@
 #define FX_COST_C0() (c1_nv > FR_C1_NV1 ? FR_C1_FX_US : fx_cost_us())
 #include <stdint.h>
 static uint32_t c1_nv = FR_VOICES;              /* the voices a strike may take: FR_VOICES with core 1 live */
+static uint8_t c1_off_shown;                    /* (main loop: the footer told core 1 is held, ui.c) */
 #if defined(DINGHY_HOST)
 #define FX_XFD_SEC
 #include "c1_host.h"
@@ -112,7 +113,11 @@ static void fr_ramx_clear(void)
     uint32_t *d;
     for (d = _ramx_start; d < _ramx_end; d++) *d = 0;
 }
-#define APP_EARLY() (fr_ramx_clear(), (void)fr_c1_boot())
+extern void (*const fx_tab_ram_p)(void);      /* (fx.c fx_tab_ram: core 1's hottest tables to RAM, before the audio
+                                                 * starts; through a pointer defined at the file's end, so the compiler
+                                                 * emits the tables where it did, after the code that reads them: .rodata's
+                                                 * order and addresses as they were) */
+#define APP_EARLY() (fr_ramx_clear(), fx_tab_ram_p(), (void)fr_c1_boot())
 #endif
 #else
 #define FX_RAM FR_RAM
@@ -151,6 +156,10 @@ static void fr_ramx_clear(void)
 #endif
 #ifndef C1_LAT_WHOLE
 #define C1_LAT_WHOLE 3                          /* (below: core 1's ranges in the block's second interrupt whole) */
+#endif
+#ifndef C1_PRE_C0
+#define C1_PRE_C0 1                             /* (fx.c: the fronts chunk by chunk; core 0 takes the tail's first
+                                                 * while it waits for core 1: app_audio lat_wait_help) */
 #endif
 #endif
 #ifndef FR_LAT_HALF
@@ -280,6 +289,14 @@ static volatile uint8_t uh_out_on;              /* the hosted device takes MIDI 
 #endif
 #if FR_USB_HOST
 #include "usb_host.c"
+#define FR_USB_CARD 1                           /* SETUP's USB HOST card (ui.c) */
+#elif defined(DINGHY_HOST) && !defined(DINGHY_PLUGIN) && !FR_OWN_HAL && !BOARD_SMK37
+#define FR_USB_CARD 1                           /* the host build and the emulator show the FM-1's USB HOST card and
+                                                 * the OCT- + OCT+ hold, with no port behind them (tests, screenshots) */
+static struct { uint8_t want; } uh;
+static void uh_switch(uint32_t on) { uh.want = on != 0; }
+#else
+#define FR_USB_CARD 0
 #endif
 #if defined(DINGHY_HOST) && !defined(HOST_FL_CHECK)
 /* (the web build: no flash log; a place the firmware's allow-list refuses fails as on the device) */
@@ -320,9 +337,22 @@ static uint32_t smk_btn_leds;                   /* the SMK's own buttons' LEDs (
  * first chunk). 46-51 one block's own values, not maxima: the block whose app_audio ended latest since the block's
  * start (46, that end) and in it 47 core 0's voices done @, 48 core 0's voice time, 49 its eng_begin, 50 core 1's last
  * frame done @, 51 the blocks since the last Program Change (presets.c preset_load; a count, not us) */
-#define PROF_NST 56u                            /* (+ 52-55, FR_LAT_TAIL: core 1's ranges per block: 52 the tail's
+#define PROF_NST 74u                            /* (+ 52-55, FR_LAT_TAIL: core 1's ranges per block: 52 the tail's
                                                  * summed, 53 the others' summed, 54 the calls (a count x 24), 55
-                                                 * fx_pre_c) */
+                                                 * fx_pre_c; 56-65 FR_LAT_TAIL + C1_PRE_C0, core 0's wait at an
+                                                 * interrupt's end (lat_wait_help): 56 the most it noticed core 1's
+                                                 * frames sent late (in a front of its own), 57 its wait, 58 its fronts;
+                                                 * the interrupt with the longest whole since the last read: 59 that
+                                                 * whole, 60 its voices done @, 61 its wait, 62 its late notice, 63 its
+                                                 * fronts, 64 its wait for the last tail (lat_head), 65 which (24: the
+                                                 * block's first, 48 its second)) */
+static volatile uint32_t lat_pf_sent;
+/* (66-73: the block's first interrupt with the longest whole: core 1's last tail done @ (0: before the block's start),
+ * chunk 0 ready @, core 1 on it @, done @, chunk 1 ready @, frames sent done @, chunk 1's front on core 0 (24), the
+ * whole) */
+static volatile uint32_t lat_pf_tle, lat_pf_c0s, lat_pf_c0e, lat_pf_c1e;
+static uint32_t lat_pf_r32, lat_pf_r64, lat_pf_tk;               /* core 1: its frames sent done, at (c1_stream_step) */
+static uint32_t lat_pf_w, lat_pf_ov, lat_pf_fr, lat_pf_hw, lat_pf_vd;   /* core 0: this interrupt's (items 56-58, 64) */
 static volatile uint32_t c1_pf_t0;
 static volatile uint32_t c1_pf_d22;                 /* core 1: this block's item 22 (the snapshot's 50) */
 static volatile uint8_t c1_pf_pc;                   /* the main loop: a Program Change was loaded (preset_load) */
@@ -579,9 +609,14 @@ static int c1_stream_step(void)                 /* the frames ready, not done: t
 #if defined(C1PF_ON)
     {
         static uint32_t s_t, s_o, s_k;
-        uint32_t a0 = fm1_ticks();
+        uint32_t a0 = fm1_ticks(), a1;
+        if (!o) lat_pf_c0s = a0;
         fx_process(c1_job.mono, o < fxc_ce - FR_LAT_TAIL ? lat_ob : lat_sb, n);
-        a0 = fm1_ticks() - a0;
+        a1 = fm1_ticks();
+        if (fxc_ce == 128u && r == 32u) lat_pf_c0e = a1;
+        if (fxc_ce == 128u && r == 64u) lat_pf_c1e = a1;
+        if (r == n) lat_pf_tle = a1;
+        a0 = a1 - a0;
         if (!o) s_t = s_o = s_k = 0;
         if (o < fxc_ce - FR_LAT_TAIL) s_o += a0; else s_t += a0;
         s_k++;
@@ -616,6 +651,9 @@ static int c1_stream_step(void)                 /* the frames ready, not done: t
     fr_c1_sync();
     c1_fxd = r;
     fr_c1_sync();
+#if defined(C1PF_ON) && FR_LAT && FR_LAT_TAIL
+    if (r == fxc_ce - FR_LAT_TAIL) lat_pf_sent = fm1_ticks();
+#endif
     return 1;
 }
 #if defined(FR_FAULT) && FR_C1 && !defined(DINGHY_HOST)
@@ -681,14 +719,21 @@ static void c1_stream_job(uint32_t a)
 #endif
 }
 #endif
-/* core 1 held for good: from now on strikes take FR_C1_NV1 voices, the ones above fade out as a steal. noinline
+/* core 1 held for good: from now on strikes take FR_C1_NV1 voices, the ones above fade out as a steal, and the effects
+ * are off (FXP_RAW: the voices to the output, as CC 119; not saved) till a restart: core 0 alone ran out of time with
+ * them (2026-12-14, row 277 after a hold: underruns and the shedder every block); the footer says so (ui.c). noinline
  * (0.9.12): it runs once if ever, so its loops stay out of app_audio, which must end before the hot code's fixed
  * address (tools/build.py --c1: 0x02001400; the LAT gate's onset fix had grown app_audio 6 B past it) */
+void c1_fx_raw(uint32_t n);                     /* (not static: its argument stays one, c1_one_core 0.9.19's size) */
 static __attribute__((noinline)) void c1_one_core(void)
 {
-    uint32_t i;
-    if (c1_nv <= FR_C1_NV1) return;
+    uint32_t i;                                 /* (its callers: c1_nv > FR_C1_NV1) */
     c1_nv = FR_C1_NV1;
+#if FR_LAT_TAIL && !defined(DINGHY_HOST)   /* (c1_fx_raw: the FM-1's; the host's LAT build has none) */
+    c1_fx_raw(FR_LAT_TAIL);
+#else
+    fx_p[FXP_RAW] = 1;
+#endif
     for (i = FR_C1_NV1; i < RH_NV; i++)
         if (rv[i].alive) { if (rv[i].fade == 32768) rv[i].fade = 32767; rv[i].pend = 0; }
     for (i = FR_C1_NV1; i < BAR_NV; i++)
@@ -768,16 +813,77 @@ static void lat_fx(uint32_t o, uint32_t e)      /* core 0: the effects of frames
 #endif
     c1_fxd = e;
 }
+#if !defined(DINGHY_HOST) && defined(__PI32V2__)
+/* C1_WARM (the FM-1's two-core build): in the block's first job, while core 1 waits for chunk 0's frames, it reads
+ * ahead through the flash cache the code of its first pass over the block (chunk 0: every effect's code on a cold
+ * cache, ~600 flash lines at ~0.7 us each): one load per 32-byte line, 4 lines a step between its checks for the
+ * frames, until chunk 0's first frames are done. The spans (c1w.t: hot functions, c1_hot.txt) in chunk 0's order;
+ * the effects switched off skipped. A read changes nothing but the cache: the same integers. C1_WARM: its budget, 8
+ * lines a unit (0 off, 255 all); a .data byte, so the builds A/B'd on the FM-1 have the same code at the same
+ * addresses. tools/build.py: the hot functions' start and end symbols. The risk to measure: core 1's flash reads in
+ * that window share the flash with core 0's eng_begin and chunk 0 (DLY_PRE's reads there slowed core 0's voices) */
+#ifndef C1_WARM
+#define C1_WARM 0                              /* (off: its flash reads slowed core 0 on the FM-1, 2026-12-16) */
+#endif
+#define C1W_SPANS(X) X(fx_process, fx_process) X(cmp_gr_at, xf_post_c) X(eq_df1, fx_eq) X(drv_blend, fx_drive_types) \
+    X(fx_trem_amp, fx_trem_k) X(wah_sub, ph_glide) X(fx_spread, fx_out) X(dly_wstep, dly_fade_a) X(dly_rd_c, dly_rd_c) \
+    X(rq_in, rev_hqh_run) X(rqh_dif, rqh_mix8) X(rv_send_ramp, rev_plate_run) X(pl_in, pl_taps_ms) \
+    X(rev_inf_run, rev_inf_run) X(rq_ret, rq_ret) X(ri_input, ri_mix) X(fx_width, fx_width)
+#define C1W_SYM(a, e) extern const char __hot_##a[], __hot_end_##e[];
+#define C1W_ROW(a, e) __hot_##a, __hot_end_##e,
+C1W_SPANS(C1W_SYM)
+static __attribute__((section(".data.c1_warm"))) struct {   /* (RAM, its own section: no table in flash moves, and
+                                                 * clang's global merging leaves it out, so no other code changes) */
+    const char *t[2u * 17u];                    /* the spans: start, end */
+    uintptr_t a, e;                             /* the span being read: its next line, its end */
+    uint32_t m, l, i;                           /* this block: its spans (a bit each), the lines left, the next span */
+    volatile uint8_t budget;                    /* C1_WARM */
+} c1w = { { C1W_SPANS(C1W_ROW) }, 0, 0, 0, 0, 0, C1_WARM };
+#define C1W_N 17u
+static __attribute__((noinline)) void c1_warm_blk(uint32_t on)   /* fx.c fx_blk_pre: this block's spans (on: its
+                                                 * latches done there) */
+{
+    uint32_t m = 1u | 2u | 4u | 16u | 64u | 1u << 16, t = (uint32_t)fx_p[FXP_RV_TYPE];   /* (fx_process, COMP's and
+                                                 * the crossfades', EQ, TREM, OUT, WIDTH: each from its switch only, so
+                                                 * this reads no effect's state; a tail switched off: not read ahead) */
+    if (fx_p[FXP_DRV_SW]) m |= 8u;
+    if (fx_p[FXP_PH_SW] || fx_p[FXP_TW_SW] == 2) m |= 32u;
+    if (fx_p[FXP_DL_SW]) m |= 3u << 7;
+    if (t >= RV_N) t = RV_HALL;
+    if (t && fx_p[FXP_RV_DEPTH]) m |= 1u << 14 | (t == RV_HALL ? 3u << 9 : t == RV_PLATE ? 3u << 11 : 5u << 13);
+    c1w.m = on && !fx_p[FXP_RAW] ? m : 0u;
+    c1w.l = 8u * c1w.budget; c1w.i = 0; c1w.a = c1w.e = 0;
+}
+static __attribute__((noinline)) int c1_warm_step(void)   /* 1: a step done; 0: none left this block */
+{
+    uint32_t k;
+    if (c1_fxd) return 0;                       /* (chunk 0 done: its pass ran) */
+    while (c1w.a >= c1w.e) {
+        while (c1w.i < C1W_N && !(c1w.m >> c1w.i & 1u)) c1w.i++;
+        if (!c1w.l || c1w.i >= C1W_N) return 0;
+        c1w.a = (uintptr_t)c1w.t[2u * c1w.i] & ~(uintptr_t)31u; c1w.e = (uintptr_t)c1w.t[2u * c1w.i + 1u];
+        c1w.i++;
+    }
+    for (k = 0; k < 4u && c1w.a < c1w.e && c1w.l; k++, c1w.a += 32u, c1w.l--) {
+        uint32_t v = *(const uint32_t *)c1w.a;  /* (the line in; HAL_KEEP_REG: the load stays) */
+        HAL_KEEP_REG(v);
+    }
+    return 1;
+}
+#define C1_WARM_STEP() c1_warm_step()
+#else
+#define C1_WARM_STEP() 0
+#endif
 #if DLY_PRE
 /* core 1 waiting for core 0's frames in the block's second job: the delay's reads ahead of its frames (fx.c
  * dly_pre_step). Not in the first job: its waits overlap core 0's longest interrupt (eng_begin's, the whole ISR's
  * worst: hil_c1_soak whole_us), and core 1's reads there slowed core 0's voices */
 static int c1_dly_step(void)
 {
-    return fxc_ce == LAT_LB && dly_pre_step();
+    return fxc_ce == LAT_LB ? dly_pre_step() : C1_WARM_STEP();   /* (the first job: C1_WARM's reads ahead) */
 }
 #else
-#define c1_dly_step() 0
+#define c1_dly_step() C1_WARM_STEP()
 #endif
 static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 {
@@ -789,9 +895,10 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
 #endif
     FLT_BURN(flt_c1);                           /* (FR_FAULT: core 1's extra load, CC 118; counted as its work) */
 #if defined(C1PF_ON)
-    if (!lat_o) { uint32_t q0 = fm1_ticks(); fx_pre_c(); C1PF(55, fm1_ticks() - q0); }
+    if (!lat_o) { uint32_t q0 = fm1_ticks(); fx_blk_pre(LAT_LB); C1PF(55, fm1_ticks() - q0); }
 #else
-    if (!lat_o) fx_pre_c();                     /* (the block's start only: it flushes the block before's rows) */
+    if (!lat_o) fx_blk_pre(LAT_LB);             /* (the block's start only: it flushes the block before's rows, then
+                                                 * the effects' settings, before chunk 0's voices are in: fx.c fxb) */
 #endif
 #ifndef DINGHY_HOST
     while (c1_fxd < fxc_ce)
@@ -814,7 +921,7 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
     c1_stream_step();                           /* (the host twin: the rest at core 0's ticks and its waits) */
 #endif
 }
-#if FR_LAT_TAIL && !defined(DINGHY_HOST)
+#if FR_LAT_TAIL && !defined(DINGHY_HOST) && !C1_PRE_C0
 static int lat_wait_fxd(uint32_t want, uint32_t us)   /* core 0: core 1's effects done up to want (1), or not in time */
 {
     uint32_t t0 = fm1_ticks();
@@ -826,20 +933,107 @@ static int lat_wait_fxd(uint32_t want, uint32_t us)   /* core 0: core 1's effect
     }
 }
 #endif
-static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
+static void lat_gate_pub(void)                  /* core 0: the gate's engine and note start (fx.c fxg_cur) for the
+                                                 * frames it hands core 1 from now on */
 {
-    uint32_t o = lat_o, e = o + n, j, k = LAT_LB / C1_SUB, solo = 0, d;
-    int r;
-#ifndef DINGHY_HOST
-    uint32_t t0 = fm1_ticks(), us;
+    fxg_cur = eng_cur;
+#if FR_LAT_EV
+    fxg_mid = eng_mid_at;
 #endif
-    FLT_BURN(flt_c0);                           /* (FR_FAULT: core 0's extra load, CC 117; inside the measured ISR) */
+}
+/* the interrupt's start: the last interrupt's job over (its tail: core 1, or core 0 now), its tail out, this
+ * interrupt's frames handed over (the block's start at its first). Core 0 runs it after its first chunk's voices
+ * (app_audio): they touch nothing that job reads */
+#if FR_LAT_TAIL && C1_PRE_C0
+/* C1_PRE_C0 on the LAT build: core 1 gets the interrupt's frames up to its tail (c1_rdy) while core 0 renders; the
+ * tail's chunks only once core 0 is done waiting for the frames sent. Meanwhile core 0 runs the front (fx.c fx_front:
+ * COMP, EQ, DRIVE, FILTER) of up to LAT_HELP tail chunks, each once the fronts before it are done (fxf_done): its wait
+ * becomes core 1's work, which no longer runs late into the next interrupt. Core 1 cannot reach those chunks before
+ * c1_rdy rises (after this); the fronts run in order, one core at a time: the same integers (fx.c C1_PRE_C0) */
+#ifndef LAT_HELP
+#define LAT_HELP 2u
+#endif
+#ifndef LAT_TAKE
+#define LAT_TAKE 1                              /* (app_audio: chunk 1's front on core 0 when core 1 is behind) */
+#endif
+#ifndef LAT_EARLY
+#define LAT_EARLY 0                             /* (app_audio: the block's job handed over at its first interrupt's
+                                                 * start, before chunk 0's voices, when the last tail is over. Off:
+                                                 * it slowed core 0 on the FM-1, 2026-12-16) */
+#endif
+#ifndef DINGHY_HOST
+static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent done (1), or not in time (0) */
+{
+    const uint32_t want = e - FR_LAT_TAIL, k = LAT_LB / C1_SUB;
+    uint32_t t0 = fm1_ticks(), t = want, r = 0;
+#if defined(C1PF_ON)
+    uint32_t pf_fr = 0, pf_a;
+    lat_pf_sent = 0;
+#endif
+    for (;;) {
+        fr_c1_sync();
+        if (c1_fxd >= want) { fr_c1_sync(); if (c1_fxd >= want) { r = 1; break; } }   /* (twice, as c1_stream_step) */
+        if (!fr_c1_busy() || fm1_ticks() - t0 > us * FM1_TICKS_PER_US) break;
+        if (t < want + LAT_HELP * k && t < e && fxf_rd() == t) {
+#if defined(C1PF_ON)
+            pf_a = fm1_ticks();
+#endif
+            fxf_chunk(c1_mono, t, t + k, LAT_LB); t += k;
+#if defined(C1PF_ON)
+            pf_fr += fm1_ticks() - pf_a;
+#endif
+        }
+        else fr_c1_pause();
+    }
+#if defined(C1PF_ON)
+    {
+        uint32_t now = fm1_ticks(), sent = lat_pf_sent;
+        lat_pf_w = now - t0; lat_pf_fr = pf_fr;
+        lat_pf_ov = r && sent && now - sent < lat_pf_w ? now - sent : 0u;
+        C1PF(56, lat_pf_ov); C1PF(57, lat_pf_w); C1PF(58, lat_pf_fr);
+    }
+#endif
+    fr_c1_sync();
+    c1_rdy = e;                                 /* core 1: the tail's frames too */
+    fr_c1_sync();
+    return (int)r;
+}
+#else
+static void lat_help_host(uint32_t e)           /* the host twin: core 0's fronts of the tail (FRODHES_C1 front=N: 1 every
+                                                 * tail chunk, 2 none, 3 / 4 / 5 alternating / random; 0 as the FM-1) */
+{
+    const uint32_t want = e - FR_LAT_TAIL, k = LAT_LB / C1_SUB;
+    uint32_t t, m = LAT_HELP;
+    switch (c1h.front) {
+    case 1u: m = FR_LAT_TAIL / k; break;
+    case 2u: m = 0; break;
+    case 3u: m = blk_n & 1u ? FR_LAT_TAIL / k : 0u; break;
+    case 4u: case 5u: c1h.rnd = c1h.rnd * 1664525u + 1013904223u; m = (c1h.rnd >> 30) % (FR_LAT_TAIL / k + 1u); break;
+    default: break;
+    }
+    for (t = want; t < want + m * k && t < e; t += k)
+        if (fxf_rd() == t) fxf_chunk(c1_mono, t, t + k, LAT_LB);
+    c1_rdy = e;
+}
+#endif
+#endif
+static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_t e, uint32_t t0)
+{
 #if FR_LAT_TAIL
+    uint32_t d;
     if (lat_pend) {                             /* the last interrupt's job: its tail done (core 1, or core 0 now) */
         lat_pend = 0;
 #ifndef DINGHY_HOST
-        r = fr_c1_wait_us(LAT_DEADLINE_US);     /* (0: done; -1: late, core 1 held: core 0 below) */
-        (void)r;
+        {
+#if defined(C1PF_ON)
+            uint32_t hw0 = fm1_ticks();
+#endif
+            int r = fr_c1_wait_us(LAT_DEADLINE_US);   /* (0: done; -1: late, core 1 held: core 0 below) */
+            (void)r;
+#if defined(C1PF_ON)
+            lat_pf_hw = fm1_ticks() - hw0;
+#endif
+        }
 #else
         while (c1_fxd < lat_pe) c1_stream_step();   /* (the host twin: core 1's rest) */
 #endif
@@ -854,11 +1048,17 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         lat_ms0 = fm1_ms;
 #ifndef DINGHY_HOST
         lat_blk_t0 = t0;                        /* (before the block's first job is handed over: fr_c1_run) */
+#else
+        (void)t0;
 #endif
         lat_whole = fx_reset_req != 0;
         lat_solo = (uint8_t)(lat_whole || !fr_c1_live());
+#if C1_PRE_C0
+        fxc_front_whole = 0; fxf_done = 0; fxf_k = LAT_LB / C1_SUB;   /* (each chunk's front on either core) */
+#endif
         c1_rdy = 0; c1_fxd = 0;
         c1_job.mono = c1_mono; c1_job.n = LAT_LB;
+        fxb = 0;                                /* (the effects' block start not done: fx.c fx_blk_pre) */
     }
 #if FR_LAT_TAIL
     lat_ob = (int32_t *)(uintptr_t)((uintptr_t)out + (uintptr_t)FR_LAT_TAIL * 2u * sizeof *out - (uintptr_t)o * 2u * sizeof *out);
@@ -867,9 +1067,69 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
     c1_job.out = (int32_t *)(uintptr_t)((uintptr_t)out - (uintptr_t)o * 2u * sizeof *out);
     fxc_ce = e;                                 /* (core 1's job stops there; fx.c's gate) */
     fr_c1_sync();
-    if (lat_whole) {                            /* CC 10's block (fx_reset_state ends the voices: as one core) */
+}
+/* the interrupt's start (lat_head) and its job handed over to core 1: 1 = core 0 runs the effects itself (solo) */
+static __attribute__((noinline)) uint32_t lat_start(int32_t *out, uint32_t o, uint32_t e, uint32_t t0)
+{
+    lat_head(out, o, e, t0);
+    if (lat_solo || !fr_c1_run(c1_lat_job, 0)) { if (!o) fx_pre_c(); return 1; }
+    return 0;
+}
+#if FR_LAT_TAIL && C1_PRE_C0 && LAT_EARLY
+/* LAT_EARLY: at the block's first interrupt, with the last interrupt's tail over (core 1 free), the interrupt's start
+ * and the job's hand-over come first (app_audio): core 1 then runs the block's start work (fx.c fx_blk_pre: the block
+ * before's rows, the effects' settings) while core 0 renders chunk 0's voices, not after them (it waited for chunk 0
+ * anyway: ~600 us at the block's start; the first chunk's pass was the block's longest). The tail over, lat_head waits
+ * for nothing; neither it nor the job touches what the voices do (as in the order after chunk 0, where the tail may
+ * still run meanwhile). 0: not now (lat_start after chunk 0), 2: done, 3: done, the effects on core 0 */
+static __attribute__((noinline)) uint32_t lat_early(int32_t *out, uint32_t e, uint32_t t0)
+{
+    if (!fr_c1_live() || (lat_pend && fr_c1_busy())) return 0;
+    return 2u | lat_start(out, 0, e, t0);
+}
+#endif
+#if defined(C1PF_ON)
+static __attribute__((noinline)) void lat_pf_rdy(uint32_t r)   /* (items 67 / 70: chunks 0 / 1 ready, at) */
+{
+    if (r == 32u) lat_pf_r32 = fm1_ticks();
+    if (r == 64u) lat_pf_r64 = fm1_ticks();
+}
+static __attribute__((noinline)) void lat_pf_snap(uint32_t o, uint32_t t0)   /* (out of app_audio: its pin) */
+{   /* the snapshot (items 59-65): the longest interrupt's parts */
+        uint32_t wh = fm1_ticks() - t0;
+        if (wh > prof_st_max[59]) {
+            prof_st_max[59] = wh; prof_st_max[60] = lat_pf_vd; prof_st_max[61] = lat_pf_w; prof_st_max[62] = lat_pf_ov;
+            prof_st_max[63] = lat_pf_fr; prof_st_max[64] = lat_pf_hw; prof_st_max[65] = o ? 48u : 24u;
+        }
+        if (!o && wh > prof_st_max[73]) {
+#define LAT_PF_AT(x) ((x) - t0 < 0x80000000u ? (x) - t0 : 0u)
+            prof_st_max[73] = wh; prof_st_max[66] = LAT_PF_AT(lat_pf_tle); prof_st_max[67] = LAT_PF_AT(lat_pf_r32);
+            prof_st_max[68] = LAT_PF_AT(lat_pf_c0s); prof_st_max[69] = LAT_PF_AT(lat_pf_c0e);
+            prof_st_max[70] = LAT_PF_AT(lat_pf_r64); prof_st_max[71] = LAT_PF_AT(lat_pf_c1e); prof_st_max[72] = lat_pf_tk;
+#undef LAT_PF_AT
+        }
+        if (!o) lat_pf_tk = 0;
+        lat_pf_vd = lat_pf_w = lat_pf_ov = lat_pf_fr = lat_pf_hw = 0;
+}
+#endif
+static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
+{
+    uint32_t o = lat_o, e = o + n, j, k = LAT_LB / C1_SUB, solo = 0, d;
+    int r;
+#if APP_TAIL_EARLY && FR_LAT_TAIL
+    uint32_t te = 0;
+#endif
+#ifndef DINGHY_HOST
+    uint32_t t0 = fm1_ticks(), us;
+#else
+    const uint32_t t0 = 0;
+#endif
+    FLT_BURN(flt_c0);                           /* (FR_FAULT: core 0's extra load, CC 117; inside the measured ISR) */
+    if (o ? lat_whole : fx_reset_req != 0) {    /* CC 10's block (fx_reset_state ends the voices: as one core) */
+        lat_head(out, o, e, t0);
         if (!o) {
             eng_render(c1_mono, LAT_LB);
+            lat_gate_pub();
 #if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
             host_race_check();
 #endif
@@ -877,22 +1137,37 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         lat_fx(o, e);
         if (!o) rh_side_on = 0;                 /* (the voices CC 10 ended: as one core) */
     } else {
-#if APP_TAIL_EARLY && FR_LAT_TAIL
-        /* out's first FR_LAT_TAIL frames (the last interrupt's tail) are final once that job is over (above) when the
-         * silence gate leaves them alone: the block before's, gated at its end; this block's, gated at this interrupt's
-         * frames sent, which an open gate (open and staying so: it falls only at a block's end) does not touch. Their
-         * piece of the ISR's tail (platform.c tail_early: MASTER, the clip, the USB tap) then runs before core 0 waits
-         * for core 1 (the same samples) */
-        uint32_t te = !fx_p[FXP_RAW] && (!o || (gate_g == 32768 && gate_tgt == 32768));
+        /* the interrupt's first chunk's voices before lat_head, while core 1 may still run the last interrupt's
+         * tail (its time was core 0's wait at the interrupt's start). They touch nothing that tail reads: eng_begin,
+         * eng_mid and eng_chunk write the voices' state, c1_mono and rh_side [o, o + k) (the tail reads the frames
+         * before o); the effects latch the engine's block values at the block's first chunk (fxc_side, fxc_eng), and
+         * the gate reads eng_cur and eng_mid_at as core 0 publishes them (lat_gate_pub) once that tail is over */
+#if FR_LAT_TAIL && C1_PRE_C0 && LAT_EARLY
+        const uint32_t early = o ? 0u : lat_early(out, e, t0);   /* (the block's first interrupt: its start and
+                                                 * the job's hand-over before chunk 0's voices, when it can) */
+        solo = early & 1u;
+#else
+        const uint32_t early = 0;
 #endif
-        if (lat_solo || !fr_c1_run(c1_lat_job, 0)) { solo = 1; if (!o) fx_pre_c(); }
         if (!o) eng_begin(LAT_LB);
 #if FR_LAT_EV
         else eng_mid(o);                        /* (note-ons with a free voice: from this interrupt's first frame) */
 #endif
         for (j = o; j < e; j += k) {
             eng_chunk(c1_mono, j, j + k);       /* core 0: chunk j's voices */
-            if (j + k == LAT_LB) eng_end(c1_mono, LAT_LB);
+            if (j + k == LAT_LB) { eng_end(c1_mono, LAT_LB); lat_gate_pub(); }
+            if (j == o) {
+                if (!early) solo = lat_start(out, o, e, t0);
+                lat_gate_pub();
+#if APP_TAIL_EARLY && FR_LAT_TAIL
+                /* out's first FR_LAT_TAIL frames (the last interrupt's tail) are final once that job is over (lat_head)
+                 * when the silence gate leaves them alone: the block before's, gated at its end; this block's, gated
+                 * at this interrupt's frames sent, which an open gate (open and staying so: it falls only at a block's
+                 * end) does not touch. Their piece of the ISR's tail (platform.c tail_early: MASTER, the clip, the USB
+                 * tap) then runs before core 0 waits for core 1 (the same samples) */
+                te = !fx_p[FXP_RAW] && (!o || (gate_g == 32768 && gate_tgt == 32768));
+#endif
+            }
 #ifndef DINGHY_HOST
             if (!solo && !fr_c1_busy()) {       /* (the job over before its frames: refused, or core 1 held) */
                 r = fr_c1_wait_us(200u);
@@ -905,8 +1180,28 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
                 d = c1_fxd;
                 if (d < j + k) lat_fx(d, j + k);
             } else {
+#if FR_LAT_TAIL && C1_PRE_C0 && LAT_TAKE
+                /* the block's first interrupt: a frame-sent chunk after its first (chunk 1), whose front core 0 runs
+                 * itself when core 1 is still on the chunk before (c1_front_take): core 1's path there (the last
+                 * block's tail, the block-start work, then these frames) is the interrupt's longer one when the
+                 * effects run heavy; core 0's has the room */
+                if (!o && j && j + k <= e - FR_LAT_TAIL && c1_front_take(j / k, k)) {
+                    fxf_chunk(c1_mono, j, j + k, LAT_LB);
+#if defined(C1PF_ON)
+                    lat_pf_tk = 24u;
+#endif
+                }
+#endif
                 fr_c1_sync();
+#if FR_LAT_TAIL && C1_PRE_C0
+                c1_rdy = j + k < e - FR_LAT_TAIL ? j + k : e - FR_LAT_TAIL;   /* core 1: these frames are ready (the
+                                                 * tail's: lat_wait_help) */
+#if defined(C1PF_ON)
+                if (!o) lat_pf_rdy(j + k);
+#endif
+#else
                 c1_rdy = j + k;                 /* core 1: these frames are ready */
+#endif
                 fr_c1_sync();
 #ifdef DINGHY_HOST
                 if (fr_c1_host_tick()) c1_stream_step();
@@ -915,6 +1210,7 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
         }
 #if defined(C1PF_ON)
         C1PF(o ? 21u : 16u, fm1_ticks() - t0);  /* (C1_PROF: core 0's voices done, the block's first interrupt / a later one) */
+        lat_pf_vd = fm1_ticks() - t0;
 #endif
 #if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
         if (e == LAT_LB) host_race_check();
@@ -927,7 +1223,11 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
 #endif
             el = (fm1_ticks() - t0) / 24u; lim = el + 200u < LAT_DEADLINE_US ? LAT_DEADLINE_US - el : 200u;
 #if FR_LAT_TAIL
+#if C1_PRE_C0
+            if (lat_wait_help(e, lim)) lat_pend = 1;   /* (the frames sent are done; the tail runs on) */
+#else
             if (lat_wait_fxd(e - FR_LAT_TAIL, lim)) lat_pend = 1;   /* (the frames sent are done; the tail runs on) */
+#endif
             else
 #endif
             {
@@ -939,7 +1239,11 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
 #else
             r = fr_c1_wait_us(LAT_DEADLINE_US);
 #if FR_LAT_TAIL
-            if (!r) { while (c1_fxd < e - FR_LAT_TAIL) c1_stream_step(); lat_pend = 1; }   /* (the twin: core 1 up to
+            if (!r) { while (c1_fxd < e - FR_LAT_TAIL) c1_stream_step();
+#if C1_PRE_C0
+                      lat_help_host(e);
+#endif
+                      lat_pend = 1; }   /* (the twin: core 1 up to
                                                  * the frames sent; the tail at the next interrupt's start) */
             else
 #endif
@@ -971,6 +1275,7 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
     if (us > prof_max_us) prof_max_us = us;
 #if defined(C1PF_ON)
     C1PF(o ? 22u : 20u, fm1_ticks() - t0);      /* (C1_PROF: this interrupt's whole, the block's first / a later one) */
+    lat_pf_snap(o, t0);                         /* (the snapshot, items 59-73) */
 #endif
     prof_over = us > LAT_SHED_US ? prof_over + 1u : 0u;   /* (two interrupts over 5.0 ms x n / 256: shed a voice) */
     if (prof_over >= 2u) { eng_shed_req = 1; prof_over = 0; }
@@ -1017,7 +1322,7 @@ static void lat_xip_wait(void)                  /* (FL_XIP_OFF_WAIT, the interru
         fr_c1_sync();
         if (c1_fxd >= lat_pe) { fr_c1_sync(); if (c1_fxd >= lat_pe) return; }   /* (twice, as c1_stream_step) */
         if (!fr_c1_busy()) return;              /* (no job on core 1: the next interrupt does the rest) */
-        if (fm1_ticks() - t0 > 3000u * FM1_TICKS_PER_US) { c1.late++; c1_stop(C1_LATE); return; }
+        if (fm1_ticks() - t0 > (3000u + C1_HANG_US) * FM1_TICKS_PER_US) { c1.late++; c1_stop(C1_LATE); return; }   /* (C1_HANG_US: as fr_c1_wait_us) */
         fr_c1_pause();
     }
 #endif
@@ -1792,6 +2097,56 @@ static void keys_pass(void)                     /* the FM-1's keys: a key stops 
         if (up >> k & 1u) src_off(SRC_KEYS + k);
     }
 }
+/* the incoming MIDI (USB-MIDI, the TRS jack, a hosted USB device): the main loop's, and usb_host.c's while it waits on
+ * the bus (uh_idle). hold: a block under way (FR_LAT), so only the notes now */
+static void midi_pass(int hold)
+{
+    int src, mo_held;
+    uint8_t st, d1, d2;
+    mo_held = 0;
+    while ((src = midi_get_h(&st, &d1, &d2, hold)) != 0) {   /* USB-MIDI and the TRS jack; the MIDI page's
+                                             * CHANNEL (0 = all) */
+        uint8_t ty = st & 0xF0u;
+        if (!mo_held) { mo_held = 1; mo_hold(1); }   /* (what they change is never sent back out: midi_out.h) */
+        if (ty == 0x80u || ty == 0x90u) { midi_note(st, d1, d2); continue; }
+        if (st < 0xF0u && set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) continue;
+        if (ty == 0xB0u) midi_cc(d1, d2);
+        else if (ty == 0xE0u) eng_bend_set((int32_t)(d1 & 127u) | (int32_t)(d2 & 127u) << 7);   /* the Rhodes */
+        else if (st >= 0xF8u) {             /* clock and transport, from USB or TRS (CLOCK EXT) */
+            if (tempo_clock(st, (uint32_t)d1 | (uint32_t)d2 << 8, src)) {   /* (d1 d2: the arrival, usb.c /
+                                             * midi_uart.c; 0: CLOCK INT, or the other source of two) */
+                if (st == 0xFAu || (st == 0xFBu && !seq_play)) seq_start_ext();   /* Start (again, too) / Continue */
+                else if (st == 0xFCu && seq_play) seq_stop();                   /* Stop */
+            }
+        }
+        else if (st == 0xF2u) tempo_spp((uint32_t)(d1 & 127u) | (uint32_t)(d2 & 127u) << 7, src);   /* Song Position */
+        else if (ty == 0xC0u) preset_load(preset_of_pc(d1));
+    }
+    if (mo_held) mo_hold(0);
+}
+#if FR_USB_HOST
+/* usb_host.c, while it waits on the bus (a device's enumeration: up to seconds with a slow one): the keys and the
+ * incoming MIDI as the main loop takes them, the sequencer, the arpeggiator and the clock on, so no key goes unheard
+ * and the ring (64 events, TRS and the clock filling it) never drops a note-off. The buttons and the screen wait for
+ * the main loop. A pass a millisecond, never inside itself */
+static void uh_idle(void)
+{
+    static uint32_t t;
+    static uint8_t in;
+    if (in || fm1_ms == t) return;
+    in = 1;
+    t = fm1_ms;
+    lat_yield();
+    keys_pass();
+    midi_pass(lat_mid());
+    src_poll();
+    eng_pump();
+    seq_poll();
+    arp_poll();
+    mo_poll();
+    in = 0;
+}
+#endif
 #if FR_LCD_IDLE
 /* lcd.c, while a strip goes out (ui_draw only: idle_ok; never inside itself): the keys and the MIDI notes to the engine
  * now, not after the strip (up to ~20 ms at 12 MHz); anything else waits for the main loop (midi_get_h). Notes touch
@@ -1812,7 +2167,10 @@ static void app_idle(void)
 FR_COLD static void app_main(void)
 {
     uint32_t k;
-    int link = 0, fresh, mo_held;
+    int link = 0, fresh;
+#if FR_C1 && defined(DINGHY_HOST)
+    fx_tab_ram();                                   /* (the FM-1: APP_EARLY, before the audio starts) */
+#endif
     st_tail = (uint8_t *)pr_user;                   /* the record: the settings, then the user presets (set_store.c) */
     st_new = settings_load(&set, sizeof set) == 0;
 #ifdef OLD_OWNER_AT
@@ -1892,8 +2250,6 @@ FR_COLD static void app_main(void)
 
     for (;;) {
         uint32_t rel, b, lit = 0;
-        int src;
-        uint8_t st, d1, d2;
         lat_yield();
 #if FELUCCA_OTA && !defined(DINGHY_HOST)
         if (usb.ota_req) {                      /* an update comes: the auto saves to their end first (the settings'
@@ -1911,6 +2267,7 @@ FR_COLD static void app_main(void)
                                                   "UNPLUGGED", "NOT SUPPORTED"};   /* (UHM_*: the reference firmware's) */
             uint32_t m = uh.msg;
             uh.msg = 0;
+            if (m == UHM_ON || m == UHM_OFF) ui_mark(E_CARDS);   /* (SETUP's USB HOST card) */
             if (m == UHM_PLAY) ui_say(uh.name[0] ? uh.name : "MIDI DEVICE");
             else if (m < sizeof UHM_TXT / sizeof UHM_TXT[0]) ui_say(UHM_TXT[m]);
         }
@@ -1937,26 +2294,7 @@ FR_COLD static void app_main(void)
 
         if (link && !usb_link()) eng_bend_reset();   /* the USB cable out (or the computer let go): no bend left on */
         link = usb_link();
-        mo_held = 0;
-        while ((src = midi_get_h(&st, &d1, &d2, lat_mid())) != 0) {   /* USB-MIDI and the TRS jack; the MIDI page's
-                                                 * CHANNEL (0 = all) */
-            uint8_t ty = st & 0xF0u;
-            if (!mo_held) { mo_held = 1; mo_hold(1); }   /* (what they change is never sent back out: midi_out.h) */
-            if (ty == 0x80u || ty == 0x90u) { midi_note(st, d1, d2); continue; }
-            if (st < 0xF0u && set.midi_ch && (st & 0x0Fu) != set.midi_ch - 1u) continue;
-            if (ty == 0xB0u) midi_cc(d1, d2);
-            else if (ty == 0xE0u) eng_bend_set((int32_t)(d1 & 127u) | (int32_t)(d2 & 127u) << 7);   /* the Rhodes */
-            else if (st >= 0xF8u) {             /* clock and transport, from USB or TRS (CLOCK EXT) */
-                if (tempo_clock(st, (uint32_t)d1 | (uint32_t)d2 << 8, src)) {   /* (d1 d2: the arrival, usb.c /
-                                                 * midi_uart.c; 0: CLOCK INT, or the other source of two) */
-                    if (st == 0xFAu || (st == 0xFBu && !seq_play)) seq_start_ext();   /* Start (again, too) / Continue */
-                    else if (st == 0xFCu && seq_play) seq_stop();                   /* Stop */
-                }
-            }
-            else if (st == 0xF2u) tempo_spp((uint32_t)(d1 & 127u) | (uint32_t)(d2 & 127u) << 7, src);   /* Song Position */
-            else if (ty == 0xC0u) preset_load(preset_of_pc(d1));
-        }
-        if (mo_held) mo_hold(0);
+        midi_pass(lat_mid());
 
 #if !FR_OWN_HAL                                 /* (the plugin has no key LEDs: lit stays 0) */
         for (k = 0; k < NKEYS; k++)             /* LEDs per key: held (the FM-1's key, or its note over MIDI), or its
@@ -1986,6 +2324,9 @@ FR_COLD static void app_main(void)
         seq_poll();
         arp_poll();
         mo_poll();                              /* (midi_out.c: the controls moved, the wheels, the clock) */
+#if FR_C1
+        if (c1_nv < FR_VOICES && !c1_off_shown) { c1_off_shown = 1; ui_mark(E_FOOTER); }   /* (core 1 held: c1_one_core) */
+#endif
         ui_leds(lit, tempo_beat_led() || (arp_on() && arp_n && arp_playing < 128u));
 #if BOARD_SMK37
         smk_leds();
@@ -2308,4 +2649,26 @@ FR_COLD static void host_dump(void)
     }
 #endif
 }
+#endif
+#if FR_C1 && !defined(DINGHY_HOST) && FR_LAT_TAIL
+/* core 1 held for good (c1_one_core, at a block's end): the effects off from the next block (FXP_RAW: the voices to
+ * the output, as CC 119). The tail still to go out (lat_tl: this block's last FR_LAT_TAIL frames, core 0's effects)
+ * crossfades into the voices over its frames, so the output runs on without a step (2026-12-14). Not with a tail
+ * still on core 1 (lat_pend: a fault). Placed in a padding of the hot code (firmware/c1_hot.txt): the rest keeps its place */
+__attribute__((noinline)) void c1_fx_raw(uint32_t n)   /* (n: FR_LAT_TAIL) */
+{
+    uint32_t k;
+    if (!lat_pend)
+        for (k = 0; k < n; k++) {
+            int32_t m = c1_mono[LAT_LB - n + k], a = (int32_t)k + 1, b = (int32_t)n - a;
+            lat_tl[2u * k] = (lat_tl[2u * k] * b + m * a) / (int32_t)n;
+            lat_tl[2u * k + 1u] = (lat_tl[2u * k + 1u] * b + m * a) / (int32_t)n;
+        }
+    fx_p[FXP_RAW] = 1;
+}
+#endif
+#if FR_C1 && !defined(DINGHY_HOST)
+__attribute__((section(".text.fx_tab_ram_p"))) void (*const fx_tab_ram_p)(void) = fx_tab_ram;   /* (APP_EARLY, above:
+                                                 * last in the file, see there; the call is direct, the pointer folded
+                                                 * away: its own section, so the linker drops it) */
 #endif

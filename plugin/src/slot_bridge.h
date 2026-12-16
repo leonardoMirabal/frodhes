@@ -36,6 +36,12 @@
 #include <stdatomic.h>
 #include "coro/coro.h"
 #include "../../move/move_presets.h"     /* F20..F57 + WHURLI (read only: the Move's generated table) */
+#ifdef FR_NAMES_PRESET_X                 /* a build's own names for the variants (firmware/src/fr_names.h; 0: the table's) */
+static const char *const SB_PX_NAME[MB_PX_N] = {0, FR_NAMES_PRESET_X};
+#define SB_PX_NM(k) (SB_PX_NAME[(k)] ? SB_PX_NAME[(k)] : MB_PX_NAME[(k)])
+#else
+#define SB_PX_NM(k) MB_PX_NAME[(k)]
+#endif
 
 #define SB_STACK (256u * 1024u)          /* the coroutine's stack (app_main and what it calls; ui_draw is the deepest) */
 #define SB_FIFO 2048u                    /* frames (power of two); the instance never asks more than 1024 ahead */
@@ -141,7 +147,7 @@ static int sb_plug_idx(uint32_t a)       /* the app's index -> the plugin's, -1 
 }
 static void sb_fact_name(uint32_t i, char *s, uint32_t n)   /* "SUITCASE" (no tag) */
 {
-    const char *nm = i < SB_W0 ? PR_FNAME[i] : i < SB_W0 + MB_PX_N ? MB_PX_NAME[i - SB_W0] : i < SB_NFACT ? PR_FNAME[SB_W0 + i - SB_W0 - MB_PX_N] : "";
+    const char *nm = i < SB_W0 ? PR_FNAME[i] : i < SB_W0 + MB_PX_N ? SB_PX_NM(i - SB_W0) : i < SB_NFACT ? PR_FNAME[SB_W0 + i - SB_W0 - MB_PX_N] : "";
     uint32_t k = 0;
     while (nm[k] && k + 1u < n) { s[k] = nm[k]; k++; }
     while (k > 0 && s[k - 1u] == ' ') k--;

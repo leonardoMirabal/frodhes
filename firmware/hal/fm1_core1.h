@@ -18,8 +18,9 @@
  *   int  fr_c1_live(void)           1 while core 1 takes jobs
  *   int  fr_c1_run(fn, arg)         core 0: hand core 1 fn(arg); 1 = taken (fr_c1_wait_us before touching what it
  *                                   works on), 0 = not live (the caller does the work)
- *   int  fr_c1_wait_us(us)          core 0: 0 = done; -2 = refused (a bad read core 1 could not clear: never run, the
- *                                   caller does the work, core 1 stays on); -1 = late, refusals too often, a fault
+ *   int  fr_c1_wait_us(us)          core 0: 0 = done (in us, or late within C1_HANG_US more: counted late, core 1
+ *                                   stays on); -2 = refused (a bad read core 1 could not clear: never run, the
+ *                                   caller does the work, core 1 stays on); -1 = late past the grace, refusals too often, a fault
  *                                   of core 1 or a mailbox not as core 0 left it: core 1 held for good (the caller
  *                                   does the work, maybe half done by core 1)
  *   void fr_c1_park(void)           hold core 1 (registers only: safe before the RAM is set up and when it never ran)
@@ -39,7 +40,7 @@
  *   path). Every job carries a check word (its function, argument and number). A mismatch is read again (C1_REREAD
  *   times) before it counts: a read-again that matches runs the job (a recovery, counted); else core 1 refuses it for
  *   good (its number consumed, counted) and core 0 does the work itself, core 1 staying on. Core 0 reads "done" and
- *   "bad" twice. Held for good only on a late job (C1_LATE), refusals too often (C1_BAD: over C1_REF_MAX in about
+ *   "bad" twice. Held for good only on a job late past C1_HANG_US (C1_LATE), refusals too often (C1_BAD: over C1_REF_MAX in about
  *   C1_REF_WIN jobs) or a mailbox not as core 0 left it.
  *
  * Core 1 waits in RAM (.ram_text.c1: no flash fetch while idle), looking at the mailbox once every C1_POLL_TICKS (a
@@ -93,6 +94,12 @@ static void fr_c1_fault_hook(uint32_t *f);
 #define C1_REF_WIN 64u                          /* refusals: + this each, - 1 a job done; over C1_REF_MAX of them in
                                                  * about C1_REF_WIN jobs: held for good (C1_BAD) */
 #define C1_REF_MAX 16u
+#ifndef C1_HANG_US
+#define C1_HANG_US 3000u                        /* a late job's grace: core 1 slow, not stopped, finishes in it and stays on
+                                                 * (one long interrupt, no hold); held for good only past it (2026-12-14:
+                                                 * a 5 ms span in a Program Change burst held core 1 for the rest of the
+                                                 * run: every voice and effect on core 0, shedding) */
+#endif
 #define C1_P3_VDC14 0x06u                       /* P3_ANA_CON6 [2:0]: 1.25 V + 50 mV a level */
 #define C1_P3_SYSVDD 0x09u                      /* P3_ANA_CON9 [3:0]: the core and SRAM rail, 0.93 V + 30 mV a level */
 
@@ -333,6 +340,7 @@ static int fr_c1_wait_us(uint32_t us)
             if (c1_mb.done == c1.s) {           /* (twice: a word read wrong once is not believed) */
                 uint32_t t = fm1_ticks() - t0;
                 if (t > c1.wait_max) c1.wait_max = t;
+                if (t > us * FM1_TICKS_PER_US) c1.late++;   /* (late, done in the grace: counted, core 1 stays on) */
                 if (c1_mb.bad != c1.bad0) {     /* (twice too) */
                     C1_SYNC();
                     if (c1_mb.bad != c1.bad0) {
@@ -349,7 +357,7 @@ static int fr_c1_wait_us(uint32_t us)
             }
             c1.rec0++;
         }
-        if (fm1_ticks() - t0 > us * FM1_TICKS_PER_US) { c1.late++; c1_stop(C1_LATE); return -1; }
+        if (fm1_ticks() - t0 > (us + C1_HANG_US) * FM1_TICKS_PER_US) { c1.late++; c1_stop(C1_LATE); return -1; }
 #if C1_POLL_TICKS
         {
             uint32_t t1 = fm1_ticks();

@@ -225,3 +225,36 @@ def test_marimba_pulse_runs_are_the_solve():
         gb.BANDS.clear()
         gb.BANDS.update(saved)
     assert solved == MVB["bands"]["pulse_runs"], (solved, MVB["bands"]["pulse_runs"])
+
+
+# ---------------------------------------------------------------- the edge torsion (T9c fit_t1_db -> t1_db, 0.9.20)
+def test_edge_torsion_at_its_level_and_off_at_the_centre_line():
+    """T9c: the voicing fitted at fit_t1_db (-15), the torsion alone moved to t1_db (-12; the user, 0.9.20, for a
+    clearer STRIKE edge: 64 vs 127 on C4 read 3.2 dB, 0.2 over hil_scan's bar). On the golden model the T1 slot's
+    peak re V1's in the first 20 ms at STRIKE 127 (DEFAULT mallet, v100) is t1_db within 1 dB (the median over the
+    keys that have it); at STRIKE 64 both torsion slots are silent (bars.c: off for STRIKE <= 64), so the default
+    strike is the fitted one"""
+    import numpy as np
+    import bars_model as gm
+    t9 = MVB["T9c"]
+    assert t9["t1_db"] == -12.0 and gb.t9_fit(MVB) == -15.0
+    keys = [n for n in range(48, 85, 4) if SPEC["keys"][n - gb.KEY_LO]["modes"][5]["b"]]
+    assert len(keys) >= 6
+    r = gm.render_batch(SPEC, keys, [100] * len(keys), 0.02, dict(gm.DEFAULT_KNOBS, tone=127), slots=True,
+                        sleep=False)["slots"]
+    rel = [20 * np.log10(np.abs(r[i, 5]).max() / np.abs(r[i, 0]).max()) for i in range(len(keys))]
+    assert abs(float(np.median(rel)) - t9["t1_db"]) <= 1.0, rel
+    r = gm.render_batch(SPEC, keys, [100] * len(keys), 0.02, dict(gm.DEFAULT_KNOBS, tone=64), slots=True,
+                        sleep=False)["slots"]
+    assert not np.any(r[:, 5:7])
+
+
+def test_edge_torsion_marimba_only():
+    """VIBES has no fit level (its torsion as fitted, its tables unchanged); MARIMBA's card rows keep point 8 (STRIKE
+    64, the default) at exactly 1.0 (Q14). That STRIKE <= 64 renders are byte-identical is Gate R's (the 0.9.20 commit
+    re-saved only renders that play MARIMBA with STRIKE over 64)"""
+    vb = json.load(open(os.path.join(ROOT, "docs", "model", "data", "vibes.json")))
+    assert "fit_t1_db" not in vb["T9c"] and gb.t9_fit(vb) == vb["T9c"]["t1_db"]
+    for row in SPEC["pos_gain"]:
+        for fam in row:
+            assert fam[8] == 16384

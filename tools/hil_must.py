@@ -38,10 +38,11 @@ S6 CPU             tools/hil_cpu.py --worst --usb 48000 per engine, --cpu-runs t
                    <= 4500 us, 0 shed, its USB counters clean.
 
 Gates (every case): the counters must answer (a firmware before the USB ring fix has none: FAIL), the stream state
-must be what the scenario set up, underruns = missed = overruns = 0, the ring's low point >= one packet (45 / 48
-frames), the whole ISR <= 4500 us, 0 voices shed; the audio: 0 repeat / stale events (hil_crackle's) on USB, 0 clicks
-outside the guards on USB and the jack. The jack is optional (no interface: the jack rows SKIP and S2 is
-incomplete).
+must be what the scenario set up (S1: flowing in every reply inside stress_max's takes, the host recording, and again
+within 2 s after its recorder closes, this tool's own stream still recording: end_state), underruns = missed =
+overruns = 0, the ring's low point >= one packet (45 / 48 frames), the whole ISR <= 4500 us, 0 voices shed; the
+audio: 0 repeat / stale events (hil_crackle's) on USB, 0 clicks outside the guards on USB and the jack. The jack is
+optional (no interface: the jack rows SKIP and S2 is incomplete).
 
 Report: build/hil/must/report.md + report.json (rows per scenario and case, the counters of every case). Exit 0 =
 every gating row passed and nothing gating was skipped; 1 = a FAIL; 2 = no FAIL but incomplete (a SKIP: no jack
@@ -235,11 +236,14 @@ class Acc:
         self.usb, self.isr_us, self.engine_us, self.tail_us = {}, 0, 0, 0
         self.shed, self.replies, self.no_usb, self.last_shed = 0, 0, 0, None
         self.isr_trace = []
+        self.states = []                        # [(t, state)]: each reply's stream state, t its query's send time
 
-    def add(self, r):
+    def add(self, r, t=None):
         if "engine_us" not in r:
             return
         self.replies += 1
+        if "state" in r["usb"]:
+            self.states.append((t, r["usb"]["state"]))
         self.engine_us = max(self.engine_us, r["engine_us"])
         if "isr_us" in r:
             self.isr_us = max(self.isr_us, r["isr_us"])
@@ -263,9 +267,85 @@ def packet(rate):
     return -(-rate // 1000)                           # frames in one 1 ms packet: 45 at 44.1 kHz, 48 at 48 kHz
 
 
-def gate_counters(acc, stream_rate):
+def stream_ok(state, rate):
+    """the firmware's stream state (CC 100 id 12: bit 1 flowing, bit 2 48 kHz) flowing at rate"""
+    return state is not None and bool(state & 2) and bool(state & 4) == (rate == 48000)
+
+
+def take_state_row(acc, stream_rate, takes):
+    """("USB stream state", ...) judged on every reply whose query went out inside a take ([t0, t1] on the queries'
+    clock, Dev.mark): the FM-1 streaming while the host records. A stream that stops in a take, even for one reply,
+    fails; a reply outside the takes (a recorder opening or closing around them) is not this row's"""
+    inside = [(t, st) for t, st in acc.states if t is not None and any(a <= t <= b for a, b in takes)]
+    crit = f"flowing at {stream_rate / 1000:g} kHz in every reply inside the takes"
+    if not inside:
+        return ("USB stream state", f"no reply inside the {len(takes)} take(s)", crit, "FAIL")
+    bad = [(t, st) for t, st in inside if not stream_ok(st, stream_rate)]
+    if not bad:
+        st = inside[-1][1]
+        return ("USB stream state", f"flowing, {'48' if st & 4 else '44.1'} kHz in {len(inside)}/{len(inside)} replies "
+                f"inside {len(takes)} take(s)", crit, "ok")
+    t, st = bad[0]
+    k = next(i for i, (a, b) in enumerate(takes) if a <= t <= b)
+    return ("USB stream state", f"{'flowing' if st & 2 else 'not flowing'}, {'48' if st & 4 else '44.1'} kHz in "
+            f"{len(bad)}/{len(inside)} replies inside the takes (first: take {k + 1}, {t - takes[k][0]:.1f} s in)",
+            crit, "FAIL")
+
+
+END_SETTLE_S = 2.0      # end_state: the FM-1's stream back to flowing after stress_max's own recorder closed
+
+
+def end_state(dev, u, rate, settle=END_SETTLE_S):
+    """[("USB stream state at the end ...")]: after stress_max closed its own recorder, with this tool's stream (u)
+    still recording, the FM-1 flowing at rate within settle s. Core Audio may restart the device's I/O when one of two
+    recorders closes (the FM-1's stream state is "not flowing" from the interface's new setting until the host takes a
+    packet): a reply right at the close is not the FM-1. Fails when the FM-1 does not stream again while the host
+    reads, and when our own recorder had stopped (no host recording: nothing measured; its age says when)"""
+    crit = f"flowing at {rate / 1000:g} kHz within {settle:g} s, this tool still recording"
+    t0, st = time.monotonic(), None
+    while True:
+        alive = u.t_cb is not None and time.monotonic() - u.t_cb < 0.5
+        if not alive:
+            age = "never ran" if u.t_cb is None else f"its last frames {time.monotonic() - u.t_cb:.1f} s ago"
+            return [("USB stream state at the end", f"this tool's own recorder stopped ({age}): nothing measured",
+                     crit, "FAIL")]
+        st = parse_reply(dev.query())["usb"].get("state")
+        dt = time.monotonic() - t0
+        if stream_ok(st, rate):
+            return [("USB stream state at the end", f"flowing, {'48' if st & 4 else '44.1'} kHz ({dt:.1f} s after "
+                     "stress_max's recorder closed)", crit, "ok")]
+        if dt > settle:
+            return [("USB stream state at the end", "no reply" if st is None else
+                     f"{'flowing' if st & 2 else 'not flowing'}, {'48' if st & 4 else '44.1'} kHz for {dt:.1f} s, "
+                     "this tool recording", crit, "FAIL")]
+        time.sleep(0.25)
+
+
+def s1_fault(u, dev):
+    """FRODHES_S1_FAULT=stop:SECS (the row's own proof on the FM-1): every host recorder of this process (ours, and
+    stress_max's: Dev.caps) aborted SECS s into stress_max, so the FM-1 stops streaming in a take: "USB stream state"
+    and "... at the end" must FAIL. A threading.Timer, or None"""
+    f = os.environ.get("FRODHES_S1_FAULT", "")
+    if not f.startswith("stop:"):
+        return None
+
+    def stop():
+        print(f"  FRODHES_S1_FAULT: every host recorder aborted ({f})", flush=True)
+        for s in [u.s] + [x for c in getattr(dev, "caps", []) for x in c.streams.values()]:
+            try:
+                s.abort()
+            except Exception:
+                pass
+    t = threading.Timer(float(f[5:]), stop)
+    t.daemon = True
+    t.start()
+    return t
+
+
+def gate_counters(acc, stream_rate, takes=None):
     """the primary gate: [(check, value, criterion, status)] for one case. stream_rate: the USB stream the scenario
-    holds open (44100 / 48000), or None (no stream: S2)"""
+    holds open (44100 / 48000), or None (no stream: S2). takes: the takes' [t0, t1] (Dev.mark): the stream state
+    judged on every reply inside them (take_state_row), else on the case's last reply"""
     s, rows = acc.summary(), []
     u = s["usb"]
 
@@ -280,7 +360,9 @@ def gate_counters(acc, stream_rate):
     if have:
         st = u.get("state", 0)
         flowing, r48 = bool(st & 2), bool(st & 4)
-        if stream_rate:
+        if stream_rate and takes is not None:
+            rows.append(take_state_row(acc, stream_rate, takes))
+        elif stream_rate:
             ok = flowing and r48 == (stream_rate == 48000)
             row("USB stream state", f"{'flowing' if flowing else 'not flowing'}, {'48' if r48 else '44.1'} kHz",
                 f"flowing at {stream_rate / 1000:g} kHz", ok)
@@ -468,6 +550,7 @@ class Dev:
         if mido is None:
             import mido
         self.mido, self.threads, self.taps, self.qlock = mido, [], [], threading.Lock()
+        self.t_sent, self.marks = None, []      # (the last query's send time; the takes' [t0, t1]: mark())
         outs = fm1_ports.pick(mido.get_output_names())
         ins = fm1_ports.pick(mido.get_input_names())
         if not outs or not ins:
@@ -502,6 +585,7 @@ class Dev:
                 pass
             self.cc(116, 127)
             got, t0 = [], time.monotonic()
+            self.t_sent = t0
             while time.monotonic() - t0 < wait:
                 for m in self.inp.iter_pending():
                     if m.type == "control_change":
@@ -510,6 +594,14 @@ class Dev:
             for f in list(self.taps):
                 f(got)
         return got
+
+    def mark(self, what):
+        """a take's start ("start") or end ("end") on the queries' clock (tools/hil_crackle.py Device.take): T1's S1
+        judges the stream state on the replies inside the takes, the host recording"""
+        if what == "start":
+            self.marks.append([time.monotonic(), None])
+        elif self.marks and self.marks[-1][1] is None:
+            self.marks[-1][1] = time.monotonic()
 
     def close(self):
         """the ports closed (each under the watchdog) once every poller thread is joined; the caller stops its audio
@@ -535,7 +627,7 @@ class Poller:
         getattr(dev, "threads", []).append(self.th)   # (Dev.close joins it before the ports close)
 
     def add(self, got):
-        self.acc.add(parse_reply(got))
+        self.acc.add(parse_reply(got), getattr(self.dev, "t_sent", None))
 
     def loop(self):
         while not self.stop_.is_set():
@@ -574,6 +666,7 @@ class Rec:
         self.sr, self.keep = int(sr), list(keep)
         self.buf = np.zeros((int(secs * sr), len(self.keep)), np.float32)
         self.w, self.adc0, self.flags, self.closed = 0, None, 0, False
+        self.seen, self.t_cb = 0, None          # (every frame delivered, the buffer full or not; the last callback)
         extra = sd.CoreAudioSettings(change_device_parameters=True, fail_if_conversion_required=True) \
             if switch_rate else None
         self.s = sd.InputStream(device=dev, samplerate=self.sr, channels=channels, dtype="float32",
@@ -581,6 +674,8 @@ class Rec:
         self.s.start()
 
     def cb(self, indata, frames, ti, status):
+        self.seen += frames
+        self.t_cb = time.monotonic()
         if self.adc0 is None:
             self.adc0 = ti.inputBufferAdcTime or ti.currentTime
         if status:
@@ -829,7 +924,9 @@ class Must:
         """B's stress_max, called by name with the keyword arguments it accepts (engine / rate / seconds / quick /
         tier), the USB stream held open at rate and the counters polled around it"""
         want = dict(rate=rate, seconds=self.a.s1_worst + self.a.s1_recipe, quick=True, tier="must",
-                    engines=tuple(self.a.engines))
+                    engines=tuple(self.a.engines), usb=self.usb)   # (usb: our device index: stress_max opens its
+        # recorder on it, no second device look-up: one that found PortAudio's list stale restarted PortAudio, and
+        # that closes every stream of this process, ours too)
         sig = inspect.signature(fn).parameters
         kw = {k: v for k, v in want.items() if k in sig}
         if "dev" in sig:                         # our MIDI ports (no second pair opened under a running stream / poller)
@@ -845,14 +942,22 @@ class Must:
                 f"flowing at {rate / 1000:g} kHz",
                 "ok" if st is not None and st & 2 and bool(st & 4) == (rate == 48000) else "FAIL")]
         rep = {}
+        marks = getattr(self.dev, "marks", None)
+        m0 = len(marks) if marks is not None else 0
+        fault = s1_fault(u, self.dev)
         with Poller(self.dev) as acc:
             try:
                 ok, msg = fn(r, rep, **kw)
             except Exception as e:  # keep the tier going
                 ok, msg = False, f"error: {e!r}"
+            finally:
+                if fault:
+                    fault.cancel()
+            end = end_state(self.dev, u, rate)
         u.stop()
-        rows = pre + gate_counters(acc, rate) + [("stress_max (B: its own gates, the detector)", msg[:200], "pass",
-                                                  "ok" if ok else "FAIL")]
+        takes = None if marks is None else [tuple(x) for x in marks[m0:] if x[1] is not None]
+        rows = pre + gate_counters(acc, rate, takes) + end + [("stress_max (B: its own gates, the detector)", msg[:200],
+                                                               "pass", "ok" if ok else "FAIL")]
         self.rep.add("S1", f"stress_max {rate / 1000:g} kHz", rows, acc.summary())
 
     # S2

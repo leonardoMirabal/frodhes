@@ -62,6 +62,7 @@ def build(binary):
     src = os.path.join(ROOT, "firmware", "src")
     newest = max(os.path.getmtime(os.path.join(d, f)) for d in (src, os.path.join(ROOT, "tests"))
                  for f in os.listdir(d) if f.endswith((".c", ".h")))
+    newest = max(newest, os.path.getmtime(__file__))   # (DEFS above changed: the binaries again)
     if os.path.exists(binary) and os.path.getmtime(binary) >= newest:
         return
     tmp = f"{binary}.tmp{os.getpid()}"
