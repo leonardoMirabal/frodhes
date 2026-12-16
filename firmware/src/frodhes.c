@@ -153,6 +153,10 @@ static void fr_ramx_clear(void)
 #ifndef C1_LAT_WHOLE
 #define C1_LAT_WHOLE 3                          /* (below: core 1's ranges in the block's second interrupt whole) */
 #endif
+#ifndef C1_PRE_C0
+#define C1_PRE_C0 1                             /* (fx.c: the fronts chunk by chunk; core 0 takes the tail's first
+                                                 * while it waits for core 1: app_audio lat_wait_help) */
+#endif
 #endif
 #ifndef FR_LAT_HALF
 #define FR_LAT_HALF 256u
@@ -830,7 +834,7 @@ static void c1_lat_job(uint32_t a)              /* core 1, one an interrupt */
     c1_stream_step();                           /* (the host twin: the rest at core 0's ticks and its waits) */
 #endif
 }
-#if FR_LAT_TAIL && !defined(DINGHY_HOST)
+#if FR_LAT_TAIL && !defined(DINGHY_HOST) && !C1_PRE_C0
 static int lat_wait_fxd(uint32_t want, uint32_t us)   /* core 0: core 1's effects done up to want (1), or not in time */
 {
     uint32_t t0 = fm1_ticks();
@@ -853,6 +857,51 @@ static void lat_gate_pub(void)                  /* core 0: the gate's engine and
 /* the interrupt's start: the last interrupt's job over (its tail: core 1, or core 0 now), its tail out, this
  * interrupt's frames handed over (the block's start at its first). Core 0 runs it after its first chunk's voices
  * (app_audio): they touch nothing that job reads */
+#if FR_LAT_TAIL && C1_PRE_C0
+/* C1_PRE_C0 on the LAT build: core 1 gets the interrupt's frames up to its tail (c1_rdy) while core 0 renders; the
+ * tail's chunks only once core 0 is done waiting for the frames sent. Meanwhile core 0 runs the front (fx.c fx_front:
+ * COMP, EQ, DRIVE, FILTER) of up to LAT_HELP tail chunks, each once the fronts before it are done (fxf_done): its wait
+ * becomes core 1's work, which no longer runs late into the next interrupt. Core 1 cannot reach those chunks before
+ * c1_rdy rises (after this); the fronts run in order, one core at a time: the same integers (fx.c C1_PRE_C0) */
+#ifndef LAT_HELP
+#define LAT_HELP 2u
+#endif
+#ifndef DINGHY_HOST
+static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent done (1), or not in time (0) */
+{
+    const uint32_t want = e - FR_LAT_TAIL, k = LAT_LB / C1_SUB;
+    uint32_t t0 = fm1_ticks(), t = want, r = 0;
+    for (;;) {
+        fr_c1_sync();
+        if (c1_fxd >= want) { fr_c1_sync(); if (c1_fxd >= want) { r = 1; break; } }   /* (twice, as c1_stream_step) */
+        if (!fr_c1_busy() || fm1_ticks() - t0 > us * FM1_TICKS_PER_US) break;
+        if (t < want + LAT_HELP * k && t < e && fxf_rd() == t) { fxf_chunk(c1_mono, t, t + k, LAT_LB); t += k; }
+        else fr_c1_pause();
+    }
+    fr_c1_sync();
+    c1_rdy = e;                                 /* core 1: the tail's frames too */
+    fr_c1_sync();
+    return (int)r;
+}
+#else
+static void lat_help_host(uint32_t e)           /* the host twin: core 0's fronts of the tail (FRODHES_C1 front=N: 1 every
+                                                 * tail chunk, 2 none, 3 / 4 / 5 alternating / random; 0 as the FM-1) */
+{
+    const uint32_t want = e - FR_LAT_TAIL, k = LAT_LB / C1_SUB;
+    uint32_t t, m = LAT_HELP;
+    switch (c1h.front) {
+    case 1u: m = FR_LAT_TAIL / k; break;
+    case 2u: m = 0; break;
+    case 3u: m = blk_n & 1u ? FR_LAT_TAIL / k : 0u; break;
+    case 4u: case 5u: c1h.rnd = c1h.rnd * 1664525u + 1013904223u; m = (c1h.rnd >> 30) % (FR_LAT_TAIL / k + 1u); break;
+    default: break;
+    }
+    for (t = want; t < want + m * k && t < e; t += k)
+        if (fxf_rd() == t) fxf_chunk(c1_mono, t, t + k, LAT_LB);
+    c1_rdy = e;
+}
+#endif
+#endif
 static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_t e, uint32_t t0)
 {
 #if FR_LAT_TAIL
@@ -883,6 +932,9 @@ static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_
 #endif
         lat_whole = fx_reset_req != 0;
         lat_solo = (uint8_t)(lat_whole || !fr_c1_live());
+#if C1_PRE_C0
+        fxc_front_whole = 0; fxf_done = 0; fxf_k = LAT_LB / C1_SUB;   /* (each chunk's front on either core) */
+#endif
         c1_rdy = 0; c1_fxd = 0;
         c1_job.mono = c1_mono; c1_job.n = LAT_LB;
     }
@@ -957,7 +1009,12 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
                 if (d < j + k) lat_fx(d, j + k);
             } else {
                 fr_c1_sync();
+#if FR_LAT_TAIL && C1_PRE_C0
+                c1_rdy = j + k < e - FR_LAT_TAIL ? j + k : e - FR_LAT_TAIL;   /* core 1: these frames are ready (the
+                                                 * tail's: lat_wait_help) */
+#else
                 c1_rdy = j + k;                 /* core 1: these frames are ready */
+#endif
                 fr_c1_sync();
 #ifdef DINGHY_HOST
                 if (fr_c1_host_tick()) c1_stream_step();
@@ -978,7 +1035,11 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
 #endif
             el = (fm1_ticks() - t0) / 24u; lim = el + 200u < LAT_DEADLINE_US ? LAT_DEADLINE_US - el : 200u;
 #if FR_LAT_TAIL
+#if C1_PRE_C0
+            if (lat_wait_help(e, lim)) lat_pend = 1;   /* (the frames sent are done; the tail runs on) */
+#else
             if (lat_wait_fxd(e - FR_LAT_TAIL, lim)) lat_pend = 1;   /* (the frames sent are done; the tail runs on) */
+#endif
             else
 #endif
             {
@@ -990,7 +1051,11 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
 #else
             r = fr_c1_wait_us(LAT_DEADLINE_US);
 #if FR_LAT_TAIL
-            if (!r) { while (c1_fxd < e - FR_LAT_TAIL) c1_stream_step(); lat_pend = 1; }   /* (the twin: core 1 up to
+            if (!r) { while (c1_fxd < e - FR_LAT_TAIL) c1_stream_step();
+#if C1_PRE_C0
+                      lat_help_host(e);
+#endif
+                      lat_pend = 1; }   /* (the twin: core 1 up to
                                                  * the frames sent; the tail at the next interrupt's start) */
             else
 #endif
