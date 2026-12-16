@@ -5041,12 +5041,13 @@ def run_classic(names, r=None, report="report"):
     return fails
 
 
-def stress_max(r, rep, rate=48000, seconds=None, quick=False, tier=None, engines=None, dev=None):
+def stress_max(r, rep, rate=48000, seconds=None, quick=False, tier=None, engines=None, dev=None, usb=None):
     """the cracks test (tools/hil_crackle.py t1): T1's S1 calls it by name (tools/hil_must.py), per rate; dev: the
-    caller's open hil_must.Dev (T1: no MIDI port opened while its USB stream and poller run)"""
+    caller's open hil_must.Dev (T1: no MIDI port opened while its USB stream and poller run); usb: the caller's FM-1
+    audio device index (no second look-up while its stream runs)"""
     import hil_crackle
     return hil_crackle.t1(r, rep, rate=rate, seconds=seconds, quick=quick, tier=tier,
-                          engines=tuple(engines) if engines else hil_crackle.ENGINES, dev=dev)
+                          engines=tuple(engines) if engines else hil_crackle.ENGINES, dev=dev, usb=usb)
 
 
 TESTS["stress_max"] = stress_max                       # (not in the default run: main leaves it out)

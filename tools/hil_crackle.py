@@ -1526,15 +1526,15 @@ class Device:
     at the asked rate (and blocksize) and the jack on the interface. poll: the counters read every 0.5 s through
     hil_must.Poller around each take (False inside T1, where hil_must polls around the whole run)"""
 
-    def __init__(self, rate, jack, jack_dev, jack_ch, blocksize=0, poll=True, mdev=None):
+    def __init__(self, rate, jack, jack_dev, jack_ch, blocksize=0, poll=True, mdev=None, udev=None):
         import sounddevice as sd
         import lock
         lock.usb_audio()                # (one audio tool at a time: tools/lock.py)
         import hil_must
         self.hm, self.sd, self.poll = hil_must, sd, poll
         self.mdev = mdev or hil_must.Dev()                   # (the MIDI ports before any stream; T1 passes its own)
-        devs = fm1_ports.devices(sd.query_devices(), 2)
-        if not devs:
+        devs = [udev] if udev is not None else fm1_ports.devices(sd.query_devices(), 2)   # (udev: T1's own index:
+        if not devs:                                     # no look-up that could restart PortAudio under its stream)
             sys.exit("no FM-1 audio input")
         self.udev, self.rate, self.bs = devs[0], rate, blocksize
         self.clock = {}
@@ -1554,6 +1554,8 @@ class Device:
             self.cap.close()
         sd = self.sd
         self.cap = hil_scan.Capture(sd)
+        if isinstance(getattr(self.mdev, "marks", None), list):
+            self.mdev.caps = [self.cap]                      # (T1's FRODHES_S1_FAULT: its recorders, hil_must s1_fault)
         if usb:
             self.cap.add("usb", self.udev, (0, 1), 2, secs=120.0, sr=self.rate, blocksize=self.bs, switch_rate=True)
         if self.jack:
@@ -1595,12 +1597,17 @@ class Device:
         poller = self.hm.Poller(self.mdev) if self.poll else None
         acc = poller.__enter__() if poller else None         # (the maxima restart; every 0.5 s; the release blocks
         st = self.cap.now()                                  # are in the last reply, before any reset)
+        mark = getattr(self.mdev, "mark", None)              # (T1: the take on the queries' clock, hil_must Dev.mark)
+        if mark:
+            mark("start")
         t0 = time.monotonic()
         for t, kind, a, b in events + [(dur, "end", 0, 0)]:
             while time.monotonic() - t0 < t:
                 time.sleep(0.0005)
             if kind != "end":
                 self.send(kind, a, b)
+        if mark:
+            mark("end")
         if poller:
             poller.__exit__(None, None, None)
         got, rig = {}, []
@@ -2052,12 +2059,14 @@ def main(argv=None):
     return 0 if rep["ok"] else 1
 
 
-def t1(r=None, rep=None, rate=48000, seconds=None, quick=False, tier="must", engines=ENGINES, log=print, dev=None):
+def t1(r=None, rep=None, rate=48000, seconds=None, quick=False, tier="must", engines=ENGINES, log=print, dev=None,
+       usb=None):
     """hil_scan TESTS["stress_max"], called by hil_must's S1 per rate (keywords it accepts: rate, seconds, quick,
     tier): every engine on the FM-1 at that rate with the jack when the interface is there, the counters left to
     hil_must (it polls around the whole call; a second poller would split the replies). seconds: the worst-case and
     recipe time per engine (0.6 / 0.4 of it); without it the --quick lengths. dev: the caller's open hil_must.Dev
-    (T1: no second MIDI port pair opened while its USB stream and poller run). Returns (ok, message)"""
+    (T1: no second MIDI port pair opened while its USB stream and poller run); usb: the caller's FM-1 audio device
+    index (T1: no second look-up while its stream runs). Returns (ok, message)"""
     mdev = dev
     a = parse_args(["--rate", str(rate), "--no-usb-s", "0"] + ([] if seconds else ["--quick"]))
     if seconds:
@@ -2066,7 +2075,7 @@ def t1(r=None, rep=None, rate=48000, seconds=None, quick=False, tier="must", eng
     jack = any(d["name"] == a.jack_dev and d["max_input_channels"] >= a.jack_ch for d in sd.query_devices())
     a.source = "both" if jack else "usb"
     try:
-        dev = Device(a.rate, jack, a.jack_dev, a.jack_ch, poll=False, mdev=mdev)
+        dev = Device(a.rate, jack, a.jack_dev, a.jack_ch, poll=False, mdev=mdev, udev=usb)
     except RateError as e:                           # (the device not at rate: no take means anything)
         return False, f"stress_max {rate} Hz: FAIL before any take: {e}"
     try:
