@@ -937,7 +937,12 @@ class Release:
                    f"release.json: Frodhes {self.ver}", "--body",
                    f"Schwung Manager's update check: {RELEASE_JSON} names {self.ver} "
                    f"({want['download_url']}). Written by tools/release.py (step 10) after the release was published "
-                   f"and verified."]).splitlines()[-1]
+                   f"and verified."])
+        # (0.9.20: a newer gh prints a tip after the PR's URL, and its last line went to `gh pr merge`: take the URL)
+        m = re.search(r"https://github\.com/\S+/pull/\d+", url)
+        if not m:
+            raise Stop(f"gh pr create printed no PR URL:\n{url}")
+        url = m.group(0)
         ev.append(f"PR {url} (branch {branch}, {head[:10]})")
         ev.append(wait_run("ci.yml", head, ok=("success", "skipped"), need=CI_NEED))
         sh(["gh", "pr", "merge", url, "-R", REPO, "--merge", "--delete-branch"])
@@ -1355,9 +1360,14 @@ def jobs_green(jobs, need=(), ok=("success", "skipped")):
 
 def wait_run(workflow, sha, appear_s=300, ok=("success",), need=()):
     """wait for workflow's run on commit sha; Stop with the failing jobs' log lines unless it succeeds and every job's
-    conclusion is in ok"""
-    t0, run = time.time(), None
-    while time.time() - t0 < appear_s:
+    conclusion is in ok. plugin.yml has path filters: a main commit that touches none of its paths gets no run, so it
+    is dispatched on main once when none appears (0.9.20 stopped there: "no plugin.yml run after 300 s")"""
+    t0, run, dispatched = time.time(), None, False
+    while time.time() - t0 < appear_s or (dispatched and time.time() - t0 < appear_s + 300):
+        if (workflow == "plugin.yml" and not dispatched and time.time() - t0 > 60
+                and out(["git", "rev-parse", "origin/main"]) == sha):
+            sh(["gh", "workflow", "run", workflow, "-R", REPO, "--ref", "main"])
+            dispatched = True
         rows = json.loads(out(["gh", "run", "list", "-R", REPO, "--workflow", workflow, "--commit", sha,
                                "--json", "databaseId,headSha,status,conclusion,event"]) or "[]")
         rows = [r for r in rows if r["headSha"] == sha]

@@ -1091,3 +1091,50 @@ def test_release_json_stops(monkeypatch, tmp_path):
 
 def test_release_json_is_step_10_after_verify():
     assert rel.STEPS[-2:] == ["verify", "release.json"]
+
+
+def test_wait_run_dispatches_plugin_yml_when_path_filters_skip_main(monkeypatch):
+    # 0.9.20: a main commit touching none of plugin.yml's paths got no run, and step 7 stopped after 300 s
+    M = "a" * 40
+    calls, clock = [], [0.0]
+    monkeypatch.setattr(rel.time, "time", lambda: clock[0])
+    monkeypatch.setattr(rel.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+    def fake_out(cmd, **kw):
+        if cmd[:2] == ["git", "rev-parse"]:
+            return M
+        if cmd[:3] == ["gh", "run", "list"]:
+            return json.dumps([{"databaseId": 7, "headSha": M, "status": "completed", "conclusion": "success",
+                                "event": "workflow_dispatch"}]) if any(c[:3] == ["gh", "workflow", "run"]
+                                                                        for c in calls) else "[]"
+        if cmd[:3] == ["gh", "run", "view"]:
+            return json.dumps({"conclusion": "success", "url": "u", "jobs": [{"name": n, "conclusion": "success"}
+                                                                            for n in rel.PLUGIN_NEED]})
+        return ""
+
+    def fake_sh(cmd, check=True, **kw):
+        calls.append(cmd)
+        return 0, ""
+
+    monkeypatch.setattr(rel, "out", fake_out)
+    monkeypatch.setattr(rel, "sh", fake_sh)
+    got = rel.wait_run("plugin.yml", M, ok=("success", "skipped"), need=rel.PLUGIN_NEED)
+    assert "success" in got
+    assert sum(c[:3] == ["gh", "workflow", "run"] for c in calls) == 1
+    # ci.yml is never dispatched: no run there is a real stop
+    calls.clear(); clock[0] = 0.0
+    with pytest.raises(rel.Stop):
+        rel.wait_run("ci.yml", M)
+    assert not any(c[:3] == ["gh", "workflow", "run"] for c in calls)
+
+
+def test_pr_url_taken_from_gh_output():
+    # 0.9.20 step 10: gh printed a tip after the URL, and the output's last line went to `gh pr merge`
+    import re
+    src = open(os.path.join(os.path.dirname(rel.__file__), "release.py")).read()
+    create = src[src.index('"gh", "pr", "create", "-R"'):]
+    create = create[:create.index('"gh", "pr", "merge"')]
+    assert "splitlines()[-1]" not in create and 'pull/\\d+' in create
+    printed = ("https://github.com/leonardoMirabal/frodhes/pull/85\n"
+               "  - See `gh event listen --help` for other event types.")
+    assert re.search(r"https://github\.com/\S+/pull/\d+", printed).group(0).endswith("/pull/85")
