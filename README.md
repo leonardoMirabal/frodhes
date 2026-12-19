@@ -1,13 +1,14 @@
 # Frodhes
 
-**An electric piano, vibraphone and marimba, computed live, for the M-VAVE FM-1, the Ableton Move, the Akai MPC and your
-computer.**
+**An electric piano, vibraphone and marimba, computed live, for the M-VAVE FM-1, the Ableton Move, the Akai MPC, your
+computer, and iPhone and iPad.**
 
 No samples: every note is calculated as you play it, from how the real instrument works. A hammer strikes a tine
 and a pickup turns its motion into sound; a mallet strikes a bar and its tube rings along. Play softly and it is
 warm; play hard and it barks or rings.
 
-Frodhes is free. If you enjoy it, you can [buy me a coffee](https://ko-fi.com/leomirabal).
+Frodhes is free on every device here; the iPhone and iPad app is paid, on the App Store. If you enjoy it, you can
+[buy me a coffee](https://ko-fi.com/leomirabal).
 
 <table align="center">
   <tr>
@@ -17,6 +18,10 @@ Frodhes is free. If you enjoy it, you can [buy me a coffee](https://ko-fi.com/le
   <tr>
     <td align="center" width="50%"><img src="docs/manual/img/plugin/plugin-main.png?v=a6729600" width="100%" alt="The desktop plugin's window: the VOICE knobs, two effect sections and a keyboard"><br><b>On your computer</b>: a plugin with its own window</td>
     <td align="center" width="50%"><img src="docs/manual/img/mpc/mpc-voice.png?v=ab028bbc" width="100%" alt="Frodhes on the Akai MPC: the VOICE page, two panels of four knobs"><br><b>On the Akai MPC</b>: its own pages, the Q-Links</td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/manual/img/ios/iphone-pages.png?v=eaa11bba" width="100%" alt="Frodhes on an iPhone: the VOICE page above, the keys below"><br><b>On iPhone</b>: pages of large knobs, its own keys</td>
+    <td align="center" width="50%"><img src="docs/manual/img/ios/ipad-pages.png?v=ca6479e1" width="100%" alt="Frodhes on an iPad: both VOICE panels of the PAGES layout"><br><b>On iPad</b>: the app and an Audio Unit for your music apps</td>
   </tr>
 </table>
 
@@ -72,6 +77,9 @@ firmware:
 | altstrument: [FM-1 and SMK-37](https://altstrument.org/firmware/m-vave-fm-1/frodhes), [Move](https://altstrument.org/firmware/ableton-move/frodhes) | The community catalogue of alternative firmware and modules, with every Frodhes version |
 | [Schwung catalog](https://schwung.dev/catalog.html?filter=sound_generator) | The Move's module catalog: install and update Frodhes on the Move with Schwung Manager |
 | [Open MPC](https://open-mpc.github.io/#q=frodhes) | The community's Akai MPC plugin catalogue: install and update Frodhes on the MPC with its Plugin Manager |
+<!-- store-note -->
+| [App Store](https://apps.apple.com/app/id6846757824) | Frodhes for iPhone and iPad: the app and the Audio Unit (AUv3) |
+<!-- /store-note -->
 | [Web emulator](https://leonardomirabal.github.io/frodhes/) | Play Frodhes in the browser before you install it |
 
 Questions, bugs or ideas: [issues](https://github.com/leonardoMirabal/frodhes/issues). The community's own place is
@@ -168,6 +176,19 @@ Manager; how to install it and what to report:
 <p align="center">
   <img src="docs/manual/img/mpc/mpc-voice.png?v=ab028bbc" width="384" alt="Frodhes on the MPC: the VOICE page">
   <img src="docs/manual/img/mpc/mpc-delay.png?v=7bc9cbad" width="384" alt="Frodhes on the MPC: the chorus and the delay">
+</p>
+
+## On iPhone and iPad
+
+Frodhes is an app for iPhone and iPad (iOS / iPadOS 15 or later), and an Audio Unit (AUv3) instrument inside your
+music app: the same instruments, effects and factory presets, in the higher-quality version with 24 voices on every
+instrument. It plays from its own keys, a USB or Bluetooth MIDI keyboard, or your music app, with two layouts: pages of
+large knobs, or the desktop plugin's window. Get it on the
+[App Store](https://apps.apple.com/app/id6846757824); the manual: [docs/IOS.md](docs/IOS.md).
+
+<p align="center">
+  <img src="docs/manual/img/ios/iphone-pages.png?v=eaa11bba" width="384" alt="Frodhes on an iPhone: the VOICE page above, the keys below">
+  <img src="docs/manual/img/ios/ipad-classic.png?v=450c62a4" width="288" alt="Frodhes on an iPad: the classic window above, the keyboard strip below">
 </p>
 
 ## Manual
