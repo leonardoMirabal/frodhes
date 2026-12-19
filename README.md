@@ -19,6 +19,10 @@ Frodhes is free on every device here; the iPhone and iPad app is paid, on the Ap
     <td align="center" width="50%"><img src="docs/manual/img/plugin/plugin-main.png?v=a6729600" width="100%" alt="The desktop plugin's window: the VOICE knobs, two effect sections and a keyboard"><br><b>On your computer</b>: a plugin with its own window</td>
     <td align="center" width="50%"><img src="docs/manual/img/mpc/mpc-voice.png?v=ab028bbc" width="100%" alt="Frodhes on the Akai MPC: the VOICE page, two panels of four knobs"><br><b>On the Akai MPC</b>: its own pages, the Q-Links</td>
   </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/manual/img/ios/iphone-pages.png?v=eaa11bba" width="100%" alt="Frodhes on an iPhone: the VOICE page above, the keys below"><br><b>On iPhone</b>: pages of large knobs, its own keys</td>
+    <td align="center" width="50%"><img src="docs/manual/img/ios/ipad-pages.png?v=ca6479e1" width="100%" alt="Frodhes on an iPad: both VOICE panels of the PAGES layout"><br><b>On iPad</b>: the app and an Audio Unit for your music apps</td>
+  </tr>
 </table>
 
 **[Try it in your browser](https://leonardomirabal.github.io/frodhes/)** before you install: the same firmware, with
