@@ -250,9 +250,11 @@ def test_docs_step_refuses_stale_links_and_the_next_version(tree, monkeypatch):
     assert not [c for c in calls if c.startswith("git rm") or c.startswith("git commit")]
 
 
-def verify_shell(assets, readme, draft=False, digests=None):
+def verify_shell(assets, readme, draft=False, digests=None, main_json="0.9.3"):
     def sh(cmd, check=True, input=None, timeout=None, quiet=False):
         s = cmd if isinstance(cmd, str) else " ".join(cmd)
+        if s.startswith("git show origin/main:release.json"):
+            return 0, json.dumps({"version": main_json})
         if s.startswith("gh release view"):
             return 0, json.dumps({"assets": [{"name": a, "digest": (digests or {}).get(a, "sha256:fw")} for a in assets],
                                   "isDraft": draft, "url": "https://r/v0.9.3"})
