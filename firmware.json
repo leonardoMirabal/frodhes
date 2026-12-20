@@ -1,33 +1,33 @@
 {
- "version": "0.9.20",
+ "version": "1.0.0",
  "identity": "FM-1_958",
  "file": "frodhes.fwsc",
  "size": 612225,
- "sha256": "d120fc1e0e61b17f9ae4d16df47d31905c2e355409795aa08cc9a5d3f3b323fe",
+ "sha256": "3e8974912527490992ae8c434f77a1b19e5e0175054fb0ea85e3f811b366a6f3",
  "packages": [
   {
    "identity": "FM-1_958",
    "file": "frodhes.fwsc",
    "size": 612225,
-   "sha256": "d120fc1e0e61b17f9ae4d16df47d31905c2e355409795aa08cc9a5d3f3b323fe"
+   "sha256": "3e8974912527490992ae8c434f77a1b19e5e0175054fb0ea85e3f811b366a6f3"
   },
   {
    "identity": "SMK-37 Pro_470",
    "file": "frodhes-smk37-pro.fwsc",
    "size": 651389,
-   "sha256": "6ceb19d688ed18b709a4dbbf0a2c7e6890a6401c62bfdac58c78a655a1c26326"
+   "sha256": "62313e4bb0dec78f93f072b5ad66e53fbc67155e70cf597dd038fcc91f4e87e5"
   },
   {
    "identity": "SMK-37 Elite_470",
    "file": "frodhes-smk37-elite.fwsc",
    "size": 651389,
-   "sha256": "15c2db144bf36c12defa7a5caf39aa988dfd8b63f6bcc9465ab1e4eca919569a"
+   "sha256": "9f660dac59e14b363db47ba2e4bb158c031f371e82ed08fbe7a1c0073c6d5a82"
   },
   {
    "identity": "MKE-P37_470",
    "file": "frodhes-mke-p37.fwsc",
    "size": 651385,
-   "sha256": "d6812b0f441530eeeb7aeeb95a5f114846b0becf69aff3faf6c18815cbe5d354"
+   "sha256": "adaa4a85551d49097f7a2fecc4c6b43f4be77607ba91863b16f4c1e88f7f3fdd"
   }
  ]
 }
