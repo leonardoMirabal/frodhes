@@ -485,6 +485,21 @@ int main(int argc, char **argv)
     m.tab_l = FRT_COMP; m.tab_r = FRT_DELAY; m.gr_db = 0.f; m.fx_bypass = 1;
     render(&m, "fx-bypass", 960, 600);
     render(&m, "fx-bypass@2x", 1920, 1200);
+    /* the keyboard's octave: one up (E2 .. E7, a chord held up there, OCT + hovered), both ends of the range (E-1 at
+     * the bottom: OCT - dimmed; E4 at the top: OCT + dimmed) */
+    {
+        static const int hi7[] = {72, 76, 79, 83, 86};
+        load(&m, PR_F09, "F09", "70S PHASER");
+        m.tab_l = FRT_DRIVE; m.tab_r = FRT_PHASER;
+        m.kb_oct = 1; m.hover = FRUI_WID(FRW_BUTTON, FRB_OCT_UP);
+        chord(&m, hi7, 5);
+        render(&m, "keys-oct-up", 960, 600);
+        render(&m, "keys-oct-up@2x", 1920, 1200);
+        m.hover = -1; m.kb_oct = FRUI_OCT_MIN;
+        render(&m, "keys-oct-min", 960, 600);
+        m.kb_oct = FRUI_OCT_MAX;
+        render(&m, "keys-oct-max", 960, 600);
+    }
     /* CHECK FOR UPDATES: a newer release found (the rail's UPDATE key in the meter's place; SETTINGS: the UPDATE key
      * before VERSION, UPDATES ON), its package downloaded (INSTALL on both, SETTINGS' line), and the check off */
     load(&m, PR_F09, "F09", "70S PHASER");

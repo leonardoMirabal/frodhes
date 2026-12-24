@@ -99,6 +99,8 @@ typedef struct frp_core {
     void *gui;                           /* frp_ui_gui_data */
     int win_w;                           /* the window's logical width, saved in the state ("win"; 0: the default) */
     uint8_t fx_last[6];                  /* the effect lamps' memory (frp_ui_fx_last), saved in the state ("lamp") */
+    int kb_oct;                          /* the keyboard's octave shift, -2..+3 (frp_ui_kb_oct), saved in the state
+                                          * ("kboct"; 0: E1 .. E6, and no key) */
     oq_ev_t oq[OQ];
     _Atomic uint32_t oqw, oqr;
     /* the UI's own view until the app has taken its writes (a drag must not jump back for a block) */
@@ -357,6 +359,8 @@ static bool st_save(const clap_plugin_t *plugin, const clap_ostream_t *s)
     if ((l[0] | l[1] | l[2] | l[3] | l[4] | l[5]) && n > 0 && buf[n - 1] == '}')   /* the lamps' memory, once one was on */
         n += snprintf(buf + n - 1, sizeof buf - (size_t)n + 1, ",\"lamp\":\"%d,%d,%d,%d,%d,%d\"}", l[0], l[1], l[2], l[3],
                       l[4], l[5]) - 1;
+    if (p->kb_oct && n > 0 && buf[n - 1] == '}')     /* the keyboard's octave, when shifted */
+        n += snprintf(buf + n - 1, sizeof buf - (size_t)n + 1, ",\"kboct\":\"%d\"}", p->kb_oct) - 1;
     if (p->win_w > 0 && n > 0 && buf[n - 1] == '}')   /* the window's size ("pv" 3), once it was resized */
         n += snprintf(buf + n - 1, sizeof buf - (size_t)n + 1, ",\"win\":\"%d\"}", p->win_w) - 1;
     while (done < n) {
@@ -393,6 +397,11 @@ static bool st_load(const clap_plugin_t *plugin, const clap_istream_t *s)
             while (*l >= '0' && *l <= '9') l++;
             l = *l == ',' ? l + 1 : 0;
         }
+    }
+    {   /* the keyboard's octave: a state without it (older, or never shifted) or with a value out of range: 0 */
+        const char *k = strstr(buf, "\"kboct\":\"");
+        int x = k ? atoi(k + 9) : 0;
+        p->kb_oct = x >= -2 && x <= 3 ? x : 0;
     }
     if (!p->active) { if (p->hparams) p->hparams->rescan(p->host, CLAP_PARAM_RESCAN_VALUES); }
     else {                               /* applied by the audio thread's next step: re-read the values after it */
@@ -878,6 +887,8 @@ int frp_ui_win_w(const frp_core *c) { return c->win_w; }
 void frp_ui_win_w_set(frp_core *c, int w) { c->win_w = w <= 0 ? 0 : w < 720 ? 720 : w > 1920 ? 1920 : w; }
 int frp_ui_fx_last(const frp_core *c, int tab) { return tab >= 0 && tab < 6 ? c->fx_last[tab] : 0; }
 void frp_ui_fx_last_set(frp_core *c, int tab, int v) { if (tab >= 0 && tab < 6) c->fx_last[tab] = (uint8_t)(v > 0 && v < 256 ? v : 0); }
+int frp_ui_kb_oct(const frp_core *c) { return c->kb_oct; }
+void frp_ui_kb_oct_set(frp_core *c, int oct) { c->kb_oct = oct < -2 ? -2 : oct > 3 ? 3 : oct; }
 /* the window's VERSION (read only): a release build's X.Y.Z, else DEV and 4 hex digits of the commit (frp_git.h, written
  * at every build by plugin/cmake/git_rev.cmake: $APP_GIT, else git, else none), as the FM-1's VERSION card */
 const char *frp_ui_version_text(void)
@@ -1045,5 +1056,5 @@ static const frp_ui_vtable UI_VTABLE = {
     frp_ui_tempo_bpm10, frp_ui_learn_start, frp_ui_learn_cancel, frp_ui_learning, frp_ui_learned_cc, frp_ui_learn_forget,
     frp_ui_learn_forget_all, frp_ui_cc_target, frp_ui_sustain_set, frp_ui_sustain, frp_ui_fx_bypass_set, frp_ui_fx_bypass,
     frp_ui_note, frp_ui_meters, frp_ui_notes, frp_ui_voices, frp_ui_voices_on, frp_ui_preset_type, frp_ui_win_w,
-    frp_ui_win_w_set, frp_ui_version_text, frp_ui_fx_last, frp_ui_fx_last_set,
+    frp_ui_win_w_set, frp_ui_version_text, frp_ui_fx_last, frp_ui_fx_last_set, frp_ui_kb_oct, frp_ui_kb_oct_set,
 };

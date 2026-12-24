@@ -16,7 +16,7 @@ Frodhes is free on every device here; the iPhone and iPad app is paid, on the Ap
     <td align="center" width="50%"><img src="docs/manual/img/move/move-frodhes.png?v=630fd25b" width="100%" alt="Frodhes on the Move: the first page, eight cards for the eight knobs"><br><b>On the Ableton Move</b>: its own screen, eight knobs</td>
   </tr>
   <tr>
-    <td align="center" width="50%"><img src="docs/manual/img/plugin/plugin-main.png?v=a6729600" width="100%" alt="The desktop plugin's window: the VOICE knobs, two effect sections and a keyboard"><br><b>On your computer</b>: a plugin with its own window</td>
+    <td align="center" width="50%"><img src="docs/manual/img/plugin/plugin-main.png?v=aa00b75a" width="100%" alt="The desktop plugin's window: the VOICE knobs, two effect sections and a keyboard"><br><b>On your computer</b>: a plugin with its own window</td>
     <td align="center" width="50%"><img src="docs/manual/img/mpc/mpc-voice.png?v=ab028bbc" width="100%" alt="Frodhes on the Akai MPC: the VOICE page, two panels of four knobs"><br><b>On the Akai MPC</b>: its own pages, the Q-Links</td>
   </tr>
   <tr>
@@ -160,8 +160,8 @@ To remove it, delete the `Frodhes.*` files again. More:
 [the manual](docs/MANUAL.md#17-appendix-the-desktop-plugin).
 
 <p align="center">
-  <img src="docs/manual/img/plugin/plugin-presets.png?v=6d4d2636" width="384" alt="The plugin's PRESETS list: every factory and user sound, grouped by instrument">
-  <img src="docs/manual/img/plugin/plugin-effects.png?v=0564369e" width="384" alt="The plugin playing: the compressor and the tape delay on, their knobs and meters live">
+  <img src="docs/manual/img/plugin/plugin-presets.png?v=dd3d0daf" width="384" alt="The plugin's PRESETS list: every factory and user sound, grouped by instrument">
+  <img src="docs/manual/img/plugin/plugin-effects.png?v=51725b47" width="384" alt="The plugin playing: the compressor and the tape delay on, their knobs and meters live">
 </p>
 
 ## On the Akai MPC

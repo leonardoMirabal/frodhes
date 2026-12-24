@@ -3,6 +3,7 @@
  * and synthetic input checks the mapping every platform shares (knob drag / SHIFT fine / wheel / double-click
  * default / the right-click menu, segments, menus and their options, the keys strip, TAB + arrows, the gear, ESC,
  * hover) and that every write is inside a gesture. Prints PASS / FAIL lines; exit 0 when all pass. */
+#include <math.h>
 #include <stdlib.h>
 #include <time.h>
 #include "gui_fake_host.h"
@@ -241,14 +242,99 @@ int main(void)
         const frui_widget *g = k >= 0 ? frui_widget_get(frp_gui_frui(ctl), k) : 0;
         CHECK(g != 0, "the keys strip is drawn");
         if (g) {
-            float wx = g->x + g->w / 36.f * 0.5f, wy = g->y + g->h * 0.9f;     /* the first white key, low: C1 */
+            float ww = g->w / 36.f, wx = g->x + ww * 0.5f, wy = g->y + g->h * 0.9f, by = g->y + g->h * 0.2f;   /* E1, low */
+            float bx, ox, oy, dx, dy;
+            int lo, n, bad = 0, o;
+            CHECK(frp_gui_model(ctl)->kb_oct == 0 && frui_kb_lo(0) == 28 && frui_kb_lo(0) + FRUI_KB_SPAN == 88,
+                  "the default range: E1 .. E6 (MIDI %d .. %d)", frui_kb_lo(0), frui_kb_lo(0) + FRUI_KB_SPAN);
             ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0);
-            CHECK(h.notes_on == 1 && h.last_note == 24, "a press on the first white key plays C1 (%d)", h.last_note);
+            CHECK(h.notes_on == 1 && h.last_note == 28, "a press on the first white key plays E1 (%d)", h.last_note);
             ev(FRG_UP, FRG_LEFT, 0, wx, wy, 0, 0);
-            CHECK(h.notes_off == 1, "the release lets it go");
-            wx = g->x + g->w / 36.f;                                           /* the C#1 black key, high */
-            ev(FRG_DOWN, FRG_LEFT, 0, wx, g->y + g->h * 0.2f, 0, 0); ev(FRG_UP, FRG_LEFT, 0, wx, g->y + g->h * 0.2f, 0, 0);
-            CHECK(h.last_note == 25, "between the first two white keys, high: C#1 (%d)", h.last_note);
+            CHECK(h.notes_off == 1 && h.last_off == 28, "the release lets it go");
+            wx = g->x + g->w - ww * 0.5f;
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, wx, wy, 0, 0);
+            CHECK(h.last_note == 88, "the last white key: E6 (%d)", h.last_note);
+            bx = g->x + 2.f * ww;                                              /* the F#1 black key, high */
+            ev(FRG_DOWN, FRG_LEFT, 0, bx, by, 0, 0); ev(FRG_UP, FRG_LEFT, 0, bx, by, 0, 0);
+            CHECK(h.last_note == 30, "between the second and third white keys, high: F#1 (%d)", h.last_note);
+            wx = g->x + ww * 5.5f;                                             /* C2 keeps its label's note */
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, wx, wy, 0, 0);
+            CHECK(h.last_note == 36, "the sixth white key: C2 (%d)", h.last_note);
+
+            /* the geometry at every octave: each key's span hit at its middle (white low, black high) gives that key;
+             * across the strip every point gives a key inside the range, and the white keys tile it */
+            CHECK(frui_kb_lo(FRUI_OCT_MIN) == 4 && frui_kb_lo(FRUI_OCT_MAX) == 64 && frui_kb_lo(-9) == 4 && frui_kb_lo(9) == 64 &&
+                  frui_kb_lo(FRUI_OCT_MAX) + FRUI_KB_SPAN <= 127, "the range's ends: E-1 (4) .. E4 (64) lowest, the top key %d, "
+                  "an octave out of range clamped", frui_kb_lo(FRUI_OCT_MAX) + FRUI_KB_SPAN);
+            for (o = FRUI_OCT_MIN; o <= FRUI_OCT_MAX; o++) {
+                float x0, x1, last = g->x;
+                lo = frui_kb_lo(o);
+                for (n = lo; n <= lo + FRUI_KB_SPAN; n++) {
+                    int black = (0x54A >> (n % 12)) & 1;
+                    frui_key_span(lo, n, &x0, &x1);
+                    if (frui_key_at(lo, (x0 + x1) * 0.5f, black ? by : wy) != n) bad++;
+                    if (!black) { if (fabsf(x0 - last) > 0.01f) bad++; last = x1; }
+                }
+                if (fabsf(last - (g->x + g->w)) > 0.01f) bad++;
+                for (x0 = g->x; x0 < g->x + g->w; x0 += 0.5f) {
+                    int a = frui_key_at(lo, x0, wy), c = frui_key_at(lo, x0, by);
+                    if (a < lo || a > lo + FRUI_KB_SPAN || c < lo || c > lo + FRUI_KB_SPAN) bad++;
+                }
+                if (frui_key_at(lo, g->x - 1.f, wy) != -1 || frui_key_at(lo, g->x + g->w, wy) != -1) bad++;
+            }
+            CHECK(bad == 0, "frui_key_at and frui_key_span agree at every octave, every key, the strip tiled (%d bad)", bad);
+
+            /* OCT + / OCT -: an octave a click, kept by the instance, clamped at -2 .. +3 */
+            CHECK(fh_find(frp_gui_frui(ctl), FRW_BUTTON, FRB_OCT_UP, &ox, &oy) >= 0 &&
+                  fh_find(frp_gui_frui(ctl), FRW_BUTTON, FRB_OCT_DOWN, &dx, &dy) >= 0, "OCT + and OCT - are drawn");
+            ev(FRG_DOWN, FRG_LEFT, 0, ox, oy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, ox, oy, 0, 0);
+            CHECK(h.oct == 1 && frp_gui_model(ctl)->kb_oct == 1, "OCT +: one octave up (%d)", h.oct);
+            paint();
+            wx = g->x + ww * 0.5f;
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, wx, wy, 0, 0);
+            CHECK(h.last_note == 40, "the first white key now plays E2 (%d)", h.last_note);
+            for (n = 0; n < 6; n++) { ev(FRG_DOWN, FRG_LEFT, 0, ox, oy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, ox, oy, 0, 0); }
+            CHECK(h.oct == FRUI_OCT_MAX, "OCT + stops at +3 (%d)", h.oct);
+            paint();
+            wx = g->x + g->w - ww * 0.5f;
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, wx, wy, 0, 0);
+            CHECK(h.last_note == 124, "there the last key plays E9 (%d)", h.last_note);
+            for (n = 0; n < 9; n++) { ev(FRG_DOWN, FRG_LEFT, 0, dx, dy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, dx, dy, 0, 0); }
+            CHECK(h.oct == FRUI_OCT_MIN, "OCT - stops at -2 (%d)", h.oct);
+            paint();
+            wx = g->x + ww * 0.5f;
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, wx, wy, 0, 0);
+            CHECK(h.last_note == 4 && h.gestures_open == 0, "there the first key plays E-1 (%d), no gesture open", h.last_note);
+
+            /* a key held while the octave changes: its note-off goes to the note it played */
+            h.oct = 0; cl->tick(cl->ctx); paint();
+            n = h.notes_on - h.notes_off;
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0);
+            h.oct = 1; cl->tick(cl->ctx); paint();          /* (another window of the instance, a project reload) */
+            ev(FRG_UP, FRG_LEFT, 0, wx, wy, 0, 0);
+            CHECK(h.last_note == 28 && h.last_off == 28 && h.notes_on - h.notes_off == n,
+                  "held E1, the octave changed, released: the note-off goes to E1 (%d), none left on", h.last_off);
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0);       /* (E2 now) */
+            h.oct = 0; cl->tick(cl->ctx); paint();
+            ev(FRG_MOVE, 0, 0, wx + 1.f, wy, 0, 0);         /* the same place, a different key: the old one let go */
+            CHECK(h.last_off == 40 && h.last_note == 28, "a drag after the change: E2 let go (%d), E1 played (%d)", h.last_off,
+                  h.last_note);
+            ev(FRG_UP, FRG_LEFT, 0, wx + 1.f, wy, 0, 0);
+            CHECK(h.last_off == 28 && h.notes_on - h.notes_off == n, "released: E1 off, none left on");
+            ev(FRG_DOWN, FRG_LEFT, 0, wx, wy, 0, 0);       /* held, then OCT + clicked (a second press, no release) */
+            ev(FRG_DOWN, FRG_LEFT, 0, ox, oy, 0, 0); ev(FRG_UP, FRG_LEFT, 0, ox, oy, 0, 0);
+            CHECK(h.oct == 1 && h.last_off == 28 && h.notes_on - h.notes_off == n,
+                  "held E1 while OCT + is clicked: E1 let go first (%d), the octave up (%d)", h.last_off, h.oct);
+            {   /* the octave is the instance's: a window closed and reopened shows it */
+                frp_gui_t *c0 = ctl;
+                const frg_client *l0 = cl;
+                ctl = frp_gui_new(&ch); cl = frp_gui_client(ctl);
+                paint();
+                CHECK(frp_gui_model(ctl)->kb_oct == 1, "a reopened window keeps the octave (%d)", frp_gui_model(ctl)->kb_oct);
+                frp_gui_free(ctl);
+                ctl = c0; cl = l0;
+            }
+            h.oct = 0; cl->tick(cl->ctx); paint();
         }
     }
 

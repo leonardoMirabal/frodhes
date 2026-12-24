@@ -472,7 +472,7 @@ int main(int argc, char **argv)
 
         /* the keyboard: a key plays (the app hears it: the meter, the key lit) */
         if (find(FRW_KEYS, 0, &x, &y, r)) {
-            float kx = r[0] + r[2] / 36.f * 14.5f, ky = r[1] + r[3] * 0.85f;   /* C3 (MIDI 48), a white key */
+            float kx = r[0] + r[2] / 36.f * 12.5f, ky = r[1] + r[3] * 0.85f;   /* C3 (MIDI 48), the 13th white key from E1 */
             sh_mouse(FRP_MOUSE_DOWN, kx, ky, 0, 1);
             pump(0.3);
             m = snap("keyboard");

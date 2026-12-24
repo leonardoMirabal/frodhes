@@ -67,7 +67,16 @@ typedef struct frui_model_s {
      * and the sheet's key */
     int upd_check, upd_state;
     char upd_ver[16];
+    int kb_oct;                    /* the keyboard's octave shift, FRUI_OCT_MIN .. FRUI_OCT_MAX (0: E1 .. E6) */
 } frui_model;
+
+/* the on-screen keyboard: 36 white keys, FRUI_KB_SPAN semitones from its lowest key, E1 (MIDI 28; MIDI 60 is C4)
+ * shifted by whole octaves: E-1 .. E4 at the ends, so every key stays inside MIDI 0..127 */
+#define FRUI_KB_LO 28
+#define FRUI_KB_SPAN 60
+#define FRUI_OCT_MIN (-2)
+#define FRUI_OCT_MAX 3
+int frui_kb_lo(int oct);           /* the lowest key at octave shift oct (clamped to FRUI_OCT_MIN .. FRUI_OCT_MAX) */
 
 /* the settings' pseudo parameter ids (for the controls and the widget ids) */
 enum { FRS_CHANNEL = 200, FRS_VEL, FRS_FIXVEL, FRS_PGM, FRS_TEMPO, FRS_BPM, FRS_SYNCALL, FRS_SYNCDIV, FRS_UPDCHK };
@@ -83,8 +92,9 @@ enum { FRW_KNOB, FRW_SEG, FRW_MENU, FRW_TAB_L, FRW_TAB_R, FRW_BUTTON, FRW_PAGER,
 #define FRUI_LAMP_ID(right, tab) ((right) ? (tab) : FRT_NR + (tab))   /* a lamp's id: the right panel's tab, the left
                                             * panel's after them */
 enum { FRB_PREV, FRB_NEXT, FRB_SAVE, FRB_UNDO, FRB_TYPE_PREV, FRB_TYPE_NEXT, FRB_GEAR, FRB_CLOSE, FRB_SUSTAIN, FRB_FX,
-       FRB_BPM_DOWN, FRB_BPM_UP, FRB_LEARN_RESET, FRB_UPDATE, FRB_UPDATE_RAIL };   /* FRB_UPDATE (SETTINGS) and
-                                                                                     * FRB_UPDATE_RAIL: UPDATE / INSTALL */
+       FRB_BPM_DOWN, FRB_BPM_UP, FRB_LEARN_RESET, FRB_UPDATE, FRB_UPDATE_RAIL,   /* FRB_UPDATE (SETTINGS) and
+                                                                                   * FRB_UPDATE_RAIL: UPDATE / INSTALL */
+       FRB_OCT_DOWN, FRB_OCT_UP };  /* the keyboard's OCT - / OCT + */
 #define FRUI_SAVE_MAX 24           /* a user preset's name: 1 .. 24 characters */
 /* the knob menu's items (FRW_CTX ids) */
 enum { FRC_LEARN, FRC_FORGET, FRC_DEFAULT };
@@ -136,9 +146,10 @@ int frui_value_hi(int id);
 int frui_range(int id);                 /* (= frui_value_hi) */
 /* the option names of a switch / menu (n = hi + 1) */
 const char *const *frui_options(int id, int *n);
-/* the MIDI note of the on-screen key at logical (x, y), -1 none; a key's span along x (logical pixels) */
-int frui_key_at(float x, float y);
-void frui_key_span(int note, float *x0, float *x1);
+/* the MIDI note of the on-screen key at logical (x, y), -1 none; a key's span along x (logical pixels); lo: the
+ * keyboard's lowest key (frui_kb_lo of the model's kb_oct) */
+int frui_key_at(int lo, float x, float y);
+void frui_key_span(int lo, int note, float *x0, float *x1);
 /* the segment of a segmented switch under logical x */
 int frui_seg_at(const frui_widget *w, float x);
 /* regions of the last draw that change without the layout changing (logical rectangles; w = 0 when not drawn) */

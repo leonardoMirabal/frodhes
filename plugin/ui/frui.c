@@ -6,7 +6,7 @@
  *               the device's VOICE 1/2 and 2/2
  *   two panels  left: what comes before the drive (MOTOR on VIBES, COMP, EQ, DRIVE); right: the effects after it
  *               (FILTER, TREM/WAH, PHASER, CHORUS, DELAY, REVERB); one tab at a time: its switch / type, its knobs
- *   keyboard    C1 .. C6, the held notes lit
+ *   keyboard    E1 .. E6 (36 white keys), OCT - / OCT + beside it shift it by octaves; the held notes lit
  *
  * The grid: 4 px base unit; 16 px margins and gutters; two halves (x 16..472 and 488..944), each with 12 px padding
  * and four 108 px columns, so every knob in the window sits on one of eight column centres (82 190 298 406 | 554
@@ -66,7 +66,10 @@ struct frui {
 #define A3_FRAME 8.f               /* A3: the metal frame round the body; the body from y A3_BODY_Y */
 #define R_BODY (R_OUT - A3_FRAME)
 #define A3_BODY_Y 64.f
-#define KB_X 136.f                 /* the keys from column 2, after the SUSTAIN and FX switches (16..120) */
+#define OCT_X 136.f                /* OCT + / OCT - and the lowest key's name, a narrow column after the SUSTAIN and FX
+                                    * switches (16..120) */
+#define OCT_W 40.f
+#define KB_X (OCT_X + OCT_W + G_M) /* the keys after them (192) */
 #define KNOB_R 24.f                /* knob tiers */
 #define KNOB_R2 14.f
 static float colc(int half, int k) { return (half ? G_H1 : G_H0) + G_COL * (float)k + G_COL * 0.5f; }
@@ -1041,13 +1044,15 @@ static void right_panel(frui *u)
 #undef SYNC_BTN
 }
 
-/* ---- the keyboard: C1 .. C6 (MIDI 24 .. 84), the held notes lit */
+/* ---- the keyboard: FRUI_KB_SPAN semitones from the lowest key (E1 .. E6 unshifted), the held notes lit */
+static const int KB_WHITE_OF[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
+static int kb_wi(int n) { return n / 12 * 7 + KB_WHITE_OF[n % 12]; }   /* a white key's index from MIDI 0 */
+int frui_kb_lo(int oct) { return FRUI_KB_LO + 12 * (oct < FRUI_OCT_MIN ? FRUI_OCT_MIN : oct > FRUI_OCT_MAX ? FRUI_OCT_MAX : oct); }
 static void keyboard(frui *u)
 {
     const frui_model *m = u->m;
     float x = KB_X, y = KB_Y, w = (float)FRUI_W - G_M - KB_X, h = KB_H, ww = w / 36.f, bw = ww * 0.58f, bh = h * 0.6f;
-    static const int white_of[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
-    int n;
+    int n, lo = frui_kb_lo(m->kb_oct);
     if (u->look == FRUI_LOOK_PLATE) {
         frui_rrect(u->c, X(x - 2.f), X(y - 2.f) + 1.f, X(w + 4.f), X(h + 4.f), X(R_PANEL), C_HL);
         frui_rrect(u->c, X(x - 2.f), X(y - 2.f), X(w + 4.f), X(h + 4.f), X(R_PANEL), FRUI_RGB(70, 71, 74));
@@ -1056,27 +1061,28 @@ static void keyboard(frui *u)
     frui_rrect(u->c, X(x - 1.f), X(y - 1.f), X(w + 2.f), X(h + 2.f), X(R_PANEL + (u->look == FRUI_LOOK_A3 ? 1.f : -1.f)),
                FRUI_RGB(3, 3, 4));
     frui_clip(u->c, X(x), X(y), X(w), X(h));
-    for (n = 24; n <= 84; n++) {
-        int pc = n % 12, oct = n / 12 - 1, wi = white_of[pc];
-        if (wi >= 0) {
-            float kx = x + ww * (float)((oct - 1) * 7 + wi);
+    for (n = lo; n <= lo + FRUI_KB_SPAN; n++) {
+        int pc = n % 12;
+        if (KB_WHITE_OF[pc] >= 0) {
+            float kx, kx1;
             int on = m->notes[n] != 0;
+            frui_key_span(lo, n, &kx, &kx1);
             frui_rrect_grad(u->c, X(kx) + 1.f, X(y - 6.f), X(ww) - 1.f, X(h + 6.f), X(3.f),
                             on ? FRUI_RGB(246, 228, 202) : FRUI_RGB(240, 239, 234), on ? FRUI_RGB(236, 186, 122) : FRUI_RGB(206, 205, 200));
             frui_rect(u->c, X(kx) + 1.f, X(y + h - 4.f), X(ww) - 1.f, X(4.f), on ? FRUI_RGBA(140, 70, 0, 60) : FRUI_RGBA(0, 0, 0, 30));
             if (on) frui_rrect(u->c, X(kx + ww * 0.5f - 5.f), X(y + h - 9.f), X(10.f), X(2.f), X(1.f), C_ACC);
             if (pc == 0) {
                 char lb[8];
-                snprintf(lb, sizeof lb, "C%d", oct);
+                snprintf(lb, sizeof lb, "C%d", n / 12 - 1);
                 txc(u, kx + ww * 0.5f, y + h - 14.f, 7.5f, 640.f, 0.4f, 0, lb, on ? FRUI_RGB(120, 70, 20) : FRUI_RGB(140, 139, 136));
             }
         }
     }
-    for (n = 24; n <= 84; n++) {
-        int pc = n % 12, oct = n / 12 - 1;
-        if (white_of[pc] < 0) {
-            float kx = x + ww * (float)((oct - 1) * 7 + white_of[pc - 1] + 1) - bw * 0.5f;
+    for (n = lo; n <= lo + FRUI_KB_SPAN; n++) {
+        if (KB_WHITE_OF[n % 12] < 0) {
+            float kx, kx1;
             int on = m->notes[n] != 0;
+            frui_key_span(lo, n, &kx, &kx1);
             frui_shadow_hole_rrect(u->c, X(kx), X(y - 6.f), X(bw), X(bh + 6.f), X(2.5f));
             frui_rrect_shadow(u->c, X(kx + 1.f), X(y), X(bw), X(bh), X(2.f), X(2.f), FRUI_RGBA(0, 0, 0, 120));
             frui_rrect(u->c, X(kx), X(y - 6.f), X(bw), X(bh + 6.f), X(2.5f), FRUI_RGB(4, 4, 5));
@@ -1104,9 +1110,8 @@ static void keyboard(frui *u)
 /* ---- the switches beside the keys: SUSTAIN (latching, as the device's REC: tap to latch, tap again to let go; lit
  * while the sustain is down from any source) and FX (every effect bypassed at once, their own switches unchanged:
  * the device's FX button; lit while the effects are active) */
-static void stomp(frui *u, int id, float x, float y, float w, float h, int lit, const char *label, const char *state)
+static void stomp_face(frui *u, float x, float y, float w, float h, int hov)
 {
-    int hov = is_hover(u, FRW_BUTTON, id);
     if (u->look == FRUI_LOOK_A3) {   /* the switches sit in the body's corner: the sections' radius, a flat face */
         shell(u, x, y, w, h, R_PANEL);
         frui_rrect(u->c, X(x), X(y) + 1.f, X(w), X(h), X(R_PANEL), FRUI_RGBA(0, 0, 0, 200));
@@ -1120,6 +1125,10 @@ static void stomp(frui *u, int id, float x, float y, float w, float h, int lit, 
                         hov ? FRUI_RGB(48, 48, 51) : FRUI_RGB(40, 40, 43), FRUI_RGB(18, 18, 19));
         frui_rect(u->c, X(x + R_CTRL), X(y) + 1.f, X(w - 2.f * R_CTRL), 1.f, FRUI_RGBA(255, 255, 255, 44));
     }
+}
+static void stomp(frui *u, int id, float x, float y, float w, float h, int lit, const char *label, const char *state)
+{
+    stomp_face(u, x, y, w, h, is_hover(u, FRW_BUTTON, id));
     lamp(u, x + 12.f, y + h * 0.5f, 3.f, lit);
     tx(u, x + 22.f, mid(u, y + h * 0.5f - 5.f, 9.5f), T_BTN, 0, label, C_TEXT);
     tx(u, x + 22.f, mid(u, y + h * 0.5f + 7.f, 8.5f), T_CAPTION, 0, state, lit ? C_ACC : C_TEXT3);
@@ -1135,10 +1144,32 @@ static void pedal_icon(frui *u, float x, float y, uint32_t col)     /* a piano p
 static void switches(frui *u)
 {
     const frui_model *m = u->m;
-    float x = G_M, w = KB_X - G_M - G_M, h = 36.f;
+    float x = G_M, w = OCT_X - G_M - G_M, h = 36.f;
     stomp(u, FRB_SUSTAIN, x, KB_Y, w, h, m->sustain, "SUSTAIN", m->sustain ? "HELD" : "PEDAL");
     pedal_icon(u, x + w - 26.f, KB_Y + 11.f, m->sustain ? C_TEXT : C_TEXT2);
     stomp(u, FRB_FX, x, KB_Y + KB_H - h, w, h, !m->fx_bypass, "EFFECTS", m->fx_bypass ? "BYPASS" : "ON");
+}
+/* ---- OCT + (above) and OCT - (below) beside the keys, the switches' face; between them the keys' lowest note (amber
+ * while shifted). A key at its end of the range is dimmed */
+static void oct_key(frui *u, int id, float y, int up, int can)
+{
+    float cx = OCT_X + OCT_W * 0.5f, cy = y + 12.f;
+    uint32_t col = !can ? C_DIM : is_hover(u, FRW_BUTTON, id) ? C_TEXT : C_TEXT2;
+    stomp_face(u, OCT_X, y, OCT_W, 24.f, can && is_hover(u, FRW_BUTTON, id));
+    frui_line(u->c, X(cx - 4.5f), X(cy), X(cx + 4.5f), X(cy), X(1.6f), col);
+    if (up) frui_line(u->c, X(cx), X(cy - 4.5f), X(cx), X(cy + 4.5f), X(1.6f), col);
+    reg(u, FRW_BUTTON, id, OCT_X, y, OCT_W, 24.f);
+}
+static void oct_keys(frui *u)
+{
+    const frui_model *m = u->m;
+    int lo = frui_kb_lo(m->kb_oct);
+    char lb[8];
+    oct_key(u, FRB_OCT_UP, KB_Y, 1, m->kb_oct < FRUI_OCT_MAX);
+    oct_key(u, FRB_OCT_DOWN, KB_Y + KB_H - 24.f, 0, m->kb_oct > FRUI_OCT_MIN);
+    snprintf(lb, sizeof lb, "E%d", lo / 12 - 1);
+    txc(u, OCT_X + OCT_W * 0.5f, mid(u, KB_Y + 34.f, 8.5f), T_CAPTION, 0, "OCT", C_TEXT3);
+    txc(u, OCT_X + OCT_W * 0.5f, mid(u, KB_Y + 47.f, 11.f), 11.f, 640.f, 0.4f, 0, lb, m->kb_oct ? C_ACC : C_TEXT);
 }
 
 /* ---- SETTINGS: a sheet over the main view (the rail stays): MIDI on the left half, TEMPO and the CC map on the
@@ -1571,9 +1602,11 @@ void frui_draw(frui *u, const frui_model *m, frui_canvas *c)
             u->nw = nrail;
             presets_sheet(u);
             switches(u);
+            oct_keys(u);
             keyboard(u);
         } else {
             switches(u);
+            oct_keys(u);
             keyboard(u);
             if (m->settings) { u->nw = nrail; settings_sheet(u); }   /* only the rail and the sheet answer the mouse */
             else knob_menu(u);
@@ -1605,31 +1638,30 @@ void frui_region(const frui *u, int which, float r[4])
     int i;
     for (i = 0; i < 4; i++) r[i] = which >= 0 && which < FRR_N ? u->rg[which][i] : 0.f;
 }
-/* the keyboard's geometry (keyboard() above): C1 .. C6, 36 white keys */
-static const int KB_WHITE_OF[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};
-void frui_key_span(int note, float *x0, float *x1)
+/* the keyboard's geometry (keyboard() above): 36 white keys from lo (a white key) */
+void frui_key_span(int lo, int note, float *x0, float *x1)
 {
     float w = (float)FRUI_W - G_M - KB_X, ww = w / 36.f, bw = ww * 0.58f;
-    int pc = note % 12, oct = note / 12 - 1;
-    if (KB_WHITE_OF[pc] >= 0) { *x0 = KB_X + ww * (float)((oct - 1) * 7 + KB_WHITE_OF[pc]); *x1 = *x0 + ww; }
-    else { *x0 = KB_X + ww * (float)((oct - 1) * 7 + KB_WHITE_OF[pc - 1] + 1) - bw * 0.5f; *x1 = *x0 + bw; }
+    int w0 = kb_wi(lo);
+    if (KB_WHITE_OF[note % 12] >= 0) { *x0 = KB_X + ww * (float)(kb_wi(note) - w0); *x1 = *x0 + ww; }
+    else { *x0 = KB_X + ww * (float)(kb_wi(note - 1) + 1 - w0) - bw * 0.5f; *x1 = *x0 + bw; }
 }
-int frui_key_at(float x, float y)
+int frui_key_at(int lo, float x, float y)
 {
     float w = (float)FRUI_W - G_M - KB_X, ww = w / 36.f;
     int n, wi;
     if (x < KB_X || x >= KB_X + w || y < KB_Y || y >= KB_Y + KB_H) return -1;
     if (y < KB_Y + KB_H * 0.6f)                       /* the black keys first (they lie over the white) */
-        for (n = 24; n <= 84; n++) {
+        for (n = lo; n <= lo + FRUI_KB_SPAN; n++) {
             float x0, x1;
             if (KB_WHITE_OF[n % 12] >= 0) continue;
-            frui_key_span(n, &x0, &x1);
+            frui_key_span(lo, n, &x0, &x1);
             if (x >= x0 && x < x1) return n;
         }
     wi = (int)((x - KB_X) / ww);
     if (wi > 35) wi = 35;
-    for (n = 24; n <= 84; n++)
-        if (KB_WHITE_OF[n % 12] >= 0 && (n / 12 - 2) * 7 + KB_WHITE_OF[n % 12] == wi) return n;
+    for (n = lo; n <= lo + FRUI_KB_SPAN; n++)
+        if (KB_WHITE_OF[n % 12] >= 0 && kb_wi(n) - kb_wi(lo) == wi) return n;
     return -1;
 }
 int frui_seg_at(const frui_widget *w, float x)

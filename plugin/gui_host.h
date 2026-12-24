@@ -31,6 +31,8 @@ enum {
     FRP_UI_WIN_W,                    /* the window's logical width (saved with the state; 720 .. 1920) */
     FRP_UI_FX_LAST,                  /* .. + 5: each right-panel effect's last setting other than OFF, by tab (FRT_*;
                                       * 0: none seen), kept by the instance so the lamp outlives the window */
+    FRP_UI_KB_OCT = FRP_UI_FX_LAST + 6,   /* the keyboard's octave shift, FRUI_OCT_MIN .. FRUI_OCT_MAX (0: E1 .. E6),
+                                      * kept by the instance (saved with the state) */
 };
 enum { FRP_UI_PRESET_PREV, FRP_UI_PRESET_NEXT, FRP_UI_PRESET_SAVE, FRP_UI_PRESET_UNDO };
 enum { FRP_UI_LEARN_START, FRP_UI_LEARN_CANCEL, FRP_UI_LEARN_FORGET, FRP_UI_LEARN_FORGET_ALL };
