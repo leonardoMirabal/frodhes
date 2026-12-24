@@ -892,7 +892,22 @@ class Release:
             raise Stop(f"README on GitHub at {tag}: versions named {pins}, the stable download link "
                        f"{'ok' if LATEST_DL in readme else 'missing'}")
         ev.append(f"README at {tag} names no version and links {LATEST_DL}")
+        if self.a.verify_only and MOVE_STABLE in names:   # (1.0.0: step 10 never ran and this still passed)
+            cur = self.main_release_json()
+            if not cur or cur.get("version") != self.ver:
+                raise Stop(f"main's {RELEASE_JSON} names {cur.get('version') if cur else '(none)'}, not {self.ver}: "
+                           f"Schwung Manager still offers the old Move package (run step 10)")
+            ev.append(f"main's {RELEASE_JSON} names {self.ver}")
         return "\n".join(ev)
+
+    def main_release_json(self):
+        """origin/main's release.json, None when missing or unreadable"""
+        sh(["git", "fetch", "-q", "origin", "main"])
+        code, txt = sh(["git", "show", f"origin/main:{RELEASE_JSON}"], check=False, quiet=True)
+        try:
+            return json.loads(txt) if not code else None
+        except ValueError:
+            return None
 
     # 10
     def s_release_json(self):
@@ -904,15 +919,7 @@ class Release:
             return (f"{tag} carries no Move package ({MOVE_STABLE}): {RELEASE_JSON} left as it is (Schwung Manager "
                     f"keeps offering the last release that had one)")
         want = move_catalog.release_json(self.ver, REPO, MOVE_STABLE)
-        sh(["git", "fetch", "-q", "origin", "main"])
-
-        def on_main():
-            code, txt = sh(["git", "show", f"origin/main:{RELEASE_JSON}"], check=False, quiet=True)
-            try:
-                return json.loads(txt) if not code else None
-            except ValueError:
-                return None
-        cur = on_main()
+        cur = self.main_release_json()
         if cur and cur.get("version") and move_catalog.vtuple(cur["version"]) > move_catalog.vtuple(self.ver):
             return f"main's {RELEASE_JSON} names {cur['version']}, newer than {self.ver}: left alone"
         if cur == want:
@@ -946,8 +953,7 @@ class Release:
         ev.append(f"PR {url} (branch {branch}, {head[:10]})")
         ev.append(wait_run("ci.yml", head, ok=("success", "skipped"), need=CI_NEED))
         sh(["gh", "pr", "merge", url, "-R", REPO, "--merge", "--delete-branch"])
-        sh(["git", "fetch", "-q", "origin", "main"])
-        got = on_main()
+        got = self.main_release_json()
         if got != want:
             raise Stop(f"after the merge, main's {RELEASE_JSON} is {got}, not {want}")
         ev.append(f"merged: main's {RELEASE_JSON} names {self.ver}")
