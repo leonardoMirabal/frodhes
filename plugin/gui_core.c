@@ -56,6 +56,7 @@ struct frp_gui {
     uint8_t own_notes[128];          /* the keyboard's own notes (shown at once, before the app reports them) */
     int loc_fxl[FRT_NR];             /* the lamps' memory when the host keeps none (FRP_UI_FX_LAST: the instance's) */
     int loc_drv;                     /* the DRIVE lamp's: the TYPE it had before OFF (the window's own, 0: none) */
+    int loc_oct;                     /* the keyboard's octave when the host keeps none (FRP_UI_KB_OCT: the instance's) */
     /* the platform view (frp_gui_client) */
     frg_client cl;
     const uint32_t *tpx;             /* the view's buffer the canvas was last copied into */
@@ -83,6 +84,7 @@ static int *loc_setting(frp_gui_t *g, int key)
     if (key == FRP_UI_TUNE) return &g->loc_tune;
     if (key == FRP_UI_FX_BYPASS) return &g->loc_fx;
     if (key >= FRP_UI_FX_LAST && key < FRP_UI_FX_LAST + FRT_NR) return &g->loc_fxl[key - FRP_UI_FX_LAST];
+    if (key == FRP_UI_KB_OCT) return &g->loc_oct;
     return 0;
 }
 static void setting_set(frp_gui_t *g, int key, int v)
@@ -234,13 +236,15 @@ static void diff(frp_gui_t *g)
         (memcmp(a->out_db, b->out_db, sizeof a->out_db) || memcmp(a->out_peak_db, b->out_peak_db, sizeof a->out_peak_db)))
         dirty_region(g, FRR_METER);
     if (a->gr_db != b->gr_db) { float r[4]; frui_region(g->u, FRR_GR, r); if (r[2] > 0.f) dirty(g, r[0], r[1], r[2], r[3]); }
-    if (memcmp(a->notes, b->notes, sizeof a->notes)) {
+    if (a->kb_oct != b->kb_oct) g->full = 1;         /* (the keys, their labels, OCT +/- and the lowest key's name) */
+    else if (memcmp(a->notes, b->notes, sizeof a->notes)) {
         float r[4], x0 = 1e9f, x1 = -1e9f;
+        int lo = frui_kb_lo(b->kb_oct);
         frui_region(g->u, FRR_KEYS, r);
-        for (i = 24; i <= 84; i++)
+        for (i = lo; i <= lo + FRUI_KB_SPAN; i++)
             if ((a->notes[i] != 0) != (b->notes[i] != 0)) {
                 float k0, k1;
-                frui_key_span(i, &k0, &k1);
+                frui_key_span(lo, i, &k0, &k1);
                 if (k0 - 8.f < x0) x0 = k0 - 8.f;    /* (a white key's neighbours' black keys overlap it) */
                 if (k1 + 8.f > x1) x1 = k1 + 8.f;
             }
@@ -298,6 +302,7 @@ int frp_gui_tick(frp_gui_t *g, double now)
         fx_last_note(g, i, m->p[fx_switch(i)]);
     m->tune = clampi(setting_get(g, FRP_UI_TUNE, g->loc_tune), -50, 50);
     m->fx_bypass = setting_get(g, FRP_UI_FX_BYPASS, g->loc_fx) != 0;
+    m->kb_oct = clampi(setting_get(g, FRP_UI_KB_OCT, g->loc_oct), FRUI_OCT_MIN, FRUI_OCT_MAX);
     m->midi_ch = setting_get(g, FRS_CHANNEL, g->loc_set[FRS_CHANNEL - FRS_CHANNEL]);
     m->vel_curve = setting_get(g, FRS_VEL, g->loc_set[FRS_VEL - FRS_CHANNEL]);
     m->fixed_vel = setting_get(g, FRS_FIXVEL, g->loc_set[FRS_FIXVEL - FRS_CHANNEL]);
@@ -561,6 +566,11 @@ static void button(frp_gui_t *g, int id)
         else { g->loc_fx = !m->fx_bypass; midi(g, 0xB0, 111, g->loc_fx ? 127 : 0); }
         m->fx_bypass = !m->fx_bypass;
         break;
+    case FRB_OCT_DOWN: case FRB_OCT_UP:              /* the keys by an octave (a held key's note-off still goes to
+                                                      * the note it played: drag_note) */
+        m->kb_oct = clampi(m->kb_oct + (id == FRB_OCT_UP ? 1 : -1), FRUI_OCT_MIN, FRUI_OCT_MAX);
+        setting_set(g, FRP_UI_KB_OCT, m->kb_oct);
+        break;
     case FRB_BPM_DOWN: case FRB_BPM_UP:
         if (m->tempo_src == 1) setting_set(g, FRS_BPM, clampi(bpm_step(m->bpm10, id == FRB_BPM_UP ? 1 : -1), BPM_LO, BPM_HI));
         break;
@@ -729,7 +739,7 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
             return;
         case FRW_BUTTON: button(g, w.id); return;
         case FRW_KEYS: {
-            int k = frui_key_at(x, y);
+            int k = frui_key_at(frui_kb_lo(m->kb_oct), x, y);
             if (k < 0) return;
             note(g, k, vel_at(y));
             g->drag = DR_KEYS; g->drag_note = k;
@@ -760,7 +770,7 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
             if (id == FRS_BPM) { if (v != m->bpm10) setting_set(g, FRS_BPM, v); }
             else if (v != frui_value(m, id)) set_value(g, id, v);
         } else if (g->drag == DR_KEYS) {
-            int k = frui_key_at(x, y);
+            int k = frui_key_at(frui_kb_lo(m->kb_oct), x, y);
             if (k != g->drag_note) {
                 note(g, g->drag_note, 0);
                 if (k >= 0) note(g, k, vel_at(y));

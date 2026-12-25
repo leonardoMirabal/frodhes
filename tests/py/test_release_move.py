@@ -195,6 +195,23 @@ def test_verify_expects_the_move_always(monkeypatch):
     assert "frodhes-module.tar.gz" in verify(base + mv, None, verify_only=True)
 
 
+def test_verify_only_stops_while_main_release_json_is_old(monkeypatch):
+    """1.0.0: step 10 never ran (the tag job was rerun, then only --verify-only) and the release passed as verified"""
+    good = f"[`frodhes.fwsc`]({rel.LATEST_DL})"
+    assets = ["frodhes-0.9.3.fwsc", "frodhes.fwsc", "frodhes-c1.fwsc", "frodhes-0.9.3-c1.fwsc", *rel.SMK_ASSETS,
+              *[rel.smk_versioned(n, "0.9.3") for n in rel.SMK_ASSETS], rel.LICENCE_ASSET, *rel.PLUGIN_ASSETS,
+              *(n.format(v="0.9.3") for n in rel.MPC_ASSETS), "frodhes-0.9.3-move.tar.gz", rel.MOVE_STABLE]
+    tagged = "https://github.com/leonardoMirabal/frodhes/releases/download/v0.9.3/frodhes.fwsc"
+    monkeypatch.setattr(rel, "resolve", lambda url: (tagged, "a" * 64))
+    r = rel.Release(rel.parse_args(["0.9.3", "--verify-only"]))
+    r.ver, r.sha, r.move_recorded = "0.9.3", None, None
+    monkeypatch.setattr(rel, "sh", trt.verify_shell(assets, good, main_json="0.9.2"))
+    with pytest.raises(rel.Stop, match=r"release.json names 0.9.2, not 0.9.3"):
+        r.s_verify()
+    monkeypatch.setattr(rel, "sh", trt.verify_shell(assets, good))
+    assert "main's release.json names 0.9.3" in r.s_verify()
+
+
 # ---- release.yml and tools/move_asset.sh ----
 
 def git(d, *a, **kw):

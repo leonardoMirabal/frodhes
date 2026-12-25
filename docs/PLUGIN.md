@@ -48,11 +48,11 @@ the FM-1.
 
 ## The window
 
-![The plugin's window: the VOICE knobs, two effect sections and a keyboard](manual/img/plugin/plugin-main.png?v=a6729600)
+![The plugin's window: the VOICE knobs, two effect sections and a keyboard](manual/img/plugin/plugin-main.png?v=aa00b75a)
 
 <p align="center">
-  <img src="manual/img/plugin/plugin-presets.png?v=6d4d2636" width="384" alt="PRESETS: every factory and user sound, grouped by instrument">
-  <img src="manual/img/plugin/plugin-save.png?v=96849c7d" width="384" alt="SAVE: the name field in place of the preset's name">
+  <img src="manual/img/plugin/plugin-presets.png?v=dd3d0daf" width="384" alt="PRESETS: every factory and user sound, grouped by instrument">
+  <img src="manual/img/plugin/plugin-save.png?v=e4f15111" width="384" alt="SAVE: the name field in place of the preset's name">
 </p>
 
 960 x 600 points by default, resizable at 16:10 from 720 x 450 to 1920 x 1200, drawn at the screen's pixel size
@@ -67,7 +67,8 @@ uncached draw.
 | Knobs | drag up / down (200 points for the whole range), Shift for ten times finer, the wheel, double-click the value text to type a value (Enter sets the value whose text is nearest the number, Esc or a click elsewhere leaves it), double-click the knob itself (or Command-click; Control-click on Windows and Linux) for the default, right-click (or Control-click on macOS) for MIDI LEARN, FORGET and DEFAULT VALUE |
 | Switches, menus, tabs | click; the wheel steps a switch or a menu. Click an effect's lamp on its tab (MOTOR, COMP, DRIVE and FILTER to REVERB) to switch the effect on or off; back on, it has the setting it had before (DRIVE at amount 0 comes on at 40). EQ's lamp only shows the EQ set away from flat |
 | Keyboard focus | click a control or Tab / Shift-Tab; the arrows step the value (Shift: by 10), Page Up / Down by 10, Home / End, Delete the default, Enter opens a menu, Esc closes a menu, SETTINGS or the focus. Other keys go to the host |
-| The keys | play notes (lower on the key: louder); held notes light up, the host's too |
+| The keys | five octaves, E1 to E6 at first (MIDI 60 is C4, as the C labels show); play notes (lower on the key: louder); held notes light up, the host's too |
+| OCT +, OCT − | beside the keys: move them up or down an octave, from E-1 to E4 as the lowest key; the name between the two shows the lowest key (amber while shifted). A key held while the octave changes still lets go of the note it played. The octave is saved with the project |
 | SUSTAIN, EFFECTS | latch the sustain (CC 64); bypass every effect (the app's FX button, CC 111). An effect that is off, and every effect under BYPASS, draws its knobs inactive (dimmed; they still answer) and its tab's lamp out; MOTOR, the instrument's own, is never bypassed |
 | The preset's name | PRESETS: every preset grouped by instrument (STAGE 77, SUITCASE, EARLY FELT, BELL DYNO, WHURLI, VIBES, MARIMBA), each group the factory presets then the user's, the one playing marked; a click loads one and leaves the sheet open, so the keys, SUSTAIN and EFFECTS try it at once; the wheel or the pager turns the pages of a long list; Esc, the close key or the preset's name close it. The arrows step through the presets as before |
 | SAVE | a name field in the preset box, the playing preset's name selected: type to replace it (capitals, up to 24 characters), Backspace / Delete edit, Enter (or SAVE again) saves the sound as a user preset of that name, Esc or a click elsewhere leaves it. REPLACE in the field: a user preset of that name exists and is overwritten. While the field is open the window keeps every key |
@@ -75,8 +76,8 @@ uncached draw.
 
 Every change goes to the host as a parameter change with a gesture (its undo and automation recording see one
 move per drag); host automation moves the knobs. The preset box, its arrows and UNDO, SAVE, the SETTINGS values,
-MIDI learn, TUNE, SUSTAIN and EFFECTS are the plugin core's own (`plugin/frp_ui_iface.h`): saved with the project,
-the same as the host's view and MIDI show. SAVE stores the sound as a user preset under the name typed in its field
+MIDI learn, TUNE, SUSTAIN, EFFECTS and the keys' octave are the plugin core's own (`plugin/frp_ui_iface.h`): saved
+with the project, the same as the host's view and MIDI show. SAVE stores the sound as a user preset under the name typed in its field
 (a factory sound saved under its own name becomes a user file of that name). The window's size is saved with the
 project once the window was resized, and the window reopens at it (a project from an older build opens at the size
 the window has).
@@ -90,7 +91,7 @@ the window has).
 | Presets | F01-F19 (the FM-1's), F20-F57 (the Move's variants) and F58-F61 (WHURLI, the FM-1's F20-F23), then the user's own, one file each (`*.frpreset`) in `~/Library/Application Support/Frodhes/Presets` (Linux `$XDG_DATA_HOME/frodhes/presets`, else `~/.local/share/frodhes/presets`; Windows `%APPDATA%\Frodhes\Presets`; `FRODHES_PRESET_DIR` overrides; the folders are made when the first preset is saved). In a sandboxed Audio Unit host the plugin uses the account's own folder when the sandbox lets it write there (the same presets as every other host), else the host's container (that host's presets only). The plugin-wide settings file has its place beside the presets (`settings.json`, `plugin/src/frp_paths.h`). Browse with wrap-around, UNDO as on the device. Program changes follow the FM-1's map, continued past F19 so that every factory preset can be reached: 0-15 F01-F16, 16-31 the first 16 user files (where there is none, the FM-1's own user bank: its starter sounds), 32-76 F17-F61 (32-34 are F17-F19 as on the FM-1; 35-76 reach F20-F61 by the same rule, the preset number plus 15, so the WHURLI presets F58-F61 are 73-76, where the FM-1 has them, as its F20-F23, at 35-38). 77-127 load nothing |
 | Settings | MIDI CHANNEL (ALL or 1-16), the velocity curve (MEDIUM as played, LIGHT, HEAVY: the device's TOUCH curves; FIXED with its velocity), program changes on / off, the tempo source (HOST: the DAW's tempo, 120 without one, a MIDI clock sent to the plugin still leads; INTERNAL: the BPM setting; MIDI CLOCK: an incoming clock, else the BPM setting), SYNC ALL (every tempo effect's SYNC at one division, also on every preset load), UPDATES (ON / OFF: the check for a newer release, below; the plugin's own, the same in every project). The sheet's title band shows VERSION, read only: a release's X.Y.Z, a developer build DEV and 4 hex digits of its commit, as the FM-1's MIDI page; when a newer release is out, an UPDATE / INSTALL X.Y.Z key before it |
 | MIDI learn | any knob (and TUNE, PRESET, SUSTAIN, BYPASS, VELOCITY RESPONSE) learns the next CC; a learned CC comes before the device's CC map; forget one or all; saved with the project |
-| State | the sound as the Move saves it (the 256-byte settings record and the sound it came from) plus the plugin's own keys (settings, learned CCs, SUSTAIN, EFFECTS BYPASS, the preset's name; version "pv" 3: "win", the window's size, once it was resized). A state without them (the first builds, a Move track) loads them as defaults (without "win": the window keeps its size); older builds ignore the keys they do not know; a broken or cut state is refused and changes nothing. The "engine" key is always written as HQ (an older build then loads the sound on its HQ engine) and never read: a state saved with ENGINE CLASSIC loads on HQ, 24 voices, and saves again as HQ |
+| State | the sound as the Move saves it (the 256-byte settings record and the sound it came from) plus the plugin's own keys (settings, learned CCs, SUSTAIN, EFFECTS BYPASS, the preset's name; version "pv" 3: "win", the window's size, once it was resized; "kboct", the keys' octave, once it was shifted). A state without them (the first builds, a Move track) loads them as defaults (without "win": the window keeps its size; without "kboct": the keys at E1 to E6); older builds ignore the keys they do not know; a broken or cut state is refused and changes nothing. The "engine" key is always written as HQ (an older build then loads the sound on its HQ engine) and never read: a state saved with ENGINE CLASSIC loads on HQ, 24 voices, and saves again as HQ |
 | Tempo | the tempo source above (the delay's and the LFOs' sync) |
 | Sample rates | the engine always runs at 44.1 kHz, the same integers as the FM-1. 44.1 kHz: its own samples. 88.2, 176.4 and 352.8 kHz: 2x half-band stages; 48, 96, 192 and 384 kHz: a 160/147 polyphase stage to 48 kHz, then 2x half-band stages (`plugin/src/frp_os.h`, linear phase). Flat to 20 kHz within 0.0001 dB; every image and alias of a tone up to 20 kHz at least 117 dB under it (`tools/plugin_os.py`: targets 0.05 dB and 100 dB). The engine's own top band (20 to 22.05 kHz) is rolled off by the first stage, as on any 44.1 kHz source. Any other rate from 1 to 1536 kHz: a windowed-sinc resampler (error under 1 LSB of 16 bits in the passband). The FM-1's own 48 kHz USB stream, bit for bit, is kept as a test mode (`FRODHES_PLUGIN_TEST=fm1`) |
 | Tail | reported to the host (CLAP tail; the VST3's tail samples and the Audio Unit's tail time follow), and the host is told when it changes: how long the sound can go on after the last event at the current settings, an upper bound measured per setting: the notes' release (under 2 s), the reverb by TYPE and DECAY (HALL up to 8 s, PLATE 7 s, INFINITE up to 59 s below SUSTAIN), the delay by FEEDBACK scaled by its TIME (a synced time counts as the longest), added up with a quarter more. INFINITE at SUSTAIN / FREEZE and the ANA / TAPE echoes that build up (FEEDBACK 115 / 114 and over) report an infinite tail. FX BYPASS: the notes' only |
@@ -115,7 +116,7 @@ SETTINGS shows the same key before VERSION:
 
 The plugin installs and replaces nothing: you run the installer.
 
-![A newer release downloaded: INSTALL 0.9.13 on the rail and in SETTINGS, before VERSION 0.9.12](manual/img/plugin/plugin-update.png?v=70aef450)
+![A newer release downloaded: INSTALL 0.9.13 on the rail and in SETTINGS, before VERSION 0.9.12](manual/img/plugin/plugin-update.png?v=d0e2d57c)
 
 | | |
 | --- | --- |

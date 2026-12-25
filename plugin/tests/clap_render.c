@@ -1152,6 +1152,38 @@ static int coretest(void)
         free(m3.b);
         printf("ok    the lamps' memory: kept by the instance, saved and loaded, an older or bad state loads with none\n");
     }
+    {   /* the keyboard's octave (version 7): kept by the instance, clamped to -2 .. +3, saved with the project only when
+         * shifted; a state without it (older, or never shifted) loads as 0 (E1 .. E6), a bad value as 0 too */
+        char old[4096], *pv;
+        mem_t m3 = { 0 };
+        CHECK(VT->version >= 7u && VT->kb_oct && VT->kb_oct_set, "the UI extension has kb_oct (version %u)", VT->version);
+        CHECK(VT->kb_oct(ca) == 0 && state_of(a, &m3) == 0 && !strstr(m3.b, "\"kboct\""),
+              "a new instance: octave 0, the state has no \"kboct\" key");
+        VT->kb_oct_set(ca, 9);
+        CHECK(VT->kb_oct(ca) == 3, "clamped to +3 (%d)", VT->kb_oct(ca));
+        VT->kb_oct_set(ca, -7);
+        CHECK(VT->kb_oct(ca) == -2, "clamped to -2 (%d)", VT->kb_oct(ca));
+        CHECK(state_of(a, &m3) == 0 && strstr(m3.b, "\"kboct\":\"-2\""), "saved with the state:\n%s", m3.b);
+        CHECK(state_load(b, m3.b) == 0 && VT->kb_oct(cb) == -2, "loaded in a second instance (%d)", VT->kb_oct(cb));
+        CHECK(state_of(b, &m2) == 0 && !strcmp(m3.b, m2.b), "the octave's state round trip:\n%s\n%s", m3.b, m2.b);
+        snprintf(old, sizeof old, "%s", m3.b);     /* a state from before: no "kboct" key */
+        pv = strstr(old, ",\"kboct\":\"");
+        {
+            char *e = strchr(pv + 10, '"') + 1;
+            memmove(pv, e, strlen(e) + 1);
+        }
+        CHECK(state_load(b, old) == 0 && VT->kb_oct(cb) == 0 && VT->param_get(cb, P_TONE_) == 100,
+              "an older state loads: the sound, octave 0 (%d)", VT->kb_oct(cb));
+        CHECK(state_of(b, &m2) == 0 && !strcmp(old, m2.b), "and saves as it was:\n%s\n%s", old, m2.b);
+        snprintf(old, sizeof old, "%s", m3.b);
+        pv = strstr(old, "\"kboct\":\"");
+        pv[9] = '5'; pv[10] = '5';                 /* "55" */
+        CHECK(state_load(b, old) == 0 && VT->kb_oct(cb) == 0, "an octave out of range loads as 0 (%d)", VT->kb_oct(cb));
+        VT->kb_oct_set(ca, 0);
+        CHECK(state_of(a, &m3) == 0 && !strstr(m3.b, "\"kboct\""), "back at 0: no key saved");
+        free(m3.b);
+        printf("ok    the keyboard's octave: kept by the instance, clamped, saved and loaded, an older or bad state loads as 0\n");
+    }
     b->destroy(b);
     /* the user preset seen by a new instance, deleted */
     CHECK((b = create()) != 0, "a third instance");

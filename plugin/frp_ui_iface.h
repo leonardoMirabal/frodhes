@@ -18,8 +18,8 @@
 #define FRP_UI_IFACE_H
 #include <stdint.h>
 
-#define FRP_UI_IFACE_VERSION 6   /* 3: voices_on (the HQ-only plugin, 24 voices); 4: preset_type, win_w, win_w_set;
-                                  * 5: version_text; 6: fx_last, fx_last_set */
+#define FRP_UI_IFACE_VERSION 7   /* 3: voices_on (the HQ-only plugin, 24 voices); 4: preset_type, win_w, win_w_set;
+                                  * 5: version_text; 6: fx_last, fx_last_set; 7: kb_oct, kb_oct_set */
 
 typedef struct frp_core frp_core;            /* one plugin instance */
 struct clap_plugin;
@@ -139,6 +139,10 @@ const char *frp_ui_version_text(void);              /* the window's VERSION: a r
  * after the window was closed and reopened too; saved with the project ("lamp"; a state without it: none seen) */
 int frp_ui_fx_last(const frp_core *c, int tab);      /* 0..255; 0 for none or a tab out of range */
 void frp_ui_fx_last_set(frp_core *c, int tab, int v);
+/* ---- (version 7) the on-screen keyboard's octave shift: -2 .. +3 (0: E1 .. E6, the default; each step 12 semitones),
+ * kept by the instance so it outlives the window; saved with the project ("kboct"; a state without it: 0) */
+int frp_ui_kb_oct(const frp_core *c);
+void frp_ui_kb_oct_set(frp_core *c, int oct);        /* clamped to -2 .. +3 */
 
 /* ---- (version 2) the same functions as a CLAP extension, for out-of-process callers (the headless test host,
  * plugin/tests/clap_render.c --coretest): plugin->get_extension(plugin, FRP_UI_EXT_ID) returns a const frp_ui_vtable *.
@@ -194,5 +198,8 @@ typedef struct frp_ui_vtable {
     /* version 6 */
     int (*fx_last)(const frp_core *c, int tab);
     void (*fx_last_set)(frp_core *c, int tab, int v);
+    /* version 7 */
+    int (*kb_oct)(const frp_core *c);
+    void (*kb_oct_set)(frp_core *c, int oct);
 } frp_ui_vtable;
 #endif
