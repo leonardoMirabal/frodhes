@@ -232,6 +232,18 @@ def out(cmd, **kw):
     return sh(cmd, quiet=True, **kw)[1].strip()
 
 
+def jload(txt):
+    """the JSON value in a gh command's output: sh merges stderr, where gh may add hint lines (\"hint: if you need
+    to wait for the checks ...\") before or after the value (1.0.1's step 10 stopped on one)"""
+    txt = txt or ""
+    for m in re.finditer(r"^[\[{]", txt, re.M):
+        try:
+            return json.JSONDecoder().raw_decode(txt, m.start())[0]
+        except ValueError:
+            continue
+    return json.loads(txt)
+
+
 LOCAL_PATH = re.compile(r"(?<![\w.~-])/(?:Users|home|private|tmp|var|Volumes)/[^\s'\"`)\],;]*")
 
 
@@ -857,7 +869,7 @@ class Release:
     def s_verify(self):
         tag = "v" + self.ver
         versioned = f"frodhes-{self.ver}.fwsc"
-        r = json.loads(out(["gh", "release", "view", tag, "-R", REPO, "--json", "assets,url,isDraft"]))
+        r = jload(out(["gh", "release", "view", tag, "-R", REPO, "--json", "assets,url,isDraft"]))
         names = [x["name"] for x in r["assets"]]
         move_names = (MOVE_VERSIONED.format(v=self.ver), MOVE_STABLE)
         # the Move package: expected when the release commit records it (or this run tested it); with --verify-only,
@@ -905,7 +917,7 @@ class Release:
         sh(["git", "fetch", "-q", "origin", "main"])
         code, txt = sh(["git", "show", f"origin/main:{RELEASE_JSON}"], check=False, quiet=True)
         try:
-            return json.loads(txt) if not code else None
+            return jload(txt) if not code else None
         except ValueError:
             return None
 
@@ -913,7 +925,7 @@ class Release:
     def s_release_json(self):
         """main's release.json names this version (Schwung Manager's update check), through a PR when needed"""
         tag, branch = "v" + self.ver, f"release-json-{self.ver}"
-        r = json.loads(out(["gh", "release", "view", tag, "-R", REPO, "--json", "assets"]))
+        r = jload(out(["gh", "release", "view", tag, "-R", REPO, "--json", "assets"]))
         names = [x["name"] for x in r["assets"]]
         if MOVE_STABLE not in names:
             return (f"{tag} carries no Move package ({MOVE_STABLE}): {RELEASE_JSON} left as it is (Schwung Manager "
@@ -1302,7 +1314,7 @@ def same_tree_run(workflow, sha, limit=50, max_commits=20):
     code, txt = sh(["gh", "run", "list", "-R", REPO, "--workflow", workflow, "--status", "success", "-L", str(limit),
                     "--json", "databaseId,headSha,headBranch,status,conclusion,event"], check=False, quiet=True)
     try:
-        rows = json.loads(txt or "[]") if not code else []
+        rows = jload(txt or "[]") if not code else []
     except ValueError:
         rows = []
     seen = set()
@@ -1318,7 +1330,7 @@ def same_tree_run(workflow, sha, limit=50, max_commits=20):
         rid = str(r["databaseId"])
         code, txt = sh(["gh", "run", "view", rid, "-R", REPO, "--json", "conclusion,jobs,url"], check=False, quiet=True)
         try:
-            v = json.loads(txt) if not code else None
+            v = jload(txt) if not code else None
         except ValueError:
             v = None
         jobs = [(j.get("name"), j.get("conclusion")) for j in (v or {}).get("jobs", [])]
@@ -1374,7 +1386,7 @@ def wait_run(workflow, sha, appear_s=300, ok=("success",), need=()):
                 and out(["git", "rev-parse", "origin/main"]) == sha):
             sh(["gh", "workflow", "run", workflow, "-R", REPO, "--ref", "main"])
             dispatched = True
-        rows = json.loads(out(["gh", "run", "list", "-R", REPO, "--workflow", workflow, "--commit", sha,
+        rows = jload(out(["gh", "run", "list", "-R", REPO, "--workflow", workflow, "--commit", sha,
                                "--json", "databaseId,headSha,status,conclusion,event"]) or "[]")
         rows = [r for r in rows if r["headSha"] == sha]
         if rows:
@@ -1386,7 +1398,7 @@ def wait_run(workflow, sha, appear_s=300, ok=("success",), need=()):
     rid = str(run["databaseId"])
     code, _ = sh(["gh", "run", "watch", rid, "-R", REPO, "--exit-status", "--interval", "20"], check=False,
                  timeout=7200)
-    v = json.loads(out(["gh", "run", "view", rid, "-R", REPO, "--json", "conclusion,jobs,url"]))
+    v = jload(out(["gh", "run", "view", rid, "-R", REPO, "--json", "conclusion,jobs,url"]))
     jobs = [(j["name"], j["conclusion"]) for j in v["jobs"]]
     if code or v["conclusion"] != "success" or any(c not in ok for _, c in jobs) or not jobs_green(jobs, need, ok):
         _, logs = sh(["gh", "run", "view", rid, "-R", REPO, "--log-failed"], check=False, quiet=True)

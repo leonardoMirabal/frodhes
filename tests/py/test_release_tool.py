@@ -1140,3 +1140,13 @@ def test_pr_url_taken_from_gh_output():
     printed = ("https://github.com/leonardoMirabal/frodhes/pull/85\n"
                "  - See `gh event listen --help` for other event types.")
     assert re.search(r"https://github\.com/\S+/pull/\d+", printed).group(0).endswith("/pull/85")
+
+
+def test_jload_skips_gh_hint_lines():
+    """gh may print a hint on stderr (merged by sh) around the JSON value: 1.0.1's step 10 stopped on it"""
+    hint = ("hint: if you need to wait for the checks of this pull request to finish before continuing, use this:\n"
+            "    gh event listen --resource https://github.com/o/r/pull/1 --event x\n"
+            "  - It prints the first event as a JSON line on stdout and exits.\n")
+    assert rel.jload(hint + '{"conclusion": "success", "jobs": []}\n') == {"conclusion": "success", "jobs": []}
+    assert rel.jload('[{"databaseId": 1}]\n' + hint) == [{"databaseId": 1}]
+    assert rel.jload("[]") == []
