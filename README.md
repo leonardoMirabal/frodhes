@@ -188,7 +188,7 @@ large knobs, or the desktop plugin's window. Get it on the
 
 <p align="center">
   <img src="docs/manual/img/ios/iphone-pages.png?v=eaa11bba" width="384" alt="Frodhes on an iPhone: the VOICE page above, the keys below">
-  <img src="docs/manual/img/ios/ipad-classic.png?v=450c62a4" width="288" alt="Frodhes on an iPad: the classic window above, the keyboard strip below">
+  <img src="docs/manual/img/ios/ipad-classic.png?v=8ea0c3ef" width="288" alt="Frodhes on an iPad: the classic window above, the keyboard strip below">
 </p>
 
 ## Manual
