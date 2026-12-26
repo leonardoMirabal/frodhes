@@ -571,9 +571,17 @@ def pickup_drive(p, spec_keys, fams):
     sk = c.get("level_smooth_keys", 0)
     if sk:
         rel = lv - lv[:, -1:]
+        if os.environ.get("GEN_DUMP_REL"):               # the unswung laws, for smooth_rel_ref (study tool)
+            json.dump({str(s["midi"]): [float(x) for x in r] for s, r in zip(spec_keys, rel)},
+                      open(os.environ["GEN_DUMP_REL"], "w"))
+        rin = rel.copy()
+        ref = c.get("smooth_rel_ref") or {}
+        for k, spec in enumerate(spec_keys):             # voice_swing's keys enter their neighbours' smoothing with
+            if "swing_db" in spec and str(spec["midi"]) in ref:   # their unswung law: the keys above stay as they were
+                rin[k] = ref[str(spec["midi"])]
         ks = np.arange(nk)
         wt = np.exp(-0.5 * ((ks[:, None] - ks[None, :]) / sk) ** 2)
-        sm = (wt @ rel) / wt.sum(axis=1, keepdims=True)
+        sm = (wt @ rin) / wt.sum(axis=1, keepdims=True)
         corr = sm - rel
         print("pickup drive: level smoothing worst %.2f dB" % float(np.abs(corr).max()), file=sys.stderr)
         for k, spec in enumerate(spec_keys):
@@ -640,7 +648,8 @@ def voice_swing(p, spec_keys, fams):
             m["b"] *= g
         assert max(abs(m["b"]) for m in spec["modes"]) * Q30 < 2 ** 31 - 1, spec["midi"]
         spec["off"] = float(o)
-        spec["h1_law"] = [float(x) for x in law - law[-1]]
+        if p["voicing"].get("swing_h1_law", 1):          # 0: the level law follows the swung pickup (its H1 compresses)
+            spec["h1_law"] = [float(x) for x in law - law[-1]]
         spec["swing_db"] = float(d)
     print("swing: keys %d..%d, %+.1f..%+.1f dB, offsets %.3f..%.3f gap" % (
         sel[0][0] + KEY_LO, sel[-1][0] + KEY_LO, min(d for _, d, _ in sel), max(d for _, d, _ in sel),
@@ -918,6 +927,24 @@ def build(repin=False):
     cap = min(1.0, float(np.percentile(g_cap * 10 ** (3 / 20) / g_raw, 10)))
     print("gain: target %.1f dBFS, global peak cap %.2f dB" % (p["gain_target_dbfs"], 20 * math.log10(cap)), file=sys.stderr)
     g_s = g_raw * cap
+    lref = p.get("gain_loud_ref") or {}                 # voice_swing's keys: today's loudness (cb_loud, 50..300 ms) at
+    if lref or os.environ.get("GEN_DUMP_LOUD"):          # every velocity anchor, matched through the gain law and the
+        import cb_loud                                   # key's gain: a swung pickup's partials carry the level, so
+        ya = [gm.render_batch(spec_keys, fams, [v] * len(spec_keys), 0.3) for v in V_ANCH]   # RMS alone misplays it
+        lo = {}
+        for k, spec in enumerate(spec_keys):
+            bs = [cb_loud.bands(ya[a][k][2205:13230] * g_s[k] / 32768.0) for a in range(len(V_ANCH))]
+            lo[str(spec["midi"])] = [cb_loud.loud(b) for b in bs]
+            t = lref.get(str(spec["midi"])) if "swing_db" in spec else None
+            if t:
+                d = [cb_loud.match_db(bs[a], t[a]) if V_ANCH[a] >= 24 else None for a in range(len(V_ANCH))]
+                d = [x if x is not None else d[V_ANCH.index(24)] for x in d]
+                dm = max(d)
+                spec["pulse"]["pgf"] = [max(1, min(65535, int(round(q * 10 ** ((x - dm) / 20)))))
+                                        for q, x in zip(spec["pulse"]["pgf"], d)]
+                g_s[k] *= 10 ** (dm / 20)
+        if os.environ.get("GEN_DUMP_LOUD"):
+            json.dump(lo, open(os.environ["GEN_DUMP_LOUD"], "w"))
     g_s = np.minimum(g_s, (2 ** 31 - 1) / Q16)         # Q16 in int32
     if "pickup_drive" in p:
         # the velocity method MAP (rhodes.c rh_vm_level) plays the engine without the drive: the force gains / bsc,
@@ -1101,6 +1128,8 @@ def emit(spec, fam_tabs):
         w("};")
     if p["voicing"].get("hd_bass"):                  # rhodes.c RH_HD_BASS: the low register's offset follows V1 (sustain)
         w("#define RH_HD_BASS %d" % int(p["voicing"]["hd_bass"]))
+    if p["voicing"].get("hd_keys"):                  # rhodes.c RH_HD_KLO / RH_HD_KFULL: the glide's low-register taper
+        w("#define RH_HD_KLO %du\n#define RH_HD_KFULL %du" % tuple(p["voicing"]["hd_keys"]))
     tn = p["tone"]           # the TONE knob's upper half and the offset cap (params.json "tone"; params.c P_TONE)
     w("#define RH_TONE_UP %d   /* Q25 gap per TONE step above 64 */" % int(round(tn["up_gap"] * Q25 / 63)))
     w("#define RH_OFF_MAX (%d) /* Q25 gap: no voice's pickup offset goes nearer the pole axis (out of the ROM window) */" % rom_safe(int(round(tn["off_max_gap"] * Q25))))
