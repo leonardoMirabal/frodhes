@@ -244,6 +244,25 @@ def jload(txt):
     return json.loads(txt)
 
 
+# a change to the shared window (plugin/ui: the desktop plugin and the iPhone/iPad classic window) shows in both
+# manuals' pictures: 1.0.1 shipped with the iOS manual still showing the keys before the change
+UI_PICTURES = (("plugin/ui/", ("docs/manual/img/plugin/", "docs/manual/img/ios/")),)
+
+
+def pictures_problem(changed):
+    """a problem line when a release changes the shared window's code but not every manual's pictures, else None"""
+    bad = []
+    for src, dirs in UI_PICTURES:
+        code = [f for f in changed if f.startswith(src) and not f.startswith(src + "tools/") and f.endswith((".c", ".h"))]
+        if not code:
+            continue
+        for d in dirs:
+            if not any(f.startswith(d) for f in changed):
+                bad.append(f"{d} (the code: {', '.join(code[:3])}{' ...' if len(code) > 3 else ''})")
+    return ("the shared window's code changed but these manuals' pictures did not: " + "; ".join(bad) +
+            " (desktop: tools/manual_shots.py; iPhone/iPad: the Simulator, the same shots as before)") if bad else None
+
+
 LOCAL_PATH = re.compile(r"(?<![\w.~-])/(?:Users|home|private|tmp|var|Volumes)/[^\s'\"`)\],;]*")
 
 
@@ -678,6 +697,13 @@ class Release:
         ev.append(f"doc_links: {' / '.join(doc_links.DOCS)}, {len(problems)} problem(s) (every picture's ?v= its "
                   "file's hash, no version named)")
         problems = [f"{p} (tools/doc_links.py --fix, or tools/manual_shots.py)" for p in problems]
+        if self.prev:
+            code, o = sh(["git", "diff", "--name-only", f"{self.prev}..HEAD"], check=False, quiet=True)
+            pic = pictures_problem(o.split()) if not code else None
+            ev.append(f"the manuals' pictures against the shared window's code since {self.prev}: "
+                      f"{'PROBLEM' if pic else 'ok'}")
+            if pic:
+                problems.append(pic)
         _, o = sh([PY, "tools/pytest_run.py", "-q", "--", "tests/py/test_docs_vs_code.py", "tests/py/test_doc_links.py",
                    "tests/py/test_changes.py", "tests/py/test_manual_shots.py"])
         ev.append(f"test_docs_vs_code, test_doc_links, test_changes, test_manual_shots: {tail(o, 1)}")

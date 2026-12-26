@@ -8,7 +8,7 @@ instrument. Every note is computed live from a physical model of the instrument:
 This manual covers what is different on iPhone and iPad: the app, its two layouts, touch, the Audio Unit, MIDI and
 presets. It also describes each instrument and effect in short.
 
-![Frodhes on an iPhone: the VOICE page above, the keys below](manual/img/ios/iphone-pages.png)
+![Frodhes on an iPhone: the VOICE page above, the keys below](manual/img/ios/iphone-pages.png?v=eaa11bba)
 
 ## Contents
 
@@ -64,7 +64,7 @@ classic window](#the-classic-window)).
 
 The app's screen has two parts: the instrument window above, and a keyboard strip below.
 
-![The iPad in portrait: the classic window above, the keyboard strip below](manual/img/ios/ipad-classic.png)
+![The iPad in portrait: the classic window above, the keyboard strip below](manual/img/ios/ipad-classic.png?v=8ea0c3ef)
 
 ### The keyboard strip
 
@@ -82,8 +82,8 @@ The app's screen has two parts: the instrument window above, and a keyboard stri
 - **Lit keys**: a key lights amber while its note plays, also when the note comes from a MIDI keyboard.
 - The strip shows more keys on a wider screen. It remembers its octave and whether the keys are hidden.
 
-![The keys hidden: the instrument window takes the whole screen](manual/img/ios/iphone-keys-folded.png)
-![Three notes from a MIDI keyboard: their keys light amber](manual/img/ios/iphone-playing.png)
+![The keys hidden: the instrument window takes the whole screen](manual/img/ios/iphone-keys-folded.png?v=9ead73b3)
+![Three notes from a MIDI keyboard: their keys light amber](manual/img/ios/iphone-playing.png?v=bf6ab43b)
 
 The app keeps the screen awake while it is in front.
 
@@ -91,8 +91,8 @@ The app keeps the screen awake while it is in front.
 
 Touch the gear on the keyboard strip. Touch **DONE**, or outside the panel, to close it.
 
-![SETUP on an iPhone](manual/img/ios/iphone-setup.png)
-![SETUP on an iPad: one column](manual/img/ios/ipad-setup.png)
+![SETUP on an iPhone](manual/img/ios/iphone-setup.png?v=dd38cf48)
+![SETUP on an iPad: one column](manual/img/ios/ipad-setup.png?v=2fd0c256)
 
 | Row | What it does |
 | --- | --- |
@@ -108,8 +108,8 @@ Touch the gear on the keyboard strip. Touch **DONE**, or outside the panel, to c
 The line at the bottom shows how many MIDI sources the app hears, the audio (the sample rate, the buffer and its time
 in ms) and the version.
 
-![TEMPO held: the value large, FINE x4](manual/img/ios/setup-tempo.png)
-![AUDIO BUFFER: its list](manual/img/ios/setup-buffer-list.png)
+![TEMPO held: the value large, FINE x4](manual/img/ios/setup-tempo.png?v=2adfd606)
+![AUDIO BUFFER: its list](manual/img/ios/setup-buffer-list.png?v=b7a6b10c)
 
 The audio hardware decides the final buffer. With some USB audio interfaces the system keeps a larger buffer than
 the one you choose. The bottom line of SETUP always shows the real one.
@@ -129,7 +129,8 @@ If Frodhes is not in the list, open the Frodhes app once, then close your music 
 ### What the Audio Unit does
 
 - **Its window** is the same as in the app, without the keyboard strip: the pages or the classic window. It fills
-  the space your music app gives it. A double tap on the FRODHES wordmark switches the layout ([The two
+  the space your music app gives it: the classic window keeps its 16:10 shape, centred, at the largest size that
+  fits (on a wide, short window, drag its corner taller for a bigger window). A double tap on the FRODHES wordmark switches the layout ([The two
   layouts](#the-two-layouts)).
 - **Parameters**: your music app sees every control as a parameter, with the same names. It can record your moves
   and play them back as automation.
@@ -158,9 +159,9 @@ To switch:
 
 The choice holds for every Frodhes window on the device, the app's and the Audio Unit's.
 
-![The PAGES layout on an iPad in portrait: both VOICE panels at once](manual/img/ios/ipad-pages.png)
-![The CLASSIC layout on an iPhone: the whole window, small](manual/img/ios/iphone-classic.png)
-![The PAGES layout in Slide Over: one panel at a time, the page keys shortened](manual/img/ios/ipad-slideover.png)
+![The PAGES layout on an iPad in portrait: both VOICE panels at once](manual/img/ios/ipad-pages.png?v=ca6479e1)
+![The CLASSIC layout on an iPhone: the whole window, small](manual/img/ios/iphone-classic.png?v=60b216f4)
+![The PAGES layout in Slide Over: one panel at a time, the page keys shortened](manual/img/ios/ipad-slideover.png?v=73b3d316)
 
 The classic window keeps its shape, so on an iPhone it is small. Use the PAGES layout on a phone.
 
@@ -184,15 +185,15 @@ The classic window keeps its shape, so on an iPhone it is small. Use the PAGES l
 | **Tap the preset's name** | Opens the preset list; slide along it to step through the presets |
 | **Double tap the FRODHES wordmark** | Switches to the classic window |
 
-![A knob held, the finger moved away from it: the value large, FINE x16](manual/img/ios/knob-fine.png)
-![A control held: its MIDI learn list](manual/img/ios/learn-list.png)
+![A knob held, the finger moved away from it: the value large, FINE x16](manual/img/ios/knob-fine.png?v=e26f877a)
+![A control held: its MIDI learn list](manual/img/ios/learn-list.png?v=e94db4b3)
 
 Every control is at least 44 points and every text at least 13 points, on every screen.
 
 **In a list**, tap a value to choose it; the list closes. When the list has more than one page, the arrows at its
 bottom turn the pages. Tap outside the list to close it without a change.
 
-![A list: the delay's SYNC values](manual/img/ios/list-menu.png)
+![A list: the delay's SYNC values](manual/img/ios/list-menu.png?v=76ccd01b)
 
 ### The classic window
 
@@ -208,6 +209,7 @@ The classic window takes one finger at a time.
 | **Tap** a switch, a menu, a tab or a button | As on the desktop: a menu opens its list, a tab shows its section |
 | **Tap an effect's lamp** on its tab | Switches that effect on or off |
 | **The keys** at the bottom of the window | Play one note at a time (lower on the key is louder). The keyboard strip of the app plays chords |
+| **OCT −** / **OCT +** beside the keys | Move the window's keys down or up an octave |
 
 ## The pages
 
@@ -233,14 +235,14 @@ key's pages and panels (`VOICE 1 / 4`).
 The VOICE knobs have two names: the first is the electric piano's, the second the vibraphone's and the marimba's
 (TONE on an electric piano is STRIKE on VIBES). A lamp in a panel's header is lit while that effect is on.
 
-![VOICE](manual/img/ios/page-voice.png)
-![PLAY: the instrument, the preset, SUSTAIN and EFFECTS BYPASS](manual/img/ios/page-play.png)
-![COMP EQ](manual/img/ios/page-comp-eq.png)
-![DRIVE and the vibraphone's MOTOR](manual/img/ios/page-drive.png)
-![FILTER and its LFO](manual/img/ios/page-filter.png)
-![MOD: tremolo or wah, and the phaser](manual/img/ios/page-mod.png)
-![DELAY: the chorus and the delay](manual/img/ios/page-delay.png)
-![REVERB and the room](manual/img/ios/page-reverb.png)
+![VOICE](manual/img/ios/page-voice.png?v=acf270ef)
+![PLAY: the instrument, the preset, SUSTAIN and EFFECTS BYPASS](manual/img/ios/page-play.png?v=5f4c95e5)
+![COMP EQ](manual/img/ios/page-comp-eq.png?v=5d67cfd0)
+![DRIVE and the vibraphone's MOTOR](manual/img/ios/page-drive.png?v=f1de468b)
+![FILTER and its LFO](manual/img/ios/page-filter.png?v=4d377ebb)
+![MOD: tremolo or wah, and the phaser](manual/img/ios/page-mod.png?v=c86fd68e)
+![DELAY: the chorus and the delay](manual/img/ios/page-delay.png?v=218542a3)
+![REVERB and the room](manual/img/ios/page-reverb.png?v=d5bf2798)
 
 (The page pictures show an iPad in landscape with every control at its default.)
 
@@ -257,7 +259,9 @@ The classic window is the desktop plugin's window, the same on every screen size
   DELAY and REVERB on the right. Tap a tab to show that effect; tap its lamp to switch it on or off.
 - **SUSTAIN** latches the sustain. **EFFECTS** bypasses every effect but the compressor, to compare the bare
   instrument with your sound.
-- **The keys** play one note at a time.
+- **The keys** play one note at a time, from E1 to E6. **OCT −** and **OCT +** beside them move the keys down or up
+  an octave (the lowest key from E-1 to E4); the lowest key's name shows between them. The octave is kept with the
+  app, and with your project in an Audio Unit.
 
 **SETTINGS** (the gear) holds:
 
@@ -357,7 +361,7 @@ There are 61 factory presets and your own user presets.
 - **F58-F61**: REED, REED GROWL, REED TREM and REED SOFT, the reed piano.
 - **Your presets** come after them.
 
-![The preset list: 61 factory presets over four pages](manual/img/ios/list-presets.png)
+![The preset list: 61 factory presets over four pages](manual/img/ios/list-presets.png?v=018b4d53)
 
 **To load a preset**: tap the arrows beside the preset's name, or tap the name for the list and tap a preset. In the
 Audio Unit your music app's preset menu loads them too, and so does a MIDI program change.

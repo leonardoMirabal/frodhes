@@ -1150,3 +1150,13 @@ def test_jload_skips_gh_hint_lines():
     assert rel.jload(hint + '{"conclusion": "success", "jobs": []}\n') == {"conclusion": "success", "jobs": []}
     assert rel.jload('[{"databaseId": 1}]\n' + hint) == [{"databaseId": 1}]
     assert rel.jload("[]") == []
+
+
+def test_pictures_problem_needs_both_manuals_when_the_shared_window_changes():
+    """1.0.1 changed plugin/ui (the keys) and shipped the iOS manual's old pictures: step 5 stops on that now"""
+    ui = ["plugin/ui/frui.c", "docs/manual/img/plugin/plugin-main.png"]
+    p = rel.pictures_problem(ui)
+    assert p and "docs/manual/img/ios/" in p and "docs/manual/img/plugin/" not in p.split("did not:")[1].split("(the")[0]
+    assert rel.pictures_problem(ui + ["docs/manual/img/ios/ipad-classic.png"]) is None
+    assert rel.pictures_problem(["plugin/ui/tools/frui_render.c", "README.md"]) is None
+    assert rel.pictures_problem(["src/rhodes.c"]) is None
