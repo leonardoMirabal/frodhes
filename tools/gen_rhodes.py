@@ -696,6 +696,10 @@ def type_level_keys(p, spec_keys, fams):
             fv = 1.0 if gr == 1 or d == 0 else r1 / (gs(min(of + d / gr, cap / gr), Rf) / gs(of, Rf))
             m = rms(b) / rms(a) / bk
             s["tfg"][t] = float(r1 / (m * fv))
+    tc = p.get("pickup_drive", {}).get("type_loud_corr") or {}   # the host engine's measured per-TYPE residual (dB)
+    for s in sel:
+        for t in range(4):
+            s["tfg"][t] *= 10 ** (tc.get(str(t), {}).get(str(s["midi"]), 0.0) / 20)
     w = [s["tfg"] for s in sel]
     print("type levels per key: %d keys, x %.2f .. %.2f dB" % (len(sel), 20 * math.log10(min(min(x) for x in w)),
                                                               20 * math.log10(max(max(x) for x in w))), file=sys.stderr)
@@ -939,6 +943,9 @@ def build(repin=False):
             if t:
                 d = [cb_loud.match_db(bs[a], t[a]) if V_ANCH[a] >= 24 else None for a in range(len(V_ANCH))]
                 d = [x if x is not None else d[V_ANCH.index(24)] for x in d]
+                fc = (p.get("pickup_drive", {}).get("loud_corr") or {}).get(str(spec["midi"]))
+                if fc:                                   # the host engine's measured residual (every tine TYPE's
+                    d = [x + y for x, y in zip(d, fc)]   # mean shape, dB per anchor)
                 dm = max(d)
                 spec["pulse"]["pgf"] = [max(1, min(65535, int(round(q * 10 ** ((x - dm) / 20)))))
                                         for q, x in zip(spec["pulse"]["pgf"], d)]
