@@ -1220,14 +1220,48 @@ static inline __attribute__((always_inline)) uint32_t rh_hd_isqrt(uint32_t n)   
     }
     return r;
 }
+#ifndef RH_HD_BASS
+#define RH_HD_BASS 0                           /* (rhodes_tables.h, params voicing.hd_bass) */
+#endif
+#if RH_HD_BASS
+/* RH_HD_BASS 1, the low register's sustain: on keys up to RH_HD_KLO every strike's rest offset follows V1's amplitude
+ * toward the pole axis (tapered into the velocity glide above over RH_HD_KLO..RH_HD_KFULL). The pickup's 2nd harmonic
+ * over the fundamental is ~ swing / offset, so as V1 rings down the ratio holds instead of falling at V1's own dB rate
+ * (H2 at twice it, H3 three times: the part of a bass note that is heard faded within 2-3 s while the fundamental rang
+ * on). The glide ends at a quarter of the strike's offset (the gain follows the slope, at most x4 in rh_hd_step) and
+ * runs at 4/3 of V1's amplitude rate, so it starts exactly at that rate; DECAY scales it as it scales V1 */
+#define RH_HD_RB (64 * RH_HD_SUBS)              /* x d / 3: 4/3 of V1's amplitude rate (d / 2 a sample) per step */
+#endif
 static void rh_hd_target(rh_voice_t *v, uint32_t n, uint32_t vel)   /* the glide's end and lags for a strike */
 {
     int32_t w, r, a1;
+#if RH_HD_BASS
+    int32_t lo = n <= RH_HD_KLO ? 32768 : n >= RH_HD_KFULL ? 0
+               : (int32_t)(RH_HD_KFULL - n) * 32768 / (int32_t)(RH_HD_KFULL - RH_HD_KLO);   /* the bass's weight, Q15 */
+    r = n <= 69u ? 32768 : n >= 72u ? 0 : (int32_t)(72u - n) * 32768 / 3;          /* the register, Q15 */
+#else
     r = n <= RH_HD_KLO ? 0 : n < RH_HD_KFULL ? (int32_t)(n - RH_HD_KLO) * 32768 / (int32_t)(RH_HD_KFULL - RH_HD_KLO)
       : n <= 69u ? 32768 : n >= 72u ? 0 : (int32_t)(72u - n) * 32768 / 3;          /* the register, Q15 */
+#endif
     w = vel <= 40u ? 0 : vel >= 110u ? 32768 : ((int32_t)vel - 40) * 32768 / 70;  /* soft 0 .. hard 1, Q15 */
     a1 = v->k->m[RH_V1].d * RH_HD_RS;           /* d < 2^17 at every key: no overflow */
     if (a1 > Q30 / 64) a1 = Q30 / 64;
+#if RH_HD_BASS
+    if (lo) {
+        uint32_t sh = RH_FAM_SH[v->k->fam];
+        int32_t ab = (int32_t)((((int64_t)v->k->m[RH_V1].d * RH_HD_RB / 3) * rh_k_decay) >> 16);
+        int32_t ds = (int32_t)(((int64_t)(RH_HD_DS >> sh) * (32768 - lo) + (int64_t)(-(v->off - (v->off >> 2))) * lo) >> 15);
+        if (ab > Q30 / 64) ab = Q30 / 64;
+        w = (int32_t)(((int64_t)w * (32768 - lo)) >> 15);
+        a1 = (int32_t)(((int64_t)a1 * (32768 - lo) + (int64_t)ab * lo) >> 15);
+        v->hd_d = (int32_t)(((((int64_t)ds * (32768 - w) + (int64_t)(RH_HD_DH >> sh) * w) >> 15) * r) >> 15);
+        v->hd_a1 = (int32_t)(((int64_t)a1 * (32768 - w) + (int64_t)RH_HD_AH * w) >> 15);
+        v->hd_a2 = (int32_t)(((int64_t)Q30 * (32768 - w) + (int64_t)RH_HD_AH * w) >> 15);
+        v->hd_w = RH_HD_WAIT;
+        v->hd_n = v->hd_d ? RH_HD_STEPS : 0;
+        return;
+    }
+#endif
     v->hd_d = (int32_t)(((((int64_t)RH_HD_DS * (32768 - w) + (int64_t)RH_HD_DH * w) >> 15) * r) >> 15)
               >> RH_FAM_SH[v->k->fam];
     v->hd_a1 = (int32_t)(((int64_t)a1 * (32768 - w) + (int64_t)RH_HD_AH * w) >> 15);

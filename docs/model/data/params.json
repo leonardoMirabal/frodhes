@@ -169,7 +169,6 @@
   "hi": 0.5
  },
  "pickup": {
-  "off_gap_points": [[21, -1.6], [32, -1.6], [33, -0.7], [48, -0.7], [56, -0.55], [64, -0.3]],
   "_doc": "pole radius / gap per family; family 0 = 1/16 inch gap, family 1 = 1/32 inch gap. Family 1: R = 1 gap (R03 code geometry: a 1 mm pole radius at a ~1 mm gap). Family 0 has the same pole piece at twice the gap (gap_rel 2), so in its own gap units R is half (0.5) and every vertical offset (off_gap, TYPE, TONE, the cap) is halved (geometry, no recording; S8). R = 2 gave a non-monotonic velocity response (2026-10-15 test).",
   "R": [
    0.5,
@@ -336,7 +335,7 @@
   "_doc_target": "the level curve (dB re v = 104 at the V_ANCH velocities) each key's RH_PAMP trim aims at, one row per iteration: frozen at the median curve of the 0.9.5 tables (2026-10-24), so a change to some keys (the top-key fix, the per-key jitter) no longer moves every other key through the median. Remove it to recompute the median of all keys (gen_rhodes prints it)."
  },
  "voicing": {
-  "swing_db_points": [[21, 21.0], [32, 21.0], [33, 16.0], [40, 15.0], [45, 12.0], [52, 8.0], [57, 4.0], [62, 1.0], [64, 0.0]],
+  "hd_bass": 1,
   "kap_a127_ref": [0.05036768150619406, 0.05101942904885624, 0.051078953357192695, 0.0527338405241596, 0.05293300427807385, 0.05238301248642622, 0.05363760359147405, 0.055430995502752725, 0.05649914025900912, 0.0576135248202793, 0.05887946259248342, 0.05838106994154501, 0.09906738688965377, 0.10281400956747719, 0.1049401627530865, 0.10720004229839897, 0.11102489295332263, 0.11283167500369894, 0.11703174012621348, 0.1163411637169008, 0.12021508858639926, 0.12699038359889855, 0.1326461532623429, 0.14156694716595114, 0.14865741067699415, 0.15875990884966698, 0.1699493109393763],
   "h2_v100_points": [
    [

@@ -1099,6 +1099,8 @@ def emit(spec, fam_tabs):
             assert not any(ROM_LO <= v <= ROM_HI for v in vals)
             w("  {%s}," % ",".join(map(str, vals)))
         w("};")
+    if p["voicing"].get("hd_bass"):                  # rhodes.c RH_HD_BASS: the low register's offset follows V1 (sustain)
+        w("#define RH_HD_BASS %d" % int(p["voicing"]["hd_bass"]))
     tn = p["tone"]           # the TONE knob's upper half and the offset cap (params.json "tone"; params.c P_TONE)
     w("#define RH_TONE_UP %d   /* Q25 gap per TONE step above 64 */" % int(round(tn["up_gap"] * Q25 / 63)))
     w("#define RH_OFF_MAX (%d) /* Q25 gap: no voice's pickup offset goes nearer the pole axis (out of the ROM window) */" % rom_safe(int(round(tn["off_max_gap"] * Q25))))
