@@ -1197,6 +1197,17 @@ static int32_t __attribute__((noinline)) rh_tone_gain(int32_t gain, int32_t o64,
                                                 * colour stay the strike's) */
 #define RH_HD_STEPS (16536u / RH_HD_SUBS)      /* 12 s of steps */
 #define RH_HD_DU 524288                        /* the slope's half step (1/64 gap) */
+/* the low register: no glide up to RH_HD_KLO, full from RH_HD_KFULL (linear between). A bass tine's partials are the
+ * pickup's curvature on V1's swing, so they decay at their own physical rates (H2 2x, H3 3x V1's dB rate): the hard
+ * strike's glide took H2 a further ~10 dB down within 2 s on keys 21..52 (-20 dB at 2 s against the physics' ~-9), so
+ * a bass note sounded like a pluck followed by a bare fundamental (the low-register study, 2026-12) */
+#ifndef RH_HD_KLO
+#define RH_HD_KLO 52u
+#endif
+#ifndef RH_HD_KFULL
+#define RH_HD_KFULL 64u
+#endif
+_Static_assert(RH_HD_KLO < RH_HD_KFULL && RH_HD_KFULL <= 69u, "the low register's glide taper ends before the top's");
 static inline __attribute__((always_inline)) uint32_t rh_hd_isqrt(uint32_t n)          /* floor(sqrt(n)), bit by bit (32-bit, no divide); the first bit
                                                 * from the leading zeros (the same result, no scan down to it) */
 {
@@ -1212,7 +1223,8 @@ static inline __attribute__((always_inline)) uint32_t rh_hd_isqrt(uint32_t n)   
 static void rh_hd_target(rh_voice_t *v, uint32_t n, uint32_t vel)   /* the glide's end and lags for a strike */
 {
     int32_t w, r, a1;
-    r = n <= 69u ? 32768 : n >= 72u ? 0 : (int32_t)(72u - n) * 32768 / 3;          /* the register, Q15 */
+    r = n <= RH_HD_KLO ? 0 : n < RH_HD_KFULL ? (int32_t)(n - RH_HD_KLO) * 32768 / (int32_t)(RH_HD_KFULL - RH_HD_KLO)
+      : n <= 69u ? 32768 : n >= 72u ? 0 : (int32_t)(72u - n) * 32768 / 3;          /* the register, Q15 */
     w = vel <= 40u ? 0 : vel >= 110u ? 32768 : ((int32_t)vel - 40) * 32768 / 70;  /* soft 0 .. hard 1, Q15 */
     a1 = v->k->m[RH_V1].d * RH_HD_RS;           /* d < 2^17 at every key: no overflow */
     if (a1 > Q30 / 64) a1 = Q30 / 64;
