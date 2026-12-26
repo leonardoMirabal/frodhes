@@ -164,6 +164,10 @@ typedef struct {
     int32_t hd_a1, hd_a2;                      /* the two lags' coefficients per step (Q30) */
     uint16_t hd_n, hd_w;                       /* glide steps left (0: none), steps still to wait before it */
     uint8_t hd_ph;                             /* sub-blocks to the next step (RH_HD_SUBS) */
+#ifdef RH_SWX
+    int32_t swx_df;                            /* the strike swing (rh_init): V1's faster decay (eps, Q30) */
+    uint16_t swx_n;                            /* its sub-blocks left (0: none) */
+#endif
 #ifdef RH_DRIVE
     /* S1a, the pickup drive (gen_rhodes.pickup_drive): pamp above is the excursion law's force (RH_PDRV), the one the
      * modes get; the physical hammer force (RH_PAMP) stays the measure of the note for the key-up noises and the thump
@@ -873,6 +877,14 @@ static uint32_t rh_ty_ham(uint32_t ki)
     return (uint32_t)h;
 }
 static void rh_load_pulse_rd(rh_voice_t *v, uint32_t vel, int fresh);   /* (the WHURLI strike, below) */
+#ifdef RH_SWX
+static void rh_swx_end(rh_voice_t *v)          /* the strike swing's end (rh_init): V1 takes its sustain pair again, unless
+                                                * the damper moved it meanwhile (its crossfade started from the live pair) */
+{
+    rh_ms_t *s = &v->m[RH_V1];
+    if (!v->ramp && s->eps == v->swx_df) { s->e = s->es = s->e0; s->eps = s->epss = s->eps0; }
+}
+#endif
 static void rh_load_pulse(rh_voice_t *v, uint32_t vel, int fresh)   /* fresh: rh_init's (the drive's level just set) */
 {
     if (v->rd) { rh_load_pulse_rd(v, vel, fresh); return; }   /* a WHURLI voice: its own laws */
@@ -948,6 +960,9 @@ static void rh_load_pulse(rh_voice_t *v, uint32_t vel, int fresh)   /* fresh: rh
     hq_pulse_gain(v);
 #endif
     v->ppos = 0;
+#ifdef RH_SWX
+    if (!fresh && v->swx_n) { v->swx_n = 0; rh_swx_end(v); }   /* a re-strike: the strike swing ends (rh_init's only) */
+#endif
 #ifdef DINGHY_PLUGIN
     fr_ofs_apply(&v->ppos, &v->pdly, v->prate, rh_ofs);
 #endif
@@ -1449,12 +1464,31 @@ static void rh_vm_level(rh_voice_t *v, int32_t vx, int32_t vg)
     v->vn = n < RH_VM_ONE ? n : RH_VM_ONE;
     v->pq = (uint32_t)((4096u << RH_VM_Q) / (uint32_t)(vx > 16 ? vx : 16));
 }
+#endif
+#ifdef RH_BARK_KW
+/* BARK's tip scale on key index ki (gen_rhodes, voicing.bark_swung_db; the low-register study 2026-12): the swung bass
+ * keys already swing their tines 6..35 dB further (voicing.swing_db_points), so BARK above 64 adds only RH_BARK_KW / 256
+ * of its rise there (BARK 127 on key 36 at v127 aliased: the swing on top of the swing); below 64 the full fall */
+static inline int32_t rh_bark_key(uint32_t ki)
+{
+    int32_t s = rh_bark_s;
+    return s > 65536 ? 65536 + (int32_t)(((uint32_t)(s - 65536) * RH_BARK_KW[ki]) >> 8) : s;
+}
+static inline int32_t rh_bark_gk(uint32_t ki)  /* its gain compensation (1 / scale, Q16; rh_bark_g where BARK is whole) */
+{
+    return rh_bark_s <= 65536 || RH_BARK_KW[ki] == 256u ? rh_bark_g : (int32_t)(0xFFFFFFFFu / (uint32_t)rh_bark_key(ki));
+}
+#else
+#define rh_bark_key(ki) rh_bark_s
+#define rh_bark_gk(ki) rh_bark_g
+#endif
+#ifdef RH_VMAP
 /* MAP: a mode's force gain, the drive's scale taken out (RH_DRV_IB / 4096: the engine the map was fitted on), then
  * BARK, BELL, the TYPE, and the map's swing X (Q11); saturating */
 static int32_t rh_vm_b(const rh_mode_t *km, uint32_t m, const rh_type_t *ty, uint32_t key, int32_t x)
 {
     int64_t b = ((int64_t)km->b * RH_DRV_IB[key]) >> 12;
-    b = (((b * rh_bark_s) >> 16) * ty->bark) >> 16;
+    b = (((b * rh_bark_key(key)) >> 16) * ty->bark) >> 16;
     if (m == RH_O1 || m == RH_O2) b = (((b * rh_ty_bell(ty->bell)) >> 16) * rh_bell_at(key + RH_KEY_LO)) >> 16;
     b = (b * x) >> RH_VM_Q;
     return b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
@@ -1511,7 +1545,7 @@ static void rh_vm_kap(rh_voice_t *v, uint32_t n, const rh_type_t *ty, int32_t vx
     v->m[RH_V1].kap = 0;
 #ifndef RH_NO_S4
     if (n < RH_KAP_HI) {
-        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_s * (uint32_t)ty->bark) >> 16), ig;
+        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_key(n - RH_KEY_LO) * (uint32_t)ty->bark) >> 16), ig;
         g = (uint32_t)(((uint64_t)g * (uint32_t)vx) >> RH_VM_Q);
         if (g < 4096u) g = 4096u;
         ig = 0x80000000u / g;
@@ -1595,6 +1629,9 @@ static void rh_load_pulse_rd(rh_voice_t *v, uint32_t vel, int fresh)
     }
     v->pamp = pamp;
     v->ppos = 0;
+#ifdef RH_SWX
+    v->swx_n = 0;                                     /* WHURLI: no strike swing */
+#endif
 #ifdef DINGHY_PLUGIN
     fr_ofs_apply(&v->ppos, &v->pdly, v->prate, rh_ofs);
 #endif
@@ -1709,11 +1746,39 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
         if (v->vm) { s->b = rh_vm_b(km, m, ty, n - RH_KEY_LO, vx); continue; }   /* MAP: the map's swing */
 #endif
         {   /* force gain: BARK scales the tip (the pickup then barks), BELL the overtones; saturating */
-            int64_t b = ((((int64_t)km->b * rh_bark_s) >> 16) * ty->bark) >> 16;
+            int64_t b = ((((int64_t)km->b * rh_bark_key(n - RH_KEY_LO)) >> 16) * ty->bark) >> 16;
             if (m == RH_O1 || m == RH_O2) b = (((b * rh_ty_bell(ty->bell)) >> 16) * bell) >> 16;
             s->b = b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
         }
     }
+#ifdef RH_SWX
+    {   /* the strike swing (gen_rhodes, voicing.strike_swing; the low-register study 2026-12): a hard strike swings the
+         * bass tine further than its ringing settles to, and the extra swing dies within a few hundred ms (the held
+         * instrument notes lose 3-6 dB more of their loudness by 4 s at v120 than at v85). V1's force x RH_SWX_B (the
+         * boost in dB, Q6 steps: full at v127, none at RH_SWX_V0 and below, linear in dB between, tapered to none over
+         * keys 50..55), and V1 decays faster by RH_SWX_D (1 - r^2 per sample, Q30) for the sub-blocks that take the
+         * boost back out (RH_SWX_N at the full boost), then its own sustain pair again (rh_swx_end): the decay's
+         * coefficient changes, the state never steps. A larger swing in the pickup's curved field: the strike's own
+         * harmonics, from the physics, no new partial. Per strike one rh_coef_tune / rh_coef_e; per sample nothing.
+         * Off (2026-12-26: params has no strike_swing): at +6 dB, tau 186 ms it brought the v120 loudness at 4 / 8 s
+         * 2-4 dB nearer the held instrument notes, but EARLY FELT's analog delay with feedback peaked +5.1 dB over
+         * bypass and BELL DYNO's fast low repeats clicked (type_scan) */
+        uint32_t wq = vel > RH_SWX_V0 ? ((vel - RH_SWX_V0) * 64u) / (127u - RH_SWX_V0) : 0u;   /* the boost in dB, Q6 */
+        if (n >= 55u) wq = 0; else if (n > 50u) wq = wq * (55u - n) / 5u;
+        v->swx_n = 0;
+        if (wq && v->m[RH_V1].live) {
+            rh_ms_t *s = &v->m[RH_V1];
+            int32_t sp, dk = s->eps0;                  /* the sustain decay (1 - r^2k), and the swing's own on top */
+            int64_t cr = rh_coef_tune(&k->m[RH_V1], t, &sp);
+            int32_t df = dk + RH_SWX_D - mul30(dk, RH_SWX_D);
+            int64_t b = ((int64_t)s->b * RH_SWX_B[wq]) >> 16;
+            s->b = b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
+            s->e = s->es = rh_coef_e(df, sp, cr);
+            s->eps = s->epss = v->swx_df = df;
+            v->swx_n = (uint16_t)((RH_SWX_N * wq) >> 6);   /* until the boost is spent: then the sustain pair */
+        }
+    }
+#endif
     v->note = (uint8_t)note; v->vel = (uint8_t)vel; v->lvl = v->lvl0 = 0;
     {   /* SPREAD: the key's place on the 88-key harp, A0 hard left .. C8 hard right at 127 (0: none, the mono sum) */
         int32_t p = rh_spread ? ((2 * (int32_t)note - 129) * rh_spread * 256) / (87 * 127) : 0;
@@ -1736,10 +1801,16 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
             uint32_t f = (uint32_t)(((uint64_t)t * (196608u - t)) >> 17);
             bg -= (int32_t)(((int64_t)(bg - 65536) * f) >> 16);
         }
-        v->gain = mul16(mul16(mul16(k->gain, rh_bark_g), bg), RH_TYPE_FG[rh_type][k->fam]);
+        v->gain = mul16(mul16(mul16(k->gain, rh_bark_gk(n - RH_KEY_LO)), bg), RH_TYPE_FG[rh_type][k->fam]);
 #ifdef RH_TYPE_FGK                                     /* the keys whose rest offset is their own (gen_rhodes voice_swing):
                                                         * the TYPE's level per key (type_level_keys; 16384 elsewhere) */
         v->gain = (int32_t)(((int64_t)v->gain * RH_TYPE_FGK_T[rh_type & 3u][n - RH_KEY_LO]) >> 14);
+#endif
+#ifdef RH_TYPE_VTK                                     /* the swung keys' level against velocity per TYPE (gen_rhodes
+                                                        * type_vel_tilt, the host engine's measured residual): Q14 per
+                                                        * velocity step around velocity 75 (0 at keys 55 and up) */
+        v->gain = (int32_t)(((int64_t)v->gain * (16384 + RH_TYPE_VTK_T[rh_type & 3u][n - RH_KEY_LO] * ((int32_t)vel - 75)))
+                            >> 14);
 #endif
 #ifndef RH_NO_TONE_G
         if (rh_tone_off > 0) {                         /* TONE above 64: its loudness back (the offsets in the family's
@@ -1768,7 +1839,7 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
 #endif
 #ifndef RH_NO_S4                                          /* -DRH_NO_S4: without it (the A/B reference) */
     if (n < RH_KAP_HI) {                                  /* S4: kap / (BARK x the TYPE's bark)^2 */
-        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_s * (uint32_t)ty->bark) >> 16), ig;
+        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_key(n - RH_KEY_LO) * (uint32_t)ty->bark) >> 16), ig;
 #ifdef RH_VMAP
         if (v->vm) g = (uint32_t)(((uint64_t)g * (uint32_t)vx) >> RH_VM_Q);   /* MAP: / its swing X too */
 #endif
@@ -2270,6 +2341,9 @@ FR_RAM2 static __attribute__((noinline)) void rh_voice_sub(rh_voice_t *v, int32_
         gain = g > 0x7FFFFFFF ? 0x7FFFFFFF : (int32_t)g;
         v->atk = v->atk > 63u ? (uint16_t)(v->atk - (v->atk >> 6)) : 0u;
     }
+#ifdef RH_SWX
+    if (v->swx_n && !--v->swx_n) rh_swx_end(v);           /* the strike swing spent: V1 back on its sustain pair */
+#endif
     if (v->ramp) {                                        /* damper crossfade: E and eps together */
         int32_t f;
         v->ramp--;

@@ -1133,6 +1133,42 @@ def emit(spec, fam_tabs):
             assert not any(ROM_LO <= v <= ROM_HI for v in vals)
             w("  {%s}," % ",".join(map(str, vals)))
         w("};")
+    bsw = p["voicing"].get("bark_swung_db")
+    if bsw is not None and p["voicing"].get("swing_db_points"):   # rhodes.c RH_BARK_KW: BARK's rise on the swung keys
+        sp = p["voicing"]["swing_db_points"]
+        full = 2 ** (63 / 64) - 1                    # BARK 127's tip scale rise (KN_P64)
+        kw = []
+        for k in spec["keys"]:
+            s = float(np.interp(k["midi"], [a for a, _ in sp], [b for _, b in sp]))
+            allow = 6.0 if s <= 0 else min(6.0, max(bsw, 6.0 - s))      # dB BARK 127 may add on top of the swing
+            kw.append(256 if s <= 0 else max(0, min(256, int(round(256 * (10 ** (allow / 20) - 1) / full)))))
+        w("#define RH_BARK_KW RH_BARK_KW")
+        w("static const uint16_t RH_BARK_KW[RH_NKEY] = {   /* per key: BARK's rise above 64, of 256 (the swung keys less) */")
+        w("  %s};" % ",".join(map(str, kw)))
+    ss = p["voicing"].get("strike_swing")
+    if ss:                                           # rhodes.c RH_SWX: a hard strike's extra V1 swing, decaying fast
+        assert 0 < ss["db"] < 12 and 0 <= ss["v0"] < 127 and 0.02 <= ss["tau_s"] <= 2.0
+        rx = math.exp(-1.0 / (ss["tau_s"] * 44100.0))              # the extra decay's amplitude factor per sample
+        dx = int(round((1 - rx * rx) * (1 << 30)))
+        nfull = int(round(math.log(10 ** (ss["db"] / 20)) * ss["tau_s"] * 44100.0 / 32))
+        assert 0 < nfull * 64 < 1 << 22 and nfull < 65536
+        tb = [int(round(65536 * 10 ** (ss["db"] * q / 64 / 20))) for q in range(65)]
+        assert not any(ROM_LO <= x <= ROM_HI for x in tb + [dx])
+        w("#define RH_SWX 1\n#define RH_SWX_V0 %du\n#define RH_SWX_D %d\n#define RH_SWX_N %du" % (ss["v0"], dx, nfull))
+        w("static const uint32_t RH_SWX_B[65] = {   /* the strike swing's V1 force factor per Q6 step of its dB (Q16) */")
+        w("  %s};" % ",".join(map(str, tb)))
+    vtk = p.get("pickup_drive", {}).get("type_vel_tilt") or {}
+    if vtk:                                          # rhodes.c RH_TYPE_VTK: per TYPE x key, dB from v24 to v127 -> Q14/step
+        w("#define RH_TYPE_VTK 1")
+        w("static const int16_t RH_TYPE_VTK_T[4][RH_NKEY] = {   /* per TYPE x key: Q14 level slope per velocity step */")
+        for t in range(4):
+            row = []
+            for k in spec["keys"]:
+                db = vtk.get(str(t), {}).get(str(k["midi"]), 0.0)
+                row.append(int(round(16384 * (10 ** (db / 40) - 10 ** (-db / 40)) / 103)))
+            assert all(abs(x) < 200 for x in row)
+            w("  {%s}," % ",".join(map(str, row)))
+        w("};")
     if p["voicing"].get("hd_bass"):                  # rhodes.c RH_HD_BASS: the low register's offset follows V1 (sustain)
         w("#define RH_HD_BASS %d" % int(p["voicing"]["hd_bass"]))
     if p["voicing"].get("hd_keys"):                  # rhodes.c RH_HD_KLO / RH_HD_KFULL: the glide's low-register taper
