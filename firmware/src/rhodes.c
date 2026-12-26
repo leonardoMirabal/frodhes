@@ -1703,6 +1703,10 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
             bg -= (int32_t)(((int64_t)(bg - 65536) * f) >> 16);
         }
         v->gain = mul16(mul16(mul16(k->gain, rh_bark_g), bg), RH_TYPE_FG[rh_type][k->fam]);
+#ifdef RH_TYPE_FGK                                     /* the keys whose rest offset is their own (gen_rhodes voice_swing):
+                                                        * the TYPE's level per key (type_level_keys; 16384 elsewhere) */
+        v->gain = (int32_t)(((int64_t)v->gain * RH_TYPE_FGK_T[rh_type & 3u][n - RH_KEY_LO]) >> 14);
+#endif
 #ifndef RH_NO_TONE_G
         if (rh_tone_off > 0) {                         /* TONE above 64: its loudness back (the offsets in the family's
                                                         * own gap, the family's own curve: S8) */

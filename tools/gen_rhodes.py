@@ -647,6 +647,51 @@ def voice_swing(p, spec_keys, fams):
         min(o for _, _, o in sel), max(o for _, _, o in sel)), file=sys.stderr)
 
 
+def type_level_keys(p, spec_keys, fams):
+    """voice_swing's rest offsets per key (pickup.off_gap_points): a TYPE's offset step and swing scale (types[*].off,
+    bark) change a key's level by an amount that depends on where its rest offset sits in the field and how far it
+    swings, while RH_TYPE_FG corrects per pickup family at the family's own offset. Per key whose offset moved and per
+    TYPE: the level (RMS 50..300 ms, v = 100, golden model) with the TYPE's offset and swing over STAGE 77's, x the
+    TYPE's 1 / bark, made equal to the reference family's small-signal ratio r1 (what every other key plays) by the
+    factor spec["tfg"][type] (Q14 in RH_TYPE_FGK, x RH_TYPE_FG). Keys at their family's offset: exactly 1."""
+    import rhodes_model as gm
+    if not p["pickup"].get("off_gap_points"):
+        return
+    ty = p["types"]
+    names = ("STAGE77", "SUITCASE", "FELT", "DYNO")
+    gs = lambda u, R: abs(float(pu.g(np.array([u]), R)[0]))
+    cap = p["tone"]["off_max_gap"]
+    R1, o1 = p["pickup"]["R"][1], pickup_off(p, 1)
+    sel = [s for s in spec_keys if abs(s["off"] - pickup_off(p, s["fam"])) > 1e-12]
+    for s in spec_keys:
+        s["tfg"] = [1.0] * 4
+    if not sel:
+        return
+    rms = lambda r: float(np.sqrt(np.mean(r[2205:13230] ** 2))) + 1e-12
+    y0 = gm.render_batch(sel, fams, [100] * len(sel), 0.3)
+    for t, name in enumerate(names):
+        d, bk = ty[name]["off"], ty[name]["bark"]
+        if d == 0 and bk == 1.0:
+            continue
+        r1 = gs(min(o1 + d, cap), R1) / gs(o1, R1)
+        sk = []
+        for s in sel:
+            gr = p["pickup"]["gap_rel"][s["fam"]]
+            q = dict(s, off=min(s["off"] + d / gr, cap / gr))
+            q["modes"] = [dict(m, b=m["b"] * bk) for m in s["modes"]]
+            sk.append(q)
+        yt = gm.render_batch(sk, fams, [100] * len(sk), 0.3)
+        for s, a, b in zip(sel, y0, yt):
+            gr = p["pickup"]["gap_rel"][s["fam"]]
+            Rf, of = p["pickup"]["R"][s["fam"]], pickup_off(p, s["fam"])
+            fv = 1.0 if gr == 1 or d == 0 else r1 / (gs(min(of + d / gr, cap / gr), Rf) / gs(of, Rf))
+            m = rms(b) / rms(a) / bk
+            s["tfg"][t] = float(r1 / (m * fv))
+    w = [s["tfg"] for s in sel]
+    print("type levels per key: %d keys, x %.2f .. %.2f dB" % (len(sel), 20 * math.log10(min(min(x) for x in w)),
+                                                              20 * math.log10(max(max(x) for x in w))), file=sys.stderr)
+
+
 def vlayers():
     """Per MIDI velocity: the pulse layer below it and the Q15 weight of the next layer (the engine crossfades the
     two shapes: a nearest-layer switch made steps of up to 1.4 dB in the level against velocity)."""
@@ -899,6 +944,7 @@ def build(repin=False):
         t60 = max(spec["modes"][0]["t60"], spec["modes"][1]["t60"] if "beat_hz" in spec["modes"][1] else 0.0)
         spec["life_blocks"] = int(min(6891, math.ceil((2 * t60 + 1.0) * FS / 256)))
     rom_window_b(spec_keys)
+    type_level_keys(p, spec_keys, fams)
     idx, frac = vpos()
     spec = dict(gen_version=GEN_VERSION, fs=FS, params=p, keys=spec_keys, v_anchors=V_ANCH,
                 vpos_idx=idx, vpos_frac=frac, layer_v=LAYER_V, pickup=fams)
@@ -1045,6 +1091,14 @@ def emit(spec, fam_tabs):
             row.append(int(round(Q16 * r1 / rf)))
         w("  {%s}," % ", ".join(map(str, row)))
     w("};")
+    if "tfg" in spec["keys"][0]:                     # type_level_keys: the per-key factor over RH_TYPE_FG (Q14)
+        w("#define RH_TYPE_FGK 1")
+        w("static const uint16_t RH_TYPE_FGK_T[4][RH_NKEY] = {   /* per TYPE x key: level factor over RH_TYPE_FG (Q14) */")
+        for t in range(4):
+            vals = [max(1, min(65535, int(round(16384 * k["tfg"][t])))) for k in spec["keys"]]
+            assert not any(ROM_LO <= v <= ROM_HI for v in vals)
+            w("  {%s}," % ",".join(map(str, vals)))
+        w("};")
     tn = p["tone"]           # the TONE knob's upper half and the offset cap (params.json "tone"; params.c P_TONE)
     w("#define RH_TONE_UP %d   /* Q25 gap per TONE step above 64 */" % int(round(tn["up_gap"] * Q25 / 63)))
     w("#define RH_OFF_MAX (%d) /* Q25 gap: no voice's pickup offset goes nearer the pole axis (out of the ROM window) */" % rom_safe(int(round(tn["off_max_gap"] * Q25))))
