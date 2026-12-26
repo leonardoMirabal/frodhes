@@ -539,6 +539,8 @@ def pickup_drive(p, spec_keys, fams):
     BK = bk.reshape(nk, na)
     for k, spec in enumerate(spec_keys):
         L = H1o[k] - H1o[k, -1]
+        if "h1_law" in spec:                             # voice_swing: the fundamental's law before the swing grew
+            L = np.array(spec["h1_law"])
         T = L if SAT[k] is None else h1_sat_curve(L, SAT[k], c["h1_corner_db"])
         G = T - (H1n[k] - H1n[k, -1])
         G -= G.max()
@@ -599,6 +601,50 @@ def pickup_drive(p, spec_keys, fams):
             # note's measure for the noises is 0.9.9's too (the physical force: the noises were set against it; the
             # level law above put a v1 note's felt / thud 3-5 dB over 0.9.9's, test_release_never_louder)
             spec["pulse"]["plev"] = [max(1, min(32767, int(x))) for x in spec["pulse"]["pamp"]]
+
+
+def voice_swing(p, spec_keys, fams):
+    """The low register (2026-12 study): the bass tine's swing and its pickup's rest offset, as a technician voices a
+    bass pickup. voice_pickups' one H2 target at v100 left every bass tine swinging ~0.05 of its gap at v127 (the
+    hammer physics gives it several gaps), so the pickup ran in its small-signal regime: a sine with a little H2 at
+    every velocity, and the partials it makes (H2 ~ swing, H3 ~ swing^2) gone within a second or two. Per key:
+    voicing.swing_db_points raises the swing (all the key's b, dB, interpolated; 0 or absent: unchanged), and
+    pickup.off_gap_points sets the rest offset (in the 1/32" gap like off_gap, interpolated, divided by the family's
+    gap_rel; absent: off_gap). A larger swing through the field is the growl and the slow evolution: the tine stays in
+    the field's nonlinear part for seconds, so H2..H5 fade with it instead of within the strike. The fundamental keeps
+    its velocity law (h1_law: H1 per anchor before, which pickup_drive's gain law restores): only the partials grow.
+    Keys whose swing and offset are unchanged stay byte-identical."""
+    import rhodes_model as gm
+    sp = p["voicing"].get("swing_db_points")
+    op = p["pickup"].get("off_gap_points")
+    if not sp and not op:
+        return
+    ip = lambda pts, n: float(np.interp(n, [q[0] for q in pts], [q[1] for q in pts]))
+    sel = []
+    for k, spec in enumerate(spec_keys):
+        n = spec["midi"]
+        d = ip(sp, n) if sp else 0.0
+        o = ip(op, n) / p["pickup"]["gap_rel"][spec["fam"]] if op else spec["off"]
+        if abs(d) > 1e-9 or abs(o - spec["off"]) > 1e-12:
+            sel.append((k, d, o))
+    if not sel:
+        return
+    c = p.get("pickup_drive", {})
+    sk = [spec_keys[k] for k, _, _ in sel]
+    jobs = [(i, a) for i in range(len(sk)) for a in range(len(V_ANCH))]
+    y = gm.render_batch([sk[i] for i, a in jobs], fams, [V_ANCH[a] for i, a in jobs], c.get("dur_s", 0.16))
+    h1 = np.array([bark_h1(r, sk[i]["f0"])[1] for r, (i, a) in zip(y, jobs)]).reshape(len(sk), len(V_ANCH))
+    for (k, d, o), spec, law in zip(sel, sk, h1):
+        g = 10 ** (d / 20)
+        for m in spec["modes"]:
+            m["b"] *= g
+        assert max(abs(m["b"]) for m in spec["modes"]) * Q30 < 2 ** 31 - 1, spec["midi"]
+        spec["off"] = float(o)
+        spec["h1_law"] = [float(x) for x in law - law[-1]]
+        spec["swing_db"] = float(d)
+    print("swing: keys %d..%d, %+.1f..%+.1f dB, offsets %.3f..%.3f gap" % (
+        sel[0][0] + KEY_LO, sel[-1][0] + KEY_LO, min(d for _, d, _ in sel), max(d for _, d, _ in sel),
+        min(o for _, _, o in sel), max(o for _, _, o in sel)), file=sys.stderr)
 
 
 def vlayers():
@@ -799,6 +845,16 @@ def build(repin=False):
             pa = spec["pulse"]["pamp"]
             for a in range(len(V_ANCH)):
                 pa[a] = int(min(32767, max(8, round(pa[a] * 10 ** (vt.get("gain", 0.85) * corr[k, a] / 20)))))
+    voice_swing(p, spec_keys, fams)
+    # S4's amplitude -> pitch (rhodes.c RH_KAP, keys < 48) was set for the V1 swing of params voicing.kap_a127_ref (the
+    # v127 peak, gap, right after the voicing): a voicing that moves the swing scales RH_KAP_X by (ref / a127)^2, so the
+    # detune in cents stays (the low-register study: a larger bass swing would detune a hard note x the swing^2)
+    kref = p["voicing"].get("kap_a127_ref")
+    for spec in spec_keys:
+        if spec["midi"] < 48:
+            a = gm.v1_peak(spec, 127)
+            spec["kap_sv"] = 1.0 if not kref else (kref[spec["midi"] - KEY_LO] / a) ** 2
+            spec["a127"] = a
     if "pickup_drive" in p:
         pickup_drive(p, spec_keys, fams)
     # gain: v = 100, RMS of 50..300 ms (what is heard as the note's level) -> target dBFS, per key exactly: the
@@ -922,7 +978,8 @@ def emit(spec, fam_tabs):
         w("static const float RH_DRV_BSC[RH_NKEY] = {" + ",".join("%.9gf" % k["drive"]["bsc"] for k in spec["keys"]) + "};")
         w("#endif")
         w("static const uint16_t RH_KAP_X[48 - RH_KEY_LO] = {" + ",".join(
-            str(max(1, min(65535, int(round(65536 / k["drive"]["m127"] ** 2))))) for k in spec["keys"] if k["midi"] < 48) + "};")
+            str(max(1, min(65535, int(round(65536 * k["kap_sv"] / k["drive"]["m127"] ** 2))))) for k in spec["keys"]
+            if k["midi"] < 48) + "};")
     w("static const uint8_t RH_VPOS_I[128] = {" + ",".join(map(str, spec["vpos_idx"])) + "};")
     w("static const uint8_t RH_VPOS_F[128] = {" + ",".join(str(min(255, f)) for f in spec["vpos_frac"]) + "};")
     li, lw = vlayers()
