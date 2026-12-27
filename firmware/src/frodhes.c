@@ -107,6 +107,13 @@ static uint8_t c1_off_shown;                    /* (main loop: the footer told c
 #define RH_CC_SEC ".ramx.rh_cc"
 #define BAR_CC_SEC ".ramx.bar_cc"                  /* (bars.c: the strike coefficient cache, 4.6 KB) */
 #define SQ_EV_SEC __attribute__((section(".ramx.sq_ev")))
+/* the main loop's cold buffers to .ramx too, so the pool has room for both pickup tables in RAM (rhodes.c): the user
+ * presets (presets.c, 1.5 KB), the store's record buffer (set_store.c, 1.8 KB) and the text's Huffman tables
+ * (aatext.c, 1 KB); core 1's small pool buffers (fx.c cho_buf, wd_buf, dly_m) go to .bss in their place */
+#define PR_USER_SEC __attribute__((section(".ramx.pr_user")))
+#define SET_SS_BSS __attribute__((section(".ramx.ss_save")))
+#define AA_HC_SEC __attribute__((section(".ramx.aa_hc")))
+#define FX_C1_BSS                                  /* (fx.c: .bss, not the pool) */
 static void fr_ramx_clear(void)
 {
     extern uint32_t _ramx_start[], _ramx_end[];
@@ -1852,6 +1859,15 @@ FR_COLD static void midi_cc(uint32_t cc, uint32_t v)
         }
         return;
     }
+#define FR_STK_MARK 0x53544B30u                /* (app_main: core 0's user stack paint) */
+    if (cc == 116u && v == 35u) {                      /* developer: core 0's user stack, the bytes it has used (painted
+                                                        * at app_main: the deepest word no longer marked), CC 100 id 80 /
+                                                        * 101-102 the bytes / 4 */
+        const uint32_t *w = (const uint32_t *)(uintptr_t)_ustack_lo, *top = (const uint32_t *)(uintptr_t)_sstack_lo - 64;
+        while (w < top && *w == FR_STK_MARK) w++;
+        usb_health_send(80u, (uint32_t)(top - w) & 16383u);
+        return;
+    }
     if (cc == 116u && v == 34u) {                      /* developer: the port a USB host for 2 minutes, then the computer's
                                                         * again (a test with the cable moved by hand) */
         uh.until = fm1_ms + 120000u;
@@ -2171,6 +2187,13 @@ FR_COLD static void app_main(void)
 #if FR_C1 && defined(DINGHY_HOST)
     fx_tab_ram();                                   /* (the FM-1: APP_EARLY, before the audio starts) */
 #endif
+#if !defined(DINGHY_HOST) && !FR_OWN_HAL
+    {   /* core 0's user stack (the main loop's; the interrupts run on the system stack) painted below the frame in use,
+         * so CC 116 = 35 can tell how deep it went (app.ld _ustack_lo .. _ustack_top) */
+        uint32_t here = 0, *w, *lim = &here - 64;
+        for (w = (uint32_t *)(uintptr_t)_ustack_lo; w < lim; w++) *w = FR_STK_MARK;
+    }
+#endif
     st_tail = (uint8_t *)pr_user;                   /* the record: the settings, then the user presets (set_store.c) */
     st_new = settings_load(&set, sizeof set) == 0;
 #ifdef OLD_OWNER_AT
@@ -2212,8 +2235,8 @@ FR_COLD static void app_main(void)
 #endif
     params_apply_all();
     drv_boot();                                     /* (the DRIVE TYPEs' RAM tables, whole: never in an audio block) */
-#ifdef RH_PU_RAM
-    rh_pu_boot();                                   /* (rhodes.c: the pickup table to RAM, the O10 probe) */
+#if defined(RH_PU_RAM) || defined(RH_PU_C1)
+    rh_pu_boot();                                   /* (rhodes.c: the pickup tables to RAM: the two-core FM-1, the O10 probe) */
 #endif
     tempo_set10(set.bpm10);
     bpm_hand = set.bpm10;                       /* (the record holds the tempo set by hand) */

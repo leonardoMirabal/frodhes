@@ -124,7 +124,10 @@ FR_COLD static void aa_alpha(int32_t x, int32_t y, uint32_t w, uint32_t h, const
  * (two: S and the large face, both Huffman-coded since 0.9.6; a third coded face would share the last slot, rebuilt
  * when the face changes) */
 #define AA_HC_FONTS 2
-static struct { const uint8_t *hc; uint16_t lut[256]; } aa_hc_tab[AA_HC_FONTS] POOL;
+#ifndef AA_HC_SEC
+#define AA_HC_SEC POOL
+#endif
+static struct { const uint8_t *hc; uint16_t lut[256]; } aa_hc_tab[AA_HC_FONTS] AA_HC_SEC;
 FR_COLD static const uint16_t *aa_hc_lut(const uint8_t *hc)
 {
     uint32_t k, len, code = 0, sym = 15, i;
