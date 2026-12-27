@@ -1091,6 +1091,14 @@ def emit(spec, fam_tabs):
           "pickup_drive.noise_ref_dbfs) */" % min(32768, int(round(32768 * nzg))))
         w("static const uint16_t RH_DRV_IB[RH_NKEY] = {   /* 4096 / the force gains' scale (the steal score) */")
         w("  " + ",".join(str(max(1, min(65535, int(round(4096 / k["drive"]["bsc"]))))) for k in spec["keys"]) + "};")
+        w("static const uint16_t RH_SWQ[RH_NKEY] = {   /* Q15: 1 / the key's swing (voicing.swing_db_points): the steal "
+          "score in the notes' heard level (rh_phys_sum) */")
+        w("  " + ",".join(str(max(1, min(32768, int(round(32768 * 10 ** (-k.get("swing_db", 0.0) / 20))))))
+                          for k in spec["keys"]) + "};")
+        w("static const uint8_t RH_DYT[RH_NKEY] = {   /* Q7: BELL DYNO's TONE-under-64 trim fade per key, 1 - the "
+          "swing / 17 dB (rh_init) */")
+        w("  " + ",".join(str(int(round(128 * min(1.0, max(0.0, 1.0 - k.get("swing_db", 0.0) / 17.0)))))
+                          for k in spec["keys"]) + "};")
         w("static const uint32_t RH_DRV_SG[RH_NKEY] = {   /* Q16: the velocity method MAP's gain over the drive's (rh_vm_level) */")
         w("  " + ",".join(str(max(1, min(0xFFFFFFFF, int(round(65536 * k["drive"]["sg"]))))) for k in spec["keys"]) + "};")
         w("#ifdef FR_HQ   /* the Move's HQ live contact: the force gains' scale over the physical ones (hq_pulse) */")

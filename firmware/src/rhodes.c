@@ -226,6 +226,9 @@ static uint8_t rh_host_vel;                          /* (host: rh_strike's last 
 static inline uint32_t rh_phys_sum(const rh_voice_t *v, uint32_t s)
 {
     uint64_t o = ((uint64_t)s * v->pq) >> 12;
+    if (!v->rd) o = (o * RH_SWQ[v->k - RH_KEYS]) >> 15;   /* the swung keys (the low-register study): their modes
+                                                * carry the swing, the note is heard at its level (the steal took the
+                                                * newest note under the pedal: test_led_sustain) */
     return o > 0x7FFFFFFFu ? 0x7FFFFFFFu : (uint32_t)o;
 }
 #endif
@@ -1805,6 +1808,12 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
                                                         * grows (0.63 of it at TONE 32) */
             uint32_t t = (uint32_t)(-to) >> 8;          /* Q16: TONE 64 .. 0 -> 0 .. 65536 (rh_tone_off -2^24 at 0) */
             uint32_t f = (uint32_t)(((uint64_t)t * (196608u - t)) >> 17);
+#ifdef RH_DRIVE
+            f = (f * RH_DYT[n - RH_KEY_LO]) >> 7;       /* the swung keys: less excess to take (their own rest
+                                                        * offsets: TONE 0 hardly raises their level; the whole fade
+                                                        * took 2.7 dB off DYNO's relation to STAGE 77 there,
+                                                        * test_type_fix): x (1 - the key's swing / 17 dB) */
+#endif
             bg -= (int32_t)(((int64_t)(bg - 65536) * f) >> 16);
         }
         v->gain = mul16(mul16(mul16(k->gain, rh_bark_gk(n - RH_KEY_LO)), bg), RH_TYPE_FG[rh_type][k->fam]);
