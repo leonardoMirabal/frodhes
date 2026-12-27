@@ -1525,10 +1525,47 @@ static int32_t cmp_hd, cmp_gs;                         /* (cmp_gs: the reduction
  * steps smoothed out of the gain). F01's v127 chords' intermodulation: -46 .. -56 dB before, -68 .. -79 now (the dry
  * engine -76 .. -86; with GSH 7 -63 .. -75, GSH 6 -57 .. -70) */
 static int32_t cmp_gsh = CMP_GSH;                       /* (this block's shift: cmp_gsh_of) */
+/* the strike window (2026-12-27): the reduction rises at once only within a strike and the window after it (4 ATTACK
+ * time constants, at least CMP_SWM sub-blocks: the strike's own build-up); elsewhere a rise is smoothed as the release
+ * is (cmp_gsh), at most CMP_LAG behind (log2 Q12: 0.75 dB of reduction; past it the reduction catches up at once). A
+ * strike: the detector rose in a sub-block by more than an input of twice its level held over the sub-block would raise
+ * it (e0 x 16 x ATTACK's coefficient, CMP_STG; per sub-block, nothing per sample); a switch-on is one. A low chord's
+ * peaks beat (A1 E2 A2 C#3: their common period 36 ms, 27.5 Hz): the detector rose at each beat's peak and the
+ * reduction with it, a sawtooth at the beat that put sidebands +-28 Hz around every harmonic (FXOFF low chord imd ST77
+ * -51.3, FELT -55.5, DYNO -52.8 dB, the compressor off -78 .. -82; CMP_HOLD 1024 / 2048 no better). Now -65.4 / -69.9 /
+ * -66.7 (STG 6, half this threshold: the beats count as strikes, -51.3 / -55.5 / -52.4); the mid and high chords as
+ * they were; a single note's strike as before (its peak within 0.11 dB at any setting, 0.00 at F01's); a note played
+ * over a ringing one under the threshold, a crescendo: the reduction up to CMP_LAG later (F01's: the level within
+ * 0.27 dB, the peak +0.04; THRESH 127 20:1: +0.73). The gain's largest 16-sample step as before, its ripple lower.
+ * CMP_SWN 0: the rise at once everywhere, as before (bit for bit) */
+#ifndef CMP_SWN
+#define CMP_SWN 1
+#endif
+#ifndef CMP_SWM
+#define CMP_SWM 256                                     /* 93 ms */
+#endif
+#ifndef CMP_STG
+#define CMP_STG 4                                       /* (e0 >> 12) x ka: e0 x 16 x ka / 65536 (no overflow
+                                                         * to 2^19, +24 dBFS) */
+#endif
+#ifndef CMP_RSH
+#define CMP_RSH cmp_gsh
+#endif
+#ifndef CMP_LAG
+#define CMP_LAG 512
+#endif
+static int32_t cmp_sw;                                  /* the strike window: sub-blocks left */
 static inline int32_t cmp_gsm(int32_t gr)
 {
     int32_t g16 = gr << 4;
-    if (g16 >= cmp_gs) cmp_gs = g16; else cmp_gs += (g16 - cmp_gs) >> cmp_gsh;
+#if CMP_SWN
+    if (g16 >= cmp_gs && cmp_sw) cmp_gs = g16;
+    else if (g16 - cmp_gs > (CMP_LAG << 4)) cmp_gs = g16 - (CMP_LAG << 4) + ((CMP_LAG << 4) >> CMP_RSH);
+    else if (g16 >= cmp_gs) cmp_gs += (g16 - cmp_gs) >> CMP_RSH;
+#else
+    if (g16 >= cmp_gs) cmp_gs = g16;
+#endif
+    else cmp_gs += (g16 - cmp_gs) >> cmp_gsh;
     return cmp_gs >> 4;
 }
 /* the smoothing at most half the RELEASE's time constant (65536 / kr samples): a fast RELEASE stays fast (at a fixed
@@ -1707,6 +1744,8 @@ static void fx_comp(int32_t *m, uint32_t n)
     int32_t ka = (int32_t)FX_CMP_ATK[fx_p[FXP_CMP_ATK]], kr16 = (int32_t)FX_CMP_REL[fx_p[FXP_CMP_REL]] * CMP_KRM;
     int32_t kb = kr16 << 8, kr = kb;                                  /* RELEASE in Q24; kr: the detector's (adapted) */
     int32_t kas = kr16 >= CMP_SAK ? ka >> CMP_SAS : ka, beta = fx_cmp_beta;   /* kas: a small rise's attack */
+    int32_t sww = 16384 / ka;                                         /* the strike window: 4 ATTACK time constants */
+    if (sww < CMP_SWM) sww = CMP_SWM;
     int32_t thr = -((fx_p[FXP_CMP_AMT] * 27434) >> 7) - FX_ENG_DT;   /* log2 Q12 re full scale: 0 .. -6.64 (-40 dB);
                                                         * the bars' detector reads them 3 dB up (bars.h BAR_FX_DT: their
                                                         * SND3 -3 dB is a level, THRESH acts as on 0.9.11) */
@@ -1735,7 +1774,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         for (j = fxc_o; j < fxc_e; j++) if (iabs(m[j]) > cmp_pkc) cmp_pkc = iabs(m[j]);
         if (FXC_1) {
             cmp_env = cmp_pkc << 8; cmp_hd = CMP_HOLD;
-            cmp_krq = -1; cmp_bs = 0;
+            cmp_krq = -1; cmp_bs = 0; cmp_sw = sww;
             cmp_mk = mk; cmp_amg = amk << 4;
             cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4;
             cmp_g = cmp_exp2(mk - (cmp_gs >> 4) + cmp_give(amk, cmp_gs >> 4));
@@ -1757,6 +1796,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         for (j = sb; j < sb + 16u; j++) CMP_DET(iabs(m[j]) << 8, hd);
         cmp_adapt(kb, cmp_hd, e0);
         cmp_hd = hd;
+        cmp_sw = cmp_env - e0 > (e0 >> (8 + CMP_STG)) * ka ? sww : cmp_sw - (cmp_sw > 0);
         gr = cmp_body(cmp_gsm(cmp_gr_at(cmp_env, thr, slope)), beta);
         fx_cmp_gr = gr;
         g1 = cmp_exp2(cmp_glide(mk) - gr + cmp_give(amk, gr));
@@ -1795,6 +1835,7 @@ static void fx_comp(int32_t *m, uint32_t n)
                                                        * the gain settled there (they were whatever the last use left:
                                                        * the bug hunt, 2026-10-25), under the 46 ms crossfade */
         cmp_from(m, n, mk, amk, thr, slope);
+        cmp_sw = sww;                                 /* (a switch-on is a strike: the gain settles at once) */
     }
     if (cmp_krq < 0) cmp_krq = kb;                    /* (RELEASE's, from rest) */
     w1 = xf_pre(cmp_xw, on, m, 0, n, XF_STEP);               /* on / off: a crossfade, the compressor running (off was a
@@ -1806,6 +1847,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         for (j = sb; j < sb + 16u && j < n; j++) CMP_DET(iabs(m[j]) << 8, hd);   /* detector: |x| in Q8 */
         cmp_adapt(kb, cmp_hd, e0);
         cmp_hd = hd;
+        cmp_sw = cmp_env - e0 > (e0 >> (8 + CMP_STG)) * ka ? sww : cmp_sw - (cmp_sw > 0);
         gr = cmp_body(cmp_gsm(cmp_gr_at(cmp_env, thr, slope)), beta);
         fx_cmp_gr = gr;
         g1 = cmp_exp2(cmp_glide(mk) - gr + cmp_give(amk, gr));
