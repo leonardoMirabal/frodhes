@@ -386,7 +386,7 @@ controller selects WHURLI at CC 80 values 103 to 127.
 
 ### COMPRESSOR
 
-![COMPRESSOR](manual/img/comp.png?v=81973be3)
+![COMPRESSOR](manual/img/comp.png?v=e4fd5044)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
