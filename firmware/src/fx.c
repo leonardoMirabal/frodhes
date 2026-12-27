@@ -62,6 +62,9 @@
 #else
 #define POOL __attribute__((section(".pool")))
 #endif
+#ifndef FX_C1_BSS
+#define FX_C1_BSS POOL                          /* (the two-core FM-1, frodhes.c: .bss, the pool's room for the pickup) */
+#endif
 #if FR_C1
 /* the two-core build: the tables core 1 reads on every pass, in RAM (copied at boot, fx_tab_ram: frodhes.c APP_EARLY,
  * before the audio starts; app_main again on the host). From flash each line of them read was a line of the 32 KB cache
@@ -1240,7 +1243,7 @@ static uint32_t cp_ph;
 /* the line, full precision (it was int16 of x / 2: a noise floor ~65 dB under the note, TODO #7), read through
  * cho_b = cho_buf + 1 with three guards for the 4-point reads: cho_b[-1] = cho_b[1023], cho_b[1024 .. 1025] =
  * cho_b[0 .. 1] (refreshed after each block's writes) */
-static int32_t cho_buf[1027] POOL;
+static int32_t cho_buf[1027] FX_C1_BSS;
 #define cho_b (cho_buf + 1)
 static uint32_t cho_w;
 #ifndef CHO_HPS
@@ -1944,7 +1947,7 @@ static uint8_t dly_rst FX_OWN_SECTION;
 /* the send per sample, (L + R) / 2 times the make-up: the make-up's energy pass keeps the sum, dly_ramp scales it (only
  * while the make-up moves or is not 1: with L == R it is exactly 1 and the pass is skipped), the sample loops read it
  * (0.9.5: the ramp and the sum were in every loop, every block). With the send off it is stale and masked to 0. */
-static int32_t dly_m[256] POOL;
+static int32_t dly_m[256] FX_C1_BSS;
 /* the make-up ramp over n sends, from the last block's dly_sgk to sg16 (Q24 steps, |sg16 - dly_sgk| <= 65536: << 8
  * fits): the arithmetic the sample loops had; x 65536 all along (dly_sgk = sg16 = 65536) is x 1, skipped */
 FX_RAM __attribute__((noinline)) static void dly_ramp(int32_t *m, uint32_t n, int32_t sg16)
@@ -2551,7 +2554,7 @@ static uint32_t gate_quiet;
  * cleared the same way at its next use (pd_on = 0). */
 static volatile uint8_t fx_reset_req;
 /* the dry width's state (fx_width, below) */
-static int32_t wd_buf[512] POOL;                        /* the high-passed dry, WD_D back */
+static int32_t wd_buf[512] FX_C1_BSS;                        /* the high-passed dry, WD_D back */
 static uint32_t wd_w;
 static int32_t wd_lp, wd_h2, wd_g;                      /* the band-pass' states (wd_lp Q8); the width's gain (Q15) */
 __attribute__((noinline)) static void fx_reset_state(void)   /* (out of fx_process: CC 10, once) */

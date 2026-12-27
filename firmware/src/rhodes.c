@@ -593,6 +593,20 @@ static void rh_pu_boot(void)
     for (f = 0; f < 2u; f++) for (i = 0; i < 2u * (RH_PU_N + 1); i++) rh_pu_phim[f][i] = RH_PHIM[f][i];
 }
 #define RH_PU_PHIM(f) ((const int32_t *)rh_pu_phim[f])
+#elif FR_C1
+/* The two-core FM-1: both pickup families' tables are always in RAM. The swung pickups read them at spread points
+ * every sub-block, and from flash those reads thrash the cache both cores share (core 1's effects and core 0's
+ * audio code missed: the row-277 soak lost ~200 us of core-1 work, hil_cpu ~300 us). rh_pu_boot copies them
+ * (app_main, before any note); the same values, so the same sound. Room: app.ld (the user stack) and frodhes.c */
+#define RH_PU_C1 1
+static int32_t rh_pu_phim[2][2 * (RH_PU_N + 1)] RH_OWN_SECTION(".pool.rh_pu_phim");
+static void rh_pu_boot(void)
+{
+    uint32_t f, i;
+    for (f = 0; f < 2u; f++) for (i = 0; i < 2u * (RH_PU_N + 1); i++) rh_pu_phim[f][i] = RH_PHIM[f][i];
+}
+static const int32_t *const RH_PU_PTR[2] = {rh_pu_phim[0], rh_pu_phim[1]};
+#define RH_PU_PHIM(f) RH_PU_PTR[f]
 #else
 #define RH_PU_PHIM(f) RH_PHIM[f]
 #endif

@@ -33,7 +33,10 @@ typedef struct { uint8_t ver, np, used, rsv; char name[12]; uint8_t p[32]; } pre
 _Static_assert(sizeof(preset_v1_t) == 48, "old preset record is 48 B");
 typedef struct { uint32_t magic, seq, len, crc; } bank_hdr_t;
 
-static preset_t pr_user[PR_NU];
+#ifndef PR_USER_SEC
+#define PR_USER_SEC
+#endif
+static preset_t pr_user[PR_NU] PR_USER_SEC;
 _Static_assert(sizeof pr_user == ST_TAIL_N, "the user presets are the store record's tail (frodhes_store.h ST_TAIL_N)");
 
 /* factory presets (0.9.5): (param id, value) pairs over the defaults, 0xFF ends. Two groups per engine (the user): DRY,
