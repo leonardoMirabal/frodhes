@@ -1094,7 +1094,10 @@ def emit(spec, fam_tabs):
         w("static const uint32_t RH_DRV_SG[RH_NKEY] = {   /* Q16: the velocity method MAP's gain over the drive's (rh_vm_level) */")
         w("  " + ",".join(str(max(1, min(0xFFFFFFFF, int(round(65536 * k["drive"]["sg"]))))) for k in spec["keys"]) + "};")
         w("#ifdef FR_HQ   /* the Move's HQ live contact: the force gains' scale over the physical ones (hq_pulse) */")
-        w("static const float RH_DRV_BSC[RH_NKEY] = {" + ",".join("%.9gf" % k["drive"]["bsc"] for k in spec["keys"]) + "};")
+        # (voice_swing's keys: their b carry the swing over the physics too, so the live contact meets the tine's
+        # physical swing, the modes' state / (bsc x the swing); the swung keys from HQ_LIVE_LO up, 2026-12-27)
+        w("static const float RH_DRV_BSC[RH_NKEY] = {" + ",".join(
+            "%.9gf" % (k["drive"]["bsc"] * 10 ** (k.get("swing_db", 0.0) / 20)) for k in spec["keys"]) + "};")
         w("#endif")
         w("static const uint16_t RH_KAP_X[48 - RH_KEY_LO] = {" + ",".join(
             str(max(1, min(65535, int(round(65536 * k["kap_sv"] / k["drive"]["m127"] ** 2))))) for k in spec["keys"]
@@ -1212,6 +1215,13 @@ def emit(spec, fam_tabs):
         w("#define RH_HD_BASS %d" % int(p["voicing"]["hd_bass"]))
     if p["voicing"].get("hd_keys"):                  # rhodes.c RH_HD_KLO / RH_HD_KFULL: the glide's low-register taper
         w("#define RH_HD_KLO %du\n#define RH_HD_KFULL %du" % tuple(p["voicing"]["hd_keys"]))
+    tsp = p["voicing"].get("top_scale_points")
+    if tsp:                                          # rhodes.c RH_TOP_K: the clean top's cut (rh_top.h) scaled per key
+        tk = [max(0, min(128, int(round(128 * float(np.interp(k["midi"], [a for a, _ in tsp], [b for _, b in tsp]))))))
+              for k in spec["keys"]]
+        w("#define RH_TOP_K RH_TOP_K")
+        w("static const uint8_t RH_TOP_K[RH_NKEY] = {   /* per key: the clean top's cut and gain back, of 128 */")
+        w("  %s};" % ",".join(map(str, tk)))
     tn = p["tone"]           # the TONE knob's upper half and the offset cap (params.json "tone"; params.c P_TONE)
     w("#define RH_TONE_UP %d   /* Q25 gap per TONE step above 64 */" % int(round(tn["up_gap"] * Q25 / 63)))
     w("#define RH_OFF_MAX (%d) /* Q25 gap: no voice's pickup offset goes nearer the pole axis (out of the ROM window) */" % rom_safe(int(round(tn["off_max_gap"] * Q25))))

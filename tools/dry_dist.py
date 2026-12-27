@@ -323,11 +323,12 @@ def build_hq(out, src=ROOT):
 
 
 BASS_REF = os.path.join(ROOT, "tests", "baselines", "dry_dist_bass_ref.json")
-# (2026-12-27, the owner: the bass "sweet spot".) The bass cells (keys <= 54: 28, 33, 45) of H2..H6 / aH2..aH6 may reach
-# a held instrument note's own value + MARGIN on the same metric (BASS_REF: measured with these windows and bands on
-# an electric piano of the same design, keys 29-50 at three strike levels, interpolated; numbers only, no audio kept;
-# build/ tools refceil.py made it), when that is above the 0.9.11 rule: the low-register study's bass grows the
-# harmonics an instrument has, and richer than the instrument still fails. inh / imd / aliasing and keys 55 up: as before.
+# (2026-12-27, the owner: the bass "sweet spot", then the mid range the same.) The bass and mid cells (keys <= 76: 28,
+# 33, 45, 57, 69) of H2..H6 / aH2..aH6 may reach a held instrument note's own value + MARGIN on the same metric
+# (BASS_REF: measured with these windows and bands on an electric piano of the same design, keys 29-76 at three strike
+# levels, interpolated; numbers only, no audio kept; build/ tools refceil.py made it), when that is above the 0.9.11
+# rule: the low-register study's bass and mid keys grow the harmonics an instrument has, and richer than the instrument
+# still fails. inh / imd / aliasing and keys 77 up: as before.
 # The reference is a STAGE 77-type instrument: a brighter TYPE's ceiling adds its own excess over STAGE 77 on that
 # cell in the base build (>= 0; BELL DYNO's bell voicing, 2026-12-27 the owner).
 

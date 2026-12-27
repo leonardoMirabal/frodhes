@@ -538,10 +538,11 @@ def floor_bin(v, cell):
 
 
 BASS_REF = os.path.join(ROOT, "tests", "baselines", "release_diff_bass_ref.json")
-# (2026-12-27, the owner: the bass "sweet spot", as tools/dry_dist.py BASS_REF.) H2..H6 of a bass note (keys <= 54) may
-# reach a held instrument note's own value + MARGIN on this metric (BASS_REF: an electric piano of the same design,
-# keys 29-50 at three strike levels, interpolated; numbers only, no audio kept) when that is above the rule below:
-# richer than the instrument still fails. inh / imd / clicks / noise and keys 55 up: as before.
+# (2026-12-27, the owner: the bass "sweet spot", then the mid range the same, as tools/dry_dist.py BASS_REF.) H2..H6 of a
+# bass or mid note (keys <= 76) may reach a held instrument note's own value + MARGIN on this metric (BASS_REF: an
+# electric piano of the same design, keys 29-76 at three strike levels, interpolated; numbers only, no audio kept) when
+# that is above the rule below: richer than the instrument still fails. inh / imd / clicks / noise and keys 77 up: as
+# before.
 _bass_ref = None
 
 

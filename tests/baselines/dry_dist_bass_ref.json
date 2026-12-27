@@ -1,5 +1,5 @@
 {
- "_doc": "the bass harmonic ceilings (keys <= 54): H2..H6 and aH2..aH6 re H1 measured with dry_dist's own windows and bands on held single notes of an electric piano of the same design (three strike levels, ~v35 / v85 / v120; numbers only, no audio kept), linear in key and velocity between the measured keys 29-50, the nearest outside, above the top layer its slope from the layer under it extended, never under the top layer itself (an extrapolation, not a measurement) (the FM-1 key path's hardest press on key 53: as v127); dry_dist.judge: limit = max(the 0.9.11 rule, this + 3 dB) on these cells only (2026-12-27, the owner: richer than the instrument fails)",
+ "_doc": "the bass and mid harmonic ceilings (keys <= 76): H2..H6 and aH2..aH6 re H1 measured with dry_dist's own windows and bands on held single notes of an electric piano of the same design (three strike levels, ~v35 / v85 / v120; numbers only, no audio kept), linear in key and velocity between the measured keys 29-76 (71 / 76 without the middle layer: linear between the other two), the nearest outside, above the top layer its slope from the layer under it extended, never under the top layer itself (an extrapolation, not a measurement) (the FM-1 key path's hardest press on key 53: as v127); dry_dist.judge: limit = max(the 0.9.11 rule, this + 3 dB) on these cells only (2026-12-27, the owner: richer than the instrument fails)",
  "cells": {
   "28/110": {
    "H2": 6.7,
@@ -145,17 +145,173 @@
    "aH5": -1.85,
    "aH6": -8.56
   },
+  "57/110": {
+   "H2": -5.67,
+   "H3": -2.89,
+   "H4": -15.23,
+   "H5": -17.65,
+   "H6": -19.6,
+   "aH2": -1.21,
+   "aH3": 1.25,
+   "aH4": -10.9,
+   "aH5": -9.31,
+   "aH6": -14.18
+  },
+  "57/127": {
+   "H2": 1.84,
+   "H3": 6.81,
+   "H4": -8.26,
+   "H5": -2.82,
+   "H6": -2.1,
+   "aH2": 8.96,
+   "aH3": 10.88,
+   "aH4": -4.25,
+   "aH5": 10.06,
+   "aH6": 2.99
+  },
+  "57/64": {
+   "H2": -20.33,
+   "H3": -25.78,
+   "H4": -37.95,
+   "H5": -50.16,
+   "H6": -70.71,
+   "aH2": -19.35,
+   "aH3": -22.03,
+   "aH4": -33.9,
+   "aH5": -48.99,
+   "aH6": -63.01
+  },
+  "57/96": {
+   "H2": -11.85,
+   "H3": -10.89,
+   "H4": -20.97,
+   "H5": -29.86,
+   "H6": -34.01,
+   "aH2": -9.58,
+   "aH3": -6.67,
+   "aH4": -16.38,
+   "aH5": -25.27,
+   "aH6": -28.32
+  },
+  "69/110": {
+   "H2": -9.33,
+   "H3": -15.13,
+   "H4": -38.81,
+   "H5": -43.54,
+   "H6": -48.12,
+   "aH2": -5.54,
+   "aH3": -10.25,
+   "aH4": -35.48,
+   "aH5": -30.33,
+   "aH6": -32.29
+  },
+  "69/127": {
+   "H2": -5.5,
+   "H3": -8.89,
+   "H4": -30.0,
+   "H5": -30.42,
+   "H6": -38.3,
+   "aH2": -1.0,
+   "aH3": -3.53,
+   "aH4": -29.31,
+   "aH5": -18.63,
+   "aH6": -25.42
+  },
+  "69/64": {
+   "H2": -19.19,
+   "H3": -32.58,
+   "H4": -64.46,
+   "H5": -73.95,
+   "H6": -76.64,
+   "aH2": -17.23,
+   "aH3": -29.03,
+   "aH4": -54.37,
+   "aH5": -55.91,
+   "aH6": -52.98
+  },
+  "69/96": {
+   "H2": -12.48,
+   "H3": -20.27,
+   "H4": -46.07,
+   "H5": -54.34,
+   "H6": -56.21,
+   "aH2": -9.28,
+   "aH3": -15.79,
+   "aH4": -40.57,
+   "aH5": -39.96,
+   "aH6": -37.94
+  },
   "key0/max": {
-   "H2": 14.63,
-   "H3": 7.84,
-   "H4": 12.83,
-   "H5": 8.44,
-   "H6": 6.81,
-   "aH2": 17.19,
-   "aH3": 9.87,
-   "aH4": 17.76,
-   "aH5": 12.36,
-   "aH6": 17.03
+   "H2": 4.75,
+   "H3": 7.6,
+   "H4": 4.52,
+   "H5": -0.32,
+   "H6": 2.42,
+   "aH2": 10.53,
+   "aH3": 10.38,
+   "aH4": 3.35,
+   "aH5": 8.71,
+   "aH6": 10.7
+  },
+  "key11/max": {
+   "H2": -3.79,
+   "H3": -3.87,
+   "H4": -22.61,
+   "H5": -20.34,
+   "H6": -23.48,
+   "aH2": 0.99,
+   "aH3": 0.49,
+   "aH4": -12.55,
+   "aH5": -8.66,
+   "aH6": -16.17
+  },
+  "key14/max": {
+   "H2": -6.36,
+   "H3": -7.79,
+   "H4": -24.06,
+   "H5": -29.16,
+   "H6": -33.2,
+   "aH2": -1.91,
+   "aH3": -2.96,
+   "aH4": -22.58,
+   "aH5": -16.81,
+   "aH6": -22.09
+  },
+  "key19/max": {
+   "H2": -7.25,
+   "H3": -12.32,
+   "H4": -36.12,
+   "H5": -37.95,
+   "H6": -49.27,
+   "aH2": -2.63,
+   "aH3": -6.23,
+   "aH4": -34.27,
+   "aH5": -27.45,
+   "aH6": -33.82
+  },
+  "key4/max": {
+   "H2": 1.84,
+   "H3": 6.81,
+   "H4": -8.26,
+   "H5": -2.82,
+   "H6": -2.1,
+   "aH2": 8.96,
+   "aH3": 10.88,
+   "aH4": -4.25,
+   "aH5": 10.06,
+   "aH6": 2.99
+  },
+  "key7/max": {
+   "H2": 4.7,
+   "H3": 4.71,
+   "H4": -20.85,
+   "H5": -1.41,
+   "H6": -7.21,
+   "aH2": 10.75,
+   "aH3": 9.44,
+   "aH4": -3.47,
+   "aH5": 10.56,
+   "aH6": -4.0
   }
  }
 }

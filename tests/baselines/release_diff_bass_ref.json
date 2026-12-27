@@ -1,5 +1,5 @@
 {
- "_doc": "the bass harmonic ceilings (keys <= 54) of tools/release_diff.py's pristine H2..H6: measured with its own window and bands on held single notes of an electric piano of the same design (three strike levels, ~v35 / v85 / v120; numbers only, no audio kept), linear in key and velocity between the measured keys 29-50, the nearest outside, below v35 the v35 layer, above v120 the 85 -> 120 slope extended, never under the v120 layer (an extrapolation, not a measurement); release_diff.ceiling: limit = max(the rule, this + 3 dB) on these cells only (2026-12-27, the owner: richer than the instrument fails)",
+ "_doc": "the bass and mid harmonic ceilings (keys <= 76) of tools/release_diff.py's pristine H2..H6: measured with its own window and bands on held single notes of an electric piano of the same design (three strike levels, ~v35 / v85 / v120; numbers only, no audio kept), linear in key and velocity between the measured keys 29-76 (71 / 76 without the middle layer: linear between the other two), the nearest outside, below v35 the v35 layer, above v120 the 85 -> 120 slope extended, never under the v120 layer (an extrapolation, not a measurement); release_diff.ceiling: limit = max(the rule, this + 3 dB) on these cells only (2026-12-27, the owner: richer than the instrument fails)",
  "cells": {
   "k28v110": {
    "H2": 9.1,
@@ -126,6 +126,90 @@
    "H4": -15.23,
    "H5": -5.53,
    "H6": -12.47
+  },
+  "k57v110": {
+   "H2": -3.08,
+   "H3": -1.04,
+   "H4": -16.48,
+   "H5": -13.37,
+   "H6": -16.69
+  },
+  "k57v127": {
+   "H2": 5.43,
+   "H3": 8.6,
+   "H4": -12.01,
+   "H5": 3.71,
+   "H6": 0.85
+  },
+  "k57v20": {
+   "H2": -24.27,
+   "H3": -36.55,
+   "H4": -53.26,
+   "H5": -64.84,
+   "H6": -103.16
+  },
+  "k57v40": {
+   "H2": -23.4,
+   "H3": -34.42,
+   "H4": -50.24,
+   "H5": -62.2,
+   "H6": -97.09
+  },
+  "k57v64": {
+   "H2": -19.23,
+   "H3": -24.18,
+   "H4": -35.74,
+   "H5": -49.55,
+   "H6": -67.96
+  },
+  "k57v96": {
+   "H2": -10.08,
+   "H3": -8.98,
+   "H4": -20.16,
+   "H5": -27.43,
+   "H6": -31.13
+  },
+  "k69v110": {
+   "H2": -7.97,
+   "H3": -13.28,
+   "H4": -39.0,
+   "H5": -38.34,
+   "H6": -41.34
+  },
+  "k69v127": {
+   "H2": -3.82,
+   "H3": -6.93,
+   "H4": -31.19,
+   "H5": -25.21,
+   "H6": -33.8
+  },
+  "k69v20": {
+   "H2": -25.07,
+   "H3": -42.71,
+   "H4": -77.89,
+   "H5": -81.75,
+   "H6": -81.73
+  },
+  "k69v40": {
+   "H2": -23.97,
+   "H3": -40.7,
+   "H4": -75.15,
+   "H5": -79.34,
+   "H6": -78.8
+  },
+  "k69v64": {
+   "H2": -18.69,
+   "H3": -31.06,
+   "H4": -62.0,
+   "H5": -67.78,
+   "H6": -64.74
+  },
+  "k69v96": {
+   "H2": -11.39,
+   "H3": -18.51,
+   "H4": -45.43,
+   "H5": -49.16,
+   "H6": -47.55
   }
  }
 }

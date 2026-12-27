@@ -308,6 +308,12 @@ static uint32_t rh_top_x(uint32_t key, uint32_t vel, uint32_t *g8)   /* the cut 
 {
     uint32_t r = RH_TOP_R[rh_type & 3u][key], span = RH_TOP_S[rh_type & 3u][key], g = RH_TOP_G[rh_type & 3u][key], u;
     *g8 = 0;
+#ifdef RH_TOP_K
+    /* the swung mid keys (voicing.swing_db_points): their pickups already voice the strike against the reference's
+     * velocity growth, so the clean top's cut (and its gain back) is scaled per key (params voicing.top_scale_points) */
+    r = (r * RH_TOP_K[key]) >> 7;
+    g = (g * RH_TOP_K[key]) >> 7;
+#endif
     if (span) {                               /* above key 72: the ceiling's own span (1 .. 255 steps); its loudness
                                                * gain back on the square of the ramp (the fundamental's large-swing
                                                * part is lost only near v127; v64 keeps its level) */
