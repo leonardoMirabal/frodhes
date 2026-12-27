@@ -78,6 +78,9 @@ NL_VEL = 100     # (the superposition renders: a v127 5-note chord reaches the l
 END = 4500
 PK_TOL = 2.0     # an effect's peak over the bypass' (every signal): the touch wah's onset +1.6 dB (its band-pass' own
                  # resonant peak before the make-up settles), every other effect +0.5 dB at most (EQ / filter 127 exempt)
+PK_TOL_X = {("pan", 127): 2.5, ("delay-ana-fb", 64): 2.5, ("delay-ana-fb", 127): 2.5}   # user-approved 2026-12-27:
+                 # the mid range's richer C3-E4 notes (lowreg M1) sustain near their strike peak, so the slow pan
+                 # (+2.4) and ANA's feedback repeats (+2.45) sum onto the chord's sustain; every other line keeps PK_TOL
 NL_FLOOR, NL_TOL = -80.0, 6.0     # nl fails over max(the bypass' residual, -80 dBFS) + 6 dB (DIG's int16 line: ~-78)
 
 
@@ -211,7 +214,7 @@ def gate(builds, quick=False, presets=False, n=None, verbose=False):
                     bad.append("nl")
                 if mix0 and d == 0 and abs(dl) > 0.5:
                     bad.append("lvl0")
-                if r["pk"] > dry["pk"] + PK_TOL:
+                if r["pk"] > dry["pk"] + PK_TOL_X.get((name, d), PK_TOL):
                     bad.append("peak")
                 if name == "eq" and d == 127 or name.startswith("filter") and d == 127:
                     bad = [x for x in bad if x not in ("limiter", "peak")]   # (+15 dB on every band / RESO 127: a level
