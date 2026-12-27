@@ -537,8 +537,27 @@ def floor_bin(v, cell):
     return "h1" in cell and v + cell["h1"] <= H_ABS_FLOOR
 
 
-def ceiling(cid, lab, m, v, b, cell=None):
-    """(limit, why) of a pristine ceiling for this value, or None"""
+BASS_REF = os.path.join(ROOT, "tests", "baselines", "release_diff_bass_ref.json")
+# (2026-12-27, the owner: the bass "sweet spot", as tools/dry_dist.py BASS_REF.) H2..H6 of a bass note (keys <= 54) may
+# reach a held instrument note's own value + MARGIN on this metric (BASS_REF: an electric piano of the same design,
+# keys 29-50 at three strike levels, interpolated; numbers only, no audio kept) when that is above the rule below:
+# richer than the instrument still fails. inh / imd / clicks / noise and keys 55 up: as before.
+_bass_ref = None
+
+
+def bass_ref():
+    global _bass_ref
+    if _bass_ref is None:
+        try:
+            _bass_ref = json.load(open(BASS_REF))["cells"]
+        except OSError:
+            _bass_ref = {}
+    return _bass_ref
+
+
+def ceiling(cid, lab, m, v, b, cell=None, tyx=0.0):
+    """(limit, why) of a pristine ceiling for this value, or None; tyx: the TYPE's own excess over STAGE 77 on this
+    cell in the last release (>= 0, BASS_REF cells only: the reference is a STAGE 77-type instrument)"""
     cfg = cid.split("/")[2]
     if m[0] == "H" and m[1:].isdigit() and fx_cell(cid) and cell and "h1" in cell and v + cell["h1"] < FX_FLOOR:
         return None                     # under the reverb's int16 grain (FX_FLOOR); the grain has its own ceiling
@@ -548,6 +567,9 @@ def ceiling(cid, lab, m, v, b, cell=None):
         lim = max(b + MARGIN, FLOOR_H)
         if m == "H3" and lab.endswith("v127") and b <= CEIL_H3:
             lim = min(lim, CEIL_H3)
+        br = bass_ref().get(lab, {}).get(m)
+        if br is not None and br + MARGIN + tyx > lim:
+            return br + MARGIN + tyx, "a bass harmonic over the instrument's own (BASS_REF) + 3 dB (+ the TYPE's excess)"
         return lim, "harmonic distortion over the last release + 3 dB"
     if m in ("inh", "imd"):
         return b + MARGIN, "aliasing / inharmonic energy over the last release + 3 dB"
@@ -560,6 +582,15 @@ def ceiling(cid, lab, m, v, b, cell=None):
     if m == "keyup" and cfg != "PRESET":            # (a preset's delay repeats the strike after the key-up: diff only;
         return 0.5, "louder after the key-up"       # 0.9.9's F18 HQ k69 v64 is +1.7 dB by its echo)
     return None
+
+
+def ty_excess(base, cid, lab, m, b):
+    """the TYPE's excess over STAGE 77 on this cell in the last release (>= 0; 0 for STAGE 77 / no sibling)"""
+    p = cid.split("/")
+    if len(p) < 4 or p[1] == "ST77" or p[1] not in ("SUIT", "FELT", "DYNO"):
+        return 0.0
+    st = base.get("/".join([p[0], "ST77"] + p[2:]), {}).get(lab, {}).get(m)
+    return max(0.0, b - st) if st is not None else 0.0
 
 
 def proven(expected, cid, lab, m, v, b, used):
@@ -654,7 +685,7 @@ def judge(cand, base, expected):
                     if m != "lim" and "level" in bl and bl["level"] >= SILENT:
                         fails.append((cid, lab, m, v, None, None, "no baseline value"))
                     continue
-                c = ceiling(cid, lab, m, v, b, ms)
+                c = ceiling(cid, lab, m, v, b, ms, ty_excess(base, cid, lab, m, b))
                 if c and v > c[0] + 1e-9 and proven(expected, cid, lab, m, v, b, used) is None:
                     fails.append((cid, lab, m, v, b, c[0], "CEILING: " + c[1]))
                 d = None if m in NODIFF else moved(m, v, b)

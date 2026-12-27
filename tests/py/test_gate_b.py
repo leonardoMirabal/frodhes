@@ -61,7 +61,7 @@ def c_render(note, vel, dur_ms, off_ms=None, tag="gb"):
 def gold(note, vel, dur_s, off_s=None):
     k = KEYS[note]
     return gm.render_batch([k], SPEC["pickup"], [vel], dur_s, off_at=off_s,
-                           gains=[k["gain"]])[0]
+                           gains=[k["gain"] * gm.type_gain(k, vel)])[0]   # (the TYPE level per key: STAGE 77)
 
 
 def residual_db(c, g):

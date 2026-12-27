@@ -87,7 +87,9 @@ def test_soft_glide_second_harmonic(tmp_path):
     reaches its table's limit in the first seconds; build/sonic/check0910.py's T60 H2/H1 soft row, to the noise floor:
     0.54 -> 0.84, measured 0.65..0.93 per note), the fundamental's T60 is Classic's within 2 %, H2/H1 rises at most
     8 dB over its 0.1 s value (measured 7.1 at key 28: the bloom, bounded); v64 (out of the glide's range) keeps
-    Classic's 2nd harmonic within 5 %; never louder after the key-up"""
+    Classic's 2nd harmonic within 5 %; never louder after the key-up. Keys up to 54 (28, 48): no glide in either build
+    since the low-register study (2026-12, rhodes.c RH_HD_KLO: the bass partials decay at their own physical rates), so
+    their 2nd harmonic is Classic's within 5 % at every velocity"""
     notes = [(n, v) for n in (28, 48, 64) for v in (20, 40, 64)]
     c, h, at = _held(tmp_path, notes, 8.0, "glide", ["0 midi 0xB0 119 127", "0 midi 0xB0 104 0"])
     for n, v, a, up in at:
@@ -97,7 +99,7 @@ def test_soft_glide_second_harmonic(tmp_path):
         c2, _ = _t60(c, n, 2, t0 + 0.5, t0 + 7.5)
         h2, y2 = _t60(h, n, 2, t0 + 0.5, t0 + 7.5)
         assert abs(h1 / c1 - 1) < 0.02, (n, v, c1, h1)
-        if v <= 40:
+        if v <= 40 and n >= 55:
             assert h2 / c2 >= 1.5, (n, v, c2, h2)
             w = h[a + 4410:a + 4410 + 8192]
             r0 = _harm(w, n, 2) - _harm(w, n, 1)

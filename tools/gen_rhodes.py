@@ -529,6 +529,42 @@ def pickup_drive(p, spec_keys, fams):
         lo = np.where(up, mid, lo)
         hi = np.where(up, hi, mid)
     mdb = np.zeros(len(jobs)) if phys else 0.5 * (lo + hi)
+    tc = c.get("top_cap")                                  # the swung bass keys' hardest strikes: less swing (the felt's
+    if tc and p["voicing"].get("swing_db_points"):         # compression; 2026-12-27: their harmonics over a held
+        sp = p["voicing"]["swing_db_points"]               # instrument note's at v110..127), db at v127, none at v0
+        if "v_knee" in tc:                                 # "v_knee": the felt saturates: above the knee anchor the
+            ka = V_ANCH.index(tc["v_knee"])                # tip swings no further than at the knee (V1's peak, the
+            pk = {}                                        # golden model, with the excursion solved above), x the
+            for j, (k, a) in enumerate(jobs):              # key's weight; a harder strike never swings less
+                if a >= ka:
+                    s = dict(spec_keys[k])
+                    s["modes"] = [dict(md, b=md["b"] * 10 ** (mdb[j] / 20)) for md in spec_keys[k]["modes"]]
+                    pk[(k, a)] = gm.v1_peak(s, V_ANCH[a])
+        for j, (k, a) in enumerate(jobs):                  # and below (linear), x the key's swing / full_db (<= 1)
+            sw = float(np.interp(spec_keys[k]["midi"], [q[0] for q in sp], [q[1] for q in sp]))
+            w = min(1.0, max(0.0, sw / tc["full_db"]))
+            v = V_ANCH[a]
+            if "v_knee" in tc:
+                if w > 0 and a > ka:
+                    mdb[j] -= w * max(0.0, 20 * math.log10(pk[(k, a)] / pk[(k, ka)]))
+            elif w > 0 and v > tc["v0"]:
+                mdb[j] -= tc["db"] * w * (v - tc["v0"]) / (127.0 - tc["v0"])
+        if tc.get("mono"):                                 # "mono": a harder strike never swings less: from the
+            am = V_ANCH.index(tc["mono"])                  # anchor "mono" up, each anchor's V1 peak at least the
+            ix = {kv: j for j, kv in enumerate(jobs)}      # one under it's (the swung keys only)
+            for k in range(nk):
+                if float(np.interp(spec_keys[k]["midi"], [q[0] for q in sp], [q[1] for q in sp])) <= 0:
+                    continue
+                prv = None
+                for a in range(am, na):
+                    j = ix[(k, a)]
+                    s = dict(spec_keys[k])
+                    s["modes"] = [dict(md, b=md["b"] * 10 ** (mdb[j] / 20)) for md in spec_keys[k]["modes"]]
+                    q = gm.v1_peak(s, V_ANCH[a])
+                    if prv is not None and q < prv:
+                        mdb[j] += 20 * math.log10(prv / q)
+                        q = prv
+                    prv = q
     bk, H1n = measure(mdb)
     print("pickup drive: bark error worst %.2f dB, median %.2f dB; excursion %.1f .. %.1f dB" % (
         float(np.max(np.abs(bk - tgt))), float(np.median(np.abs(bk - tgt))), float(mdb.min()), float(mdb.max())),
@@ -674,6 +710,9 @@ def type_level_keys(p, spec_keys, fams):
     sel = [s for s in spec_keys if abs(s["off"] - pickup_off(p, s["fam"])) > 1e-12]
     for s in spec_keys:
         s["tfg"] = [1.0] * 4
+    vt = p.get("pickup_drive", {}).get("type_vel_tilt") or {}
+    for s in spec_keys:                              # (RH_TYPE_VTK's dB per TYPE, kept for the golden model)
+        s["vtk"] = [float(vt.get(str(t), {}).get(str(s["midi"]), 0.0)) for t in range(4)]
     if not sel:
         return
     rms = lambda r: float(np.sqrt(np.mean(r[2205:13230] ** 2))) + 1e-12

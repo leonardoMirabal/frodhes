@@ -86,6 +86,15 @@ def vgain(spec, v):
     return 1.0 if pg is None else min(65535, max(1, (vlaw(pg, v) << 15) // max(1, vlaw(spec["pulse"]["pdrv"], v)))) / 65536.0
 
 
+def type_gain(spec, v, ty=0):
+    """the TYPE's level per key and its slope against velocity on the swung keys (rhodes.c RH_TYPE_FGK x RH_TYPE_VTK,
+    the integers as the C engine applies them at the strike; 1.0 on the other keys)"""
+    g = max(1, min(65535, int(round(16384 * spec.get("tfg", [1.0] * 4)[ty])))) / 16384.0 if "tfg" in spec else 1.0
+    db = spec.get("vtk", [0.0] * 4)[ty]
+    sl = int(round(16384 * (10 ** (db / 40) - 10 ** (-db / 40)) / 103))
+    return g * (16384 + sl * (v - 75)) / 16384.0
+
+
 def pulse_params(spec, v):
     """(shape int16 list, pamp Q15, prate Q16) exactly as rh_load_pulse() computes them. With the pickup drive
     (gen_rhodes.pickup_drive) the force the modes get is the drive's excursion law pdrv, not the physical pamp."""

@@ -322,10 +322,28 @@ def build_hq(out, src=ROOT):
     return out
 
 
+BASS_REF = os.path.join(ROOT, "tests", "baselines", "dry_dist_bass_ref.json")
+# (2026-12-27, the owner: the bass "sweet spot".) The bass cells (keys <= 54: 28, 33, 45) of H2..H6 / aH2..aH6 may reach
+# a held instrument note's own value + MARGIN on the same metric (BASS_REF: measured with these windows and bands on
+# an electric piano of the same design, keys 29-50 at three strike levels, interpolated; numbers only, no audio kept;
+# build/ tools refceil.py made it), when that is above the 0.9.11 rule: the low-register study's bass grows the
+# harmonics an instrument has, and richer than the instrument still fails. inh / imd / aliasing and keys 55 up: as before.
+# The reference is a STAGE 77-type instrument: a brighter TYPE's ceiling adds its own excess over STAGE 77 on that
+# cell in the base build (>= 0; BELL DYNO's bell voicing, 2026-12-27 the owner).
+
+
+def bass_ref():
+    try:
+        return json.load(open(BASS_REF))["cells"]
+    except OSError:
+        return {}
+
+
 def judge(cells, base, methods_base="A"):
     """[(cell, metric, value, base, limit, ok)]; every method is held to the base's A (one
     method, as 0.9.9 had)"""
     rows = []
+    bref = bass_ref()
     for tag, notes in cells.items():
         cfg, ty, _ = tag.split("-")
         bt = base.get(f"{cfg}-{ty}-{methods_base}") or {}
@@ -348,6 +366,10 @@ def judge(cells, base, methods_base="A"):
                     lim = max(lim, b + bn[ab] - ms[ab] + MARGIN)
                 if m in ("H3", "aH3") and (label.endswith("/127") or label.endswith("/max")):
                     lim = min(b + MARGIN, CEIL_H3) if b <= CEIL_H3 else b + MARGIN
+                if m in bref.get(label, {}):          # (BASS_REF: a bass cell, the instrument's own value + 3 dB,
+                    st = (base.get(f"{cfg}-ST77-{methods_base}") or {}).get(label, {}).get(m)   # + the TYPE's own
+                    tyx = max(0.0, b - st) if st is not None else 0.0   # excess over STAGE 77 in the base build)
+                    lim = max(lim, bref[label][m] + MARGIN + tyx)
                 rows.append((f"{tag} {label}", m, v, b, lim, bool(v <= lim + 1e-9)))
     return rows
 
