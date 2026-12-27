@@ -346,6 +346,8 @@
   "top_scale_points": [[21, 1], [45, 1], [50, 0.5], [55, 0.142857], [57, 0.7], [59, 0], [65, 0], [76, 0.25], [82, 1]],
   "_doc_bark": "bark_swung_db: BARK above 64 adds at most this many dB of tip swing on the keys with a swing (rhodes.c RH_BARK_KW; BARK 127 is +6 dB elsewhere): BARK 127 on the swung bass aliased (key 36 v127)",
   "bark_swung_db": 2.0,
+  "_doc_knock": "keyup_knock_swing: the key-up knock above NOISE 48 (the part 0.9.19's audible knock adds) x 10^(-this x the key's swing / 20) (rhodes.c RH_KNQ): the swung bass's rich period put the knock 8-10 dB over the same phase a period before at NOISE 127 (test_release_never_louder's onset; 0.25: x0.37 at the 35 dB bass, x0.61 at C4); NOISE 48 and below unchanged",
+  "keyup_knock_swing": 0.25,
   "hd_keys": [54, 55],
   "swing_h1_law": 0,
   "kap_a127_ref": [0.05036768150619406, 0.05101942904885624, 0.051078953357192695, 0.0527338405241596, 0.05293300427807385, 0.05238301248642622, 0.05363760359147405, 0.055430995502752725, 0.05649914025900912, 0.0576135248202793, 0.05887946259248342, 0.05838106994154501, 0.09906738688965377, 0.10281400956747719, 0.1049401627530865, 0.10720004229839897, 0.11102489295332263, 0.11283167500369894, 0.11703174012621348, 0.1163411637169008, 0.12021508858639926, 0.12699038359889855, 0.1326461532623429, 0.14156694716595114, 0.14865741067699415, 0.15875990884966698, 0.1699493109393763],

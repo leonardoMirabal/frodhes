@@ -397,6 +397,8 @@ static inline uint32_t rh_vsig(void)
  * up, so the knob did nothing (#72; tests/py/test_noise_keyoff.py) */
 /* the felt noise at the key-up the same way: in full down to a note left at RH_FELT_FULL of the full force, in
  * proportion below */
+#define RH_KU_DEF 1638u                        /* KN_KEYUP[48], the default NOISE's key-up knock (fx_tables.h;
+                                                * tests/py/test_release_never_louder.py checks it) */
 #ifndef RH_FELT_FULL
 #define RH_FELT_FULL 16384
 #endif
@@ -1771,6 +1773,13 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
         {   /* force gain: BARK scales the tip (the pickup then barks), BELL the overtones; saturating */
             int64_t b = ((((int64_t)km->b * rh_bark_key(n - RH_KEY_LO)) >> 16) * ty->bark) >> 16;
             if (m == RH_O1 || m == RH_O2) b = (((b * rh_ty_bell(ty->bell)) >> 16) * bell) >> 16;
+            if (m == RH_V2 && rh_type == 2u && n > 50u && n < 68u) {   /* EARLY FELT's beat partner (whirl) on
+                                                        * 51-67 x0.9 (x1 at 50 and 68): its pickup deepens the heard
+                                                        * wobble there 0.3 dB over the other TYPEs' (2.6 against 2.35
+                                                        * dB p-p at C4 v127); now at theirs */
+                uint32_t e = n < 55u ? (n - 50u) * 4u : n > 64u ? (68u - n) * 5u : 20u;   /* the taper, of 20 */
+                b = (b * (int64_t)(32768 - (int32_t)((3277u * e) / 20u))) >> 15;
+            }
             s->b = b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
         }
     }
@@ -2098,7 +2107,12 @@ static void rh_events(void)                     /* the block's start (rh_render,
                     if (rh_pedal_w && rh_thump && !v->ptab) {  /* the felt lands on the tine: a soft knock */
                         uint32_t key = v->rd ? (v->note < RH_KEY_LO ? 0u : v->note > RH_KEY_LO + RH_NKEY - 1u ? RH_NKEY - 1u : (uint32_t)v->note - RH_KEY_LO)
                                    : (uint32_t)(v->k - RH_KEYS);
-                        int32_t th = (int32_t)(((uint32_t)rh_left(v) * (uint32_t)rh_thump) >> 15);   /* NOISE's share
+                        uint32_t tq = rh_thump;     /* the swung keys: the knock above NOISE 48 (0.9.19's audible
+                                                         * knock) x RH_KNQ's 10^(-0.25 x the swing / 20): their rich
+                                                         * period put it 8-10 dB over the same phase one period before
+                                                         * at NOISE 127 (test_release_never_louder's onset) */
+                        if (tq > RH_KU_DEF && !v->rd) tq -= ((tq - RH_KU_DEF) * RH_KNQ[key]) >> 8;
+                        int32_t th = (int32_t)(((uint32_t)rh_left(v) * tq) >> 15);   /* NOISE's share
                                                          * of the force left (<= 32768 x 29333: fits) */
                         th = mul15(th, v->rgain);                   /* the release velocity's x0.6..1.4 */
                         if (rh_pedal_w < 32768) th = mul15(th, rh_pedal_w);   /* a half pedal: the felt lands as

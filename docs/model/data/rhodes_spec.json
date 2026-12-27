@@ -70801,6 +70801,7 @@
   "voicing": {
    "_doc": "pickup voicing: H2/H1 (dB, 30..300 ms) of a v = 100 strike per key; each key's tip scale (b) is set to it (gen_rhodes.voice_pickups). A Rhodes at mf is mostly fundamental (R05 W3: the bass voiced for 'mostly fundamental'; W6 E3: fundamental loudest); the bark grows with the tip swing toward v = 127. Replaces tip_peak_gap_v127 as the b scale (that one only sets the starting point).",
    "_doc_bark": "bark_swung_db: BARK above 64 adds at most this many dB of tip swing on the keys with a swing (rhodes.c RH_BARK_KW; BARK 127 is +6 dB elsewhere): BARK 127 on the swung bass aliased (key 36 v127)",
+   "_doc_knock": "keyup_knock_swing: the key-up knock above NOISE 48 (the part 0.9.19's audible knock adds) x 10^(-this x the key's swing / 20) (rhodes.c RH_KNQ): the swung bass's rich period put the knock 8-10 dB over the same phase a period before at NOISE 127 (test_release_never_louder's onset; 0.25: x0.37 at the 35 dB bass, x0.61 at C4); NOISE 48 and below unchanged",
    "bark_swung_db": 2.0,
    "h2_v100_points": [
     [
@@ -70861,6 +70862,7 @@
     0.15875990884966698,
     0.1699493109393763
    ],
+   "keyup_knock_swing": 0.25,
    "swing_db_points": [
     [
      21,

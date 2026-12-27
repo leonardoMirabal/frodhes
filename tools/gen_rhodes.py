@@ -1099,6 +1099,11 @@ def emit(spec, fam_tabs):
           "swing / 17 dB (rh_init) */")
         w("  " + ",".join(str(int(round(128 * min(1.0, max(0.0, 1.0 - k.get("swing_db", 0.0) / 17.0)))))
                           for k in spec["keys"]) + "};")
+        kq = p.get("voicing", {}).get("keyup_knock_swing", 0.0)
+        w("static const uint8_t RH_KNQ[RH_NKEY] = {   /* Q8: the cut of the key-up knock above NOISE 48 per key, 1 - "
+          "10^(-voicing.keyup_knock_swing x the swing / 20) (rhodes.c; 0 = none) */")
+        w("  " + ",".join(str(256 - int(round(256 * 10 ** (-kq * k.get("swing_db", 0.0) / 20))))
+                          for k in spec["keys"]) + "};")
         w("static const uint32_t RH_DRV_SG[RH_NKEY] = {   /* Q16: the velocity method MAP's gain over the drive's (rh_vm_level) */")
         w("  " + ",".join(str(max(1, min(0xFFFFFFFF, int(round(65536 * k["drive"]["sg"]))))) for k in spec["keys"]) + "};")
         w("#ifdef FR_HQ   /* the Move's HQ live contact: the force gains' scale over the physical ones (hq_pulse) */")
