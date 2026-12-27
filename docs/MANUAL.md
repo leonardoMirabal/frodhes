@@ -11,8 +11,11 @@ are chords, an arpeggiator, a pattern recorder, scales and tap tempo.
 On the electric piano, the hammer strikes a tine, the tine rings against its tonebar, and a magnetic pickup turns the
 motion into sound. As on a real instrument, no two keys are quite the same: each one rings a little longer or
 shorter and a little louder or softer than its neighbours, and every key stays exactly in tune. A held note from E2
-to C6 has the tine's slow whirl: its level wobbles gently, about 2 dB, once or twice a second. Struck hard, the bass
-goes a touch sharp and settles as it rings. The vibraphone and the marimba are computed the same way (section 5).
+to C6 has the tine's slow whirl: its level wobbles gently, about 2 dB, once or twice a second. In the bass the long
+tine swings wide through the pickup's field, so on every tine type (STAGE 77, SUITCASE, EARLY FELT, BELL DYNO) the
+low notes are deep and full, with the warm second and third harmonics of the real instrument, and a held bass note
+sustains as a bass does. The same richness carries up smoothly through the middle of the keyboard to about D6, one
+even tone across C3. Struck hard, the bass goes a touch sharp and settles as it rings. The vibraphone and the marimba are computed the same way (section 5).
 
 Frodhes is an independent open-source project, not affiliated with or endorsed by M-VAVE,
 the Rhodes or Fender trademark owners or any instrument maker. It comes with no warranty: install it at your own risk. The original
@@ -407,7 +410,8 @@ keeps its level while the loudest parts are squeezed. It never gives back more t
 moment, so no peak comes out louder than with the compressor off (MAKEUP, set by hand, can still raise it). Past −25 dB a strike gets the full RATIO and a held
 note then relaxes to about two thirds of the reduction over 0.2 s, so heavy settings bring the sustain up instead of
 clamping it. Its release follows the music: a chord's beating does not pump it, a new strike lets it go at RELEASE's
-speed.
+speed. It grabs at ATTACK's speed only when a note is struck; between strikes it follows a rising level gently, as it
+lets go, so the slow beating of a low chord does not move its gain either and low chords stay clean.
 
 ### EQ
 

@@ -5,7 +5,8 @@ computer, and iPhone and iPad.**
 
 No samples: every note is calculated as you play it, from how the real instrument works. A hammer strikes a tine
 and a pickup turns its motion into sound; a mallet strikes a bar and its tube rings along. Play softly and it is
-warm; play hard and it barks or rings.
+warm; play hard and it barks or rings. The electric pianos' bass is deep and full and sustains as a bass does, with
+one even tone up through the middle of the keyboard.
 
 Frodhes is free on every device here; the iPhone and iPad app is paid, on the App Store. If you enjoy it, you can
 [buy me a coffee](https://ko-fi.com/leomirabal).
