@@ -307,6 +307,30 @@ static uint32_t rh_mk_q12(const uint8_t *row, uint32_t vel)      /* Q12, < 2^16 
  * ramp as steep as the H2 it holds under tools/rh_top.py CAP_POINTS), and RH_TOP_G on the ramp's square. Both velocity
  * methods: the drive's force (RH_PDRV) and make-up, MAP's X and G. Note-on / re-strike only */
 #ifdef RH_TOP_Q
+#ifdef RH_TOP_K
+/* v127 at least as bright as v110 on the swung keys (2026-12-28): there the force law adds less swing from v110 to
+ * v127 (~2 dB) than the cut's 0.15 dB a step takes (17 steps, 2.6 dB), so v127 played darker than v110 (TYPE 0 key
+ * 50 the attack's centroid -13 %). Above v110 (or the key's knee, if later) the cut grows at RH_TOP_SL / 16 of its
+ * slope on keys 37-56 (a 4-key taper at each end: no step to the neighbours); its gain back keeps the full ramp's
+ * RH_TOP_G part, so the fundamental's level is the cut's alone. Not key 48 (C3): its v127 strike sets the peak of the
+ * hard chord 48 55 60 64, which the effects' peak gate (tools/fx_pristine.py) holds to (the strike's sum with a
+ * brighter C3 falls 0.6 dB, the touch wah's onset rises 1 dB); nor 57 and up (the pristine grid's k57 / mid-chord
+ * cells). Velocities up to v110: the engine as it was. */
+#define RH_TOP_V1 110u
+#define RH_TOP_SL 6u
+#define RH_TOP_KA 15u                                       /* key index 15 = key 36: weight 0 .. 4 at 40 */
+#define RH_TOP_KB 36u                                       /* key index 36 = key 57: weight 0 (4 at 53) */
+#ifndef RH_TOP_NK
+#define RH_TOP_NK 27u                                       /* key 48 (-DRH_TOP_NK=99u: 48 too) */
+#endif
+static uint32_t rh_top_w(uint32_t key)                       /* the weight, 0 .. 4 */
+{
+    uint32_t w = key - RH_TOP_KA;
+    if (w >= RH_TOP_KB - RH_TOP_KA || key == RH_TOP_NK) return 0;
+    w = w > RH_TOP_KB - key ? RH_TOP_KB - key : w;
+    return w > 4u ? 4u : w;
+}
+#endif
 static uint32_t rh_top_x(uint32_t key, uint32_t vel, uint32_t *g8)   /* the cut and the gain back, 1/256 octave */
 {
     uint32_t r = RH_TOP_R[rh_type & 3u][key], span = RH_TOP_S[rh_type & 3u][key], g = RH_TOP_G[rh_type & 3u][key], u;
@@ -328,6 +352,16 @@ static uint32_t rh_top_x(uint32_t key, uint32_t vel, uint32_t *g8)   /* the cut 
     span = r + (r >> 2);
     if (!r || vel + span <= 127u) return 0;
     u = vel + span - 127u;                                   /* 1 .. span */
+#ifdef RH_TOP_K
+    {
+        uint32_t v0 = 127u - span > RH_TOP_V1 ? 127u - span : RH_TOP_V1, w = rh_top_w(key);
+        if (vel > v0 && w) {
+            uint32_t c = (r * 8u * (u - (((vel - v0) * (16u - RH_TOP_SL) * w) >> 6))) / span;
+            *g8 = c + (g * 8u * u) / span;                   /* (32-bit divides: as below) */
+            return c;
+        }
+    }
+#endif
     *g8 = ((r + g) * 8u * u) / span;                         /* (32-bit divides; r + g <= 128) */
     return (r * 8u * u) / span;
 }
