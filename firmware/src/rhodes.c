@@ -311,22 +311,16 @@ static uint32_t rh_mk_q12(const uint8_t *row, uint32_t vel)      /* Q12, < 2^16 
 /* v127 at least as bright as v110 on the swung keys (2026-12-28): there the force law adds less swing from v110 to
  * v127 (~2 dB) than the cut's 0.15 dB a step takes (17 steps, 2.6 dB), so v127 played darker than v110 (TYPE 0 key
  * 50 the attack's centroid -13 %). Above v110 (or the key's knee, if later) the cut grows at RH_TOP_SL / 16 of its
- * slope on keys 37-56 (a 4-key taper at each end: no step to the neighbours); its gain back keeps the full ramp's
- * RH_TOP_G part, so the fundamental's level is the cut's alone. Not key 48 (C3): its v127 strike sets the peak of the
- * hard chord 48 55 60 64, which the effects' peak gate (tools/fx_pristine.py) holds to (the strike's sum with a
- * brighter C3 falls 0.6 dB, the touch wah's onset rises 1 dB); nor 57 and up (the pristine grid's k57 / mid-chord
- * cells). Velocities up to v110: the engine as it was. */
+ * slope on keys 37-59 (a 4-key taper at each end: no step to the neighbours); its gain back keeps the full ramp's
+ * RH_TOP_G part, so the fundamental's level is the cut's alone. Velocities up to v110: the engine as it was. */
 #define RH_TOP_V1 110u
 #define RH_TOP_SL 6u
 #define RH_TOP_KA 15u                                       /* key index 15 = key 36: weight 0 .. 4 at 40 */
-#define RH_TOP_KB 36u                                       /* key index 36 = key 57: weight 0 (4 at 53) */
-#ifndef RH_TOP_NK
-#define RH_TOP_NK 27u                                       /* key 48 (-DRH_TOP_NK=99u: 48 too) */
-#endif
+#define RH_TOP_KB 40u                                       /* key index 40 = key 61: weight 0 (4 at 57) */
 static uint32_t rh_top_w(uint32_t key)                       /* the weight, 0 .. 4 */
 {
     uint32_t w = key - RH_TOP_KA;
-    if (w >= RH_TOP_KB - RH_TOP_KA || key == RH_TOP_NK) return 0;
+    if (w >= RH_TOP_KB - RH_TOP_KA) return 0;
     w = w > RH_TOP_KB - key ? RH_TOP_KB - key : w;
     return w > 4u ? 4u : w;
 }
