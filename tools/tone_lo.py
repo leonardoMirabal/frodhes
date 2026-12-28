@@ -31,7 +31,9 @@ OUT = os.path.join(ROOT, "build", "tone_lo")
 BIN = os.path.join(OUT, "frodhes_nolo")
 TONES = tuple(range(0, 65, 4))
 KEYS = tuple(range(33, 90, 2))                   # the swung keys from the -0.75 family up (keys 21-32, the 1/16" family
-TYPES = (0, 1, 3)                                # at -2.0 gap, keep the whole half: their nulls sit at the middle itself,
+TYPES = (0, 1, 3)                                # at -0.9 gap since 2026-12-28, inside the null, keep the whole half: H2
+                                                 # falls all the way to TONE 0, STAGE 77 key 29 +3.2 dB at 64, -10.3 at
+                                                 # 0; at -2.0 their nulls sat at the middle itself,
                                                  # DYNO's from just under to just over it key to key); EARLY FELT keeps
                                                  # it too: its null lies over the middle from key 55 up (TONE 127's H2
                                                  # side), so its range reads between TONE 0 and 127 as it is
