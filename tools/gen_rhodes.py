@@ -1188,6 +1188,18 @@ def emit(spec, fam_tabs):
             assert not any(ROM_LO <= v <= ROM_HI for v in vals)
             w("  {%s}," % ",".join(map(str, vals)))
         w("};")
+    tlo = p["tone"].get("lo_points")
+    if tlo:                                          # rhodes.c RH_TONE_LO: TONE's lower half per TYPE x key (Q7)
+        w("#define RH_TONE_LO 1")
+        w("static const uint8_t RH_TONE_LO_T[4][RH_NKEY] = {   /* Q7: the share of TONE's lower half (to -0.5 gap) "
+          "a key takes, per TYPE (tone.lo_points: to its H2 null at v100; 128 = all) */")
+        for t in range(4):
+            pt = tlo.get(str(t)) or [[21, 1.0], [108, 1.0]]
+            vals = [int(round(128 * min(1.0, max(0.0, float(np.interp(k["midi"], [a for a, _ in pt],
+                                                                       [c for _, c in pt]))))))
+                    for k in spec["keys"]]
+            w("  {%s}," % ",".join(map(str, vals)))
+        w("};")
     bsw = p["voicing"].get("bark_swung_db")
     if bsw is not None and p["voicing"].get("swing_db_points"):   # rhodes.c RH_BARK_KW: BARK's rise on the swung keys
         sp = p["voicing"]["swing_db_points"]

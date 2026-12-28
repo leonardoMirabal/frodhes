@@ -1827,7 +1827,16 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
     {   /* TYPE, TONE and the cap are distances: in the 1/16" family's own gap (twice the 1/32") half as many (S8) */
         uint32_t sh = RH_FAM_SH[k->fam];
         int32_t mx = RH_OFF_MAX >> sh;
-        v->off = k->off + ((ty->off_delta + rh_tone_off) >> sh);
+        int32_t tl = rh_tone_off;
+#if defined(RH_TONE_LO) && !defined(RH_NO_TONE_LO)
+        if (tl < 0)                                    /* TONE's lower half stops at the key's roundest point: on the
+                                                        * swung keys the pickup passes the 2nd harmonic's null on the way
+                                                        * out and H2 rose again (C4 STAGE 77: TONE 0 as bright as 127);
+                                                        * the TYPE's share of the half per key (gen_rhodes, tone.lo_points;
+                                                        * 128 = all of it) */
+            tl = (tl >> 7) * (int32_t)RH_TONE_LO_T[rh_type & 3u][n - RH_KEY_LO];
+#endif
+        v->off = k->off + ((ty->off_delta + tl) >> sh);
         if (v->off > mx) v->off = mx;                  /* never onto the pole axis (the fundamental cancels there) */
         int32_t bg = ty->bark_g, to = rh_tone_off;
         if (bg > 65536 && to < 0) {                    /* BELL DYNO's level trim (x1.36, the only one over 1: set at
