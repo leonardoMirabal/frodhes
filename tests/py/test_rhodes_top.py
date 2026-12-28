@@ -88,6 +88,14 @@ def rh_top_r():
     return [[int(v) for v in row.split(",")] for row in re.findall(r"\{([0-9,]+)\}", body)]
 
 
+def rh_top_k():
+    """the per-key scale of the cut (rhodes_tables.h RH_TOP_K, of 128; 128 on every key when the table is absent)"""
+    import re
+    m = re.search(r"RH_TOP_K\[RH_NKEY\] = \{[^\n]*\n\s*([0-9,]+)\}", open(os.path.join(ROOT, "firmware", "gen",
+                                                                                   "rhodes_tables.h")).read())
+    return [int(v) for v in m.group(1).split(",")] if m else [128] * rh_top.NKEY
+
+
 def test_under_the_knee_the_engine_as_it_was(bins):
     cur, old = bins
     R = rh_top_r()
@@ -100,7 +108,11 @@ def test_under_the_knee_the_engine_as_it_was(bins):
             a, b = render(cur, st, notes, f"{ty}-{meth}"), render(old, st, notes, f"{ty}-{meth}")
             assert a.shape == b.shape and (a == b).all(), f"TYPE {ty} RESPONSE {meth}: a velocity under the knee moved"
     st = ["90 midi 0xB0 119 127", "100 midi 0xB0 80 0", "110 midi 0xB0 40 0"]
-    k = next(k for k in range(60, 90) if R[0][k - rh_top.KEY_LO])
+    # (2026-12-28, the low/mid-register sound, user-approved: the probe takes the first key from 60 whose cut is
+    # still there after the per-key scale RH_TOP_K, rhodes_tables.h; the mid range's swung keys 59-65 have K 0, no
+    # cut by design, so key 60 probed nothing)
+    K = rh_top_k()
+    k = next(k for k in range(60, 90) if (R[0][k - rh_top.KEY_LO] * K[k - rh_top.KEY_LO]) >> 7)
     a, b = render(cur, st, [(k, 127)], "over"), render(old, st, [(k, 127)], "over")
     assert not (a == b).all(), "the cut acts over the knee"
 
