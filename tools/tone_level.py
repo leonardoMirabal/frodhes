@@ -17,7 +17,7 @@ harmonic grows, and the note gets quieter (up to ~10 dB at 127). Every key has i
 the TYPE's voicing, the cap RH_OFF_MAX), so the curve is the loudness against the offset itself: per key, TONE
 32 .. 127 gives its loudness at the offsets it reaches (rhodes_tables.h: the key's offset, the TYPE's, RH_TONE_UP,
 RH_OFF_MAX); one curve for the keys (C2 C3 A3 C5 C6) and a level per key, fitted by least squares, on a grid of
-1/128 gap from -0.5625 to the cap. The pickup output is linear in the voice gain: the gain A(TONE 64's offset) /
+1/64 gap from -1.125 to the cap. The pickup output is linear in the voice gain: the gain A(TONE 64's offset) /
 A(the offset played) gives the loudness back. Physics-only: nothing here reads recordings."""
 import argparse
 import os
@@ -45,8 +45,11 @@ FKEYS = {1: KEYS, 0: (24, 28, 32, 96, 100)}               # per pickup family: i
                                                            # offsets)
 ANCHORS = tuple(range(64, 128, 4)) + (127,)
 VELS = (40, 127)                                           # the two curves: soft, hard (rh_tone_gain blends them)
-SH = 18                                                    # the grid step: 2^18 Q25 = 1/128 gap
-O_LO = -72 << SH                                           # -0.5625 gap
+SH = 19                                                    # the grid step: 2^19 Q25 = 1/64 gap
+O_LO = -72 << SH                                           # -1.125 gap: the swung keys' rest offsets reach -1.1 with
+                                                           # the TYPE's (the low-register study); until then -0.5625 at
+                                                           # 1/128 gap, and those keys' compensation read the clamp
+                                                           # under it (TONE 127: up to +5 / -2.7 LU a key)
 SOS = k_weight_sos(FS)
 
 
@@ -229,7 +232,7 @@ def write(R, n_grid, omax, W=None):
          " * the loudest 32767), per TYPE, soft (v40) and hard (v127): the host engine without the compensation",
          " * (-DRH_NO_TONE_G), NOISE 0, CC 119 RAW, per pickup family (S8; its offsets in its own gap) the LUFS of its keys",
          " * (the 1/32\": C2 C3 A3 C5 C6; the 1/16\": C1 E1 G#1 C7 E7; one curve + a level per key, least squares) on a",
-         " * grid of 2^RH_TG_SH Q25 (1/128 gap) from RH_TG_O_LO to the highest family cap. rhodes.c rh_tone_gain */",
+         " * grid of 2^RH_TG_SH Q25 (1/64 gap) from RH_TG_O_LO to the highest family cap. rhodes.c rh_tone_gain */",
          "#define RH_TG_SH %d" % SH, "#define RH_TG_O_LO (%d)" % O_LO, "#define RH_TG_N %du" % n_grid,
          "static const uint16_t RH_TONE_A[2][4][2][RH_TG_N] = {"]
     for fam in (0, 1):
