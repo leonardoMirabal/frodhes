@@ -46,7 +46,10 @@ done
 SHA=$(git -C "$M" rev-parse --short=8 "$REF^{commit}") || { echo "tail_build: unknown REF $REF" >&2; exit 2; }
 OUT=${OUT:-$MAIN/build/tail/$SHA}
 WT=$MAIN/build/tail/wt-$SHA
-PY=${PY:-$MAIN/build/t3/venv/bin/python}
+# (the project's venv, make setup: numpy, scipy, PyYAML ...; the old build/t3 venv is gone. A bare python3 without
+# PyYAML failed make quick's level, pristine and move-lvl lines, 2026-12-28)
+PY=${PY:-$MAIN/.local/venv/bin/python}
+[ -x "$PY" ] || PY=$MAIN/build/t3/venv/bin/python
 [ -x "$PY" ] || PY=python3
 export PY PYTEST_N=${PYTEST_N:-2} MOVE_VER=$VER FRP_VERSION=$VER
 NICE="nice -n 15"
