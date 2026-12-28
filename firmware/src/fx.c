@@ -536,13 +536,65 @@ FR_RAM2 __attribute__((noinline)) static void fl_pass(int32_t *m, uint32_t n, co
 }
 /* the crossfade: the sub-block through the old TYPE (into m) and, from the same state, the new one (into xf_d[1], its
  * own one-pole fl_op2); the state goes on from either (the stage's update does not depend on the mode); then
- * m = old + (new - old) w, w from w0 by 16 a sample */
+ * m = (old + (new - old) w) x the power's gain (fl_xgain), w from w0 by 16 a sample */
 #if C1_PRE_C0
 static int32_t fl_xs[32];                                /* fl_xrun's scratch (n <= 32): xf_d is core 1's meanwhile */
 #define FL_XS fl_xs
 #else
 #define FL_XS xf_d[1]
 #endif
+/* floor(sqrt(x)), 32-bit (the filter's crossfade gain, the compressor's switch-on level) */
+static uint32_t fx_isqrt(uint32_t x)
+{
+    uint32_t r = 0, b = 1u << 30;
+    while (b > x) b >>= 2;
+    while (b) {
+        if (x >= r + b) { x -= r + b; r = (r >> 1) + b; } else r >>= 1;
+        b >>= 2;
+    }
+    return r;
+}
+/* the crossfade's power held at the two TYPEs' (2026-12-28): two TYPEs' outputs can be in antiphase over much of a rich
+ * chord's spectrum (HP18 -> BP on the low / mid-register sound: correlation ~ -0.66), so the plain blend fell 5 dB
+ * below both mid-fade (tools/control_sweep.py filter TYPE xjump 0.72 at 82 > 100, limit 0.5). The blend's gain makes
+ * its power the TYPEs' powers blended by w (an equal-power crossfade, the cross term taken out): the old's, the new's
+ * and their cross term smoothed over ~370 samples (FL_XPT), a gain per sub-block ramped over it, x 0.5 .. 2.83, back
+ * to 1 at the end. xjump <= 0.18 at every TYPE pair (1.0.1 <= 0.36); zipper 1.58, click 1.6 (limits 2.0, 10) */
+#ifndef FL_XPT
+#define FL_XPT 6
+#endif
+static int64_t fl_xe[3];                                    /* the old TYPE's power, the new one's, their cross term */
+static int32_t fl_xg;                                       /* the blend's gain, Q14 */
+__attribute__((noinline)) static void fl_xgain(const int32_t *m, int32_t *x, uint32_t n, int32_t w0)
+{                                                           /* m: the old TYPE's sub-block, x: the new one's -> the blend */
+    int64_t sa = 0, sb = 0, sc = 0, pt, pm;
+    int32_t w = w0 + 8 * (int32_t)n, g1 = 16384, g, dg, sh;
+    uint32_t i, r;
+    for (i = 0; i < n; i++) {
+        sa += (int64_t)m[i] * m[i]; sb += (int64_t)x[i] * x[i]; sc += (int64_t)m[i] * x[i];
+    }
+    if (w0 <= 0) { fl_xe[0] = sa << 4; fl_xe[1] = sb << 4; fl_xe[2] = sc << 4; fl_xg = 16384; }
+    else {
+        fl_xe[0] += ((sa << 4) - fl_xe[0]) >> FL_XPT; fl_xe[1] += ((sb << 4) - fl_xe[1]) >> FL_XPT;
+        fl_xe[2] += ((sc << 4) - fl_xe[2]) >> FL_XPT;
+    }
+    pt = fl_xe[0] + (((fl_xe[1] - fl_xe[0]) >> 15) * w);   /* the target: the powers blended by w */
+    pm = (((fl_xe[0] >> 15) * (32768 - w)) >> 15) * (32768 - w) + (((fl_xe[1] >> 15) * w) >> 15) * w
+       + 2 * ((((fl_xe[2] >> 15) * w) >> 15) * (32768 - w));   /* the blend's own */
+    if (w0 + 16 * (int32_t)n < 32768 && pm > ((int64_t)1 << 12)) {
+        for (sh = 0; (pm >> sh) >= 32768; sh++) ;
+        pt >>= sh; pm >>= sh;
+        if (pt > (1 << 19)) pt = 1 << 19;
+        r = (uint32_t)(pt << 12) / (uint32_t)pm;            /* Q12 (32-bit) */
+        if (r > 8u << 12) r = 8u << 12;
+        if (r < 1u << 10) r = 1u << 10;
+        g1 = (int32_t)fx_isqrt(r << 16);                    /* Q14 */
+    }
+    xf_blend(x, m, n, w0, w0 + 16 * (int32_t)n);
+    g = fl_xg; dg = (g1 - fl_xg) / (int32_t)n;
+    for (i = 0; i < n; i++) { g += dg; x[i] = (int32_t)(((int64_t)x[i] * g) >> 14); }
+    fl_xg = g1;
+}
 __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_t *c, uint32_t t0, uint32_t t1,
                                               int32_t gp, int32_t w0)
 {
@@ -552,7 +604,7 @@ __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_
     op = fl_op; fl_ic[0] = ic0; fl_ic[1] = ic1; fl_op = fl_op2;
     FR_FAR2(fl_pass)(FL_XS, n, c, t1, gp);
     fl_op2 = fl_op; fl_op = op;
-    xf_blend(FL_XS, m, n, w0, w0 + 16 * (int32_t)n);
+    fl_xgain(m, FL_XS, n, w0);
     memcpy(m, FL_XS, n * sizeof *m);
 }
 /* noinline (0.9.5): its six loops get their own registers (inlined into app_audio they reloaded the coefficients'
