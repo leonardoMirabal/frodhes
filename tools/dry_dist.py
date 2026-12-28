@@ -340,11 +340,36 @@ def bass_ref():
         return {}
 
 
+RELIM = os.path.join(ROOT, "tests", "baselines", "relim_lowreg.json")
+# (2026-12-28, the low/mid-register sound, user-approved: re-measured.) The cells the new bass and mid range (D2b, M1)
+# exceed by design keep their own limit: the new sound's measured value (the worst of the builds judged against this
+# base: host, plugin) + a margin no larger than the old limit's margin over 1.0.1 (and at most this metric's MARGIN).
+# One entry per cell and metric in RELIM ("dry_dist" / the base file / "CFG-TYPE" / label / metric: was, the 1.0.1
+# value, measured, limit); every other cell, and every cell richer than its entry, as before.
+_relim = {}
+
+
+def relim_for(base):
+    """the re-measured cells for this base (BASE or BASE_HQ, by content), or {}"""
+    try:
+        doc = json.load(open(RELIM)).get("dry_dist", {})
+    except OSError:
+        return {}
+    for path in (BASE, BASE_HQ):
+        name = os.path.basename(path)
+        if name not in _relim:
+            _relim[name] = json.load(open(path))
+        if base == _relim[name]:
+            return doc.get(name, {})
+    return {}
+
+
 def judge(cells, base, methods_base="A"):
     """[(cell, metric, value, base, limit, ok)]; every method is held to the base's A (one
     method, as 0.9.9 had)"""
     rows = []
     bref = bass_ref()
+    rel = relim_for(base)
     for tag, notes in cells.items():
         cfg, ty, _ = tag.split("-")
         bt = base.get(f"{cfg}-{ty}-{methods_base}") or {}
@@ -371,6 +396,9 @@ def judge(cells, base, methods_base="A"):
                     st = (base.get(f"{cfg}-ST77-{methods_base}") or {}).get(label, {}).get(m)   # + the TYPE's own
                     tyx = max(0.0, b - st) if st is not None else 0.0   # excess over STAGE 77 in the base build)
                     lim = max(lim, bref[label][m] + MARGIN + tyx)
+                r = rel.get(f"{cfg}-{ty}", {}).get(label, {}).get(m)
+                if r is not None:                     # (RELIM: re-measured 2026-12-28, the low/mid-register sound)
+                    lim = max(lim, r["limit"])
                 rows.append((f"{tag} {label}", m, v, b, lim, bool(v <= lim + 1e-9)))
     return rows
 
