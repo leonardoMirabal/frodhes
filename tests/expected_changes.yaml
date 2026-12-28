@@ -297,3 +297,4 @@ changes:
   - {match: '*/SUIT/*/k57v127', metric: H6, min: 45.8, max: 50.9, reason: "the v127 brightness fix (B1), user-approved 2026-12-28: the brighter v127 strike's harmonics; measured +45.8 .. +50.8 dB over 10 cells"}
   - {match: '*/SUIT/*/chord-mid', metric: cent, min: 0.14, max: 0.16, reason: "the v127 brightness fix (B1), user-approved 2026-12-28: the brighter spectrum (a ratio - 1); measured +14% .. +15% over 10 cells"}
   - {match: '*/SUIT/*/pedal', metric: cent, min: 0.13, max: 0.15, reason: "the v127 brightness fix (B1), user-approved 2026-12-28: the brighter spectrum (a ratio - 1); measured +14% .. +15% over 10 cells"}
+  - {match: 'fm1/ST77/FX/A/k57v40', metric: H4, min: 18.8, max: 35.0, reason: "TONE's lower half to each swung key's 2nd-harmonic null (278f835a, merged with the v127 brightness fix, user-approved 2026-12-28): the FX cell's H4 0.05 dB under the low/mid-register window (18.9 .. 35.0), widened to 18.8; measured +18.85"}

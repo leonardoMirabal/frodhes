@@ -796,21 +796,27 @@ def _tsync():
 @case("TREM-WAH")
 def _wah():
     """EFFECT WAH: a touch wah, harder playing opens it. The wah's own response (the wah over dry, per third octave, on
-    a soft and a hard chord): its peak moves up by at least 2 octaves from v30 to v127 (0.9.9: 356 Hz -> 3.6 kHz).
-    (2026-11-08: was the chords' centroid spread, wah over dry >= 40 Hz; the pickup drive brightens the hard chord on
-    its own, dry 41 -> 325 Hz, which the centroid can no longer tell from the wah: the wah's peak 356 Hz -> 7.2 kHz)"""
+    a soft and a hard chord): where it lifts moves up by at least 1.5 octaves from v30 to v127 (1.0.1 +2.0, the
+    low/mid-register sound +2.3). Where it lifts: the centre (log frequency) of the bands the wah raises over the dry,
+    each weighted by its lift (power ratio - 1). (2026-12-28: was the single band of the largest ratio, 2 octaves:
+    the open wah's two lobes, its resonance near 450 Hz and the top above 5 kHz, sit within 1 dB of each other, and
+    the brighter v127 chord (B1) flipped the argmax from 7.2 kHz to 449 Hz with the wah's own response unchanged.
+    Proven to fail a broken wah: its cutoff held closed +0.76 octave, held at a mid row +0.20.) (2026-11-08: was the
+    chords' centroid spread, wah over dry >= 40 Hz; the pickup drive brightens the hard chord on its own, dry 41 ->
+    325 Hz, which the centroid can no longer tell from the wah)"""
     edges = 100 * 2 ** (np.arange(0, 22) / 3)
+    mid = np.log2(np.sqrt(edges[:-1] * edges[1:]))
 
-    def peak(vel):
+    def lift(vel):
         S = []
         for extra in ([], [cc(30, 17, 127), cc(32, 18, 64), cc(33, 19, 64)]):
             w = R(CLEAN + extra + sum((note(200, n, vel, 1200) for n in (48, 55, 60, 64)), []), 1600)
             f, X = spec(w.mid(0.21, 0.4))                # (the mono sum: the dry width's comb cancels)
             S.append(np.array([X[(f >= a) & (f < b)].sum() for a, b in zip(edges[:-1], edges[1:])]) + 1e-9)
-        i = int(np.argmax(S[1] / S[0]))
-        return math.sqrt(edges[i] * edges[i + 1])
-    lo, hi = peak(30), peak(127)
-    return math.log2(hi / lo), 2.0, f"the wah's peak {lo:.0f} Hz at v30, {hi:.0f} Hz at v127"
+        g = np.maximum(S[1] / S[0] - 1, 0)
+        return float((g * mid).sum() / g.sum()) if g.sum() > 0 else 0.0
+    lo, hi = lift(30), lift(127)
+    return hi - lo, 1.5, f"the wah's lift centred at {2 ** lo:.0f} Hz at v30, {2 ** hi:.0f} Hz at v127"
 
 
 @case("TREM-KINDS-panel")

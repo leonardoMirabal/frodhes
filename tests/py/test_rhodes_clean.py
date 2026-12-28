@@ -25,10 +25,14 @@ CEIL = {(33, 110): (-15.5, -50), (33, 127): (-12.0, -42), (45, 110): (-11.8, -42
         (57, 110): (-8.8, -36), (57, 127): (-5.4, -29), (69, 110): (-8.5, -34), (69, 127): (-5.2, -28)}
 # Re-measured 2026-12-28 for the low/mid-register sound (user-approved: D2b's bass and M1's mid range grow the
 # harmonics by design). Each new ceiling + the test's tolerance (+0.5 bark, +1.0 H3) = the measured value + a margin no
-# larger than the old one over 1.0.1. Key 45 is not re-measured (v127 darker than v110 on keys 40-54: undecided).
+# larger than the old one over 1.0.1. Key 45 re-measured with the v127 brightness fix (B1).
 CEIL.update({
     (33, 110): (8.38, 6.50),     # was (-15.5, -50); 1.0.1 -15.54 / -49.52; measured +8.38 / +6.98 (margins 0.5 / 0.52)
     (33, 127): (13.51, 11.79),   # was (-12.0, -42); 1.0.1 -11.95 / -42.37; measured +13.56 / +11.79 (margins 0.45 / 1.0)
+    (45, 110): (14.63, 12.52),   # re-measured 2026-12-28 with the v127 brightness fix (B1, user-approved): was (-11.8, -42);
+                                 # 1.0.1 -12.98 / -44.24; measured +14.63 / +12.52 (margins 0.5 / 1.0, the tolerances)
+    (45, 127): (16.28, 13.89),   # re-measured 2026-12-28 with the v127 brightness fix (B1, user-approved): was (-8.2, -35);
+                                 # 1.0.1 -11.95 / -42.23; measured +16.28 / +13.89 (margins 0.5 / 1.0, the tolerances)
     (57, 110): (-5.22, -7.11),   # was (-8.8, -36); 1.0.1 -14.02 / -45.91; measured -5.23 / -7.12 (margins 0.5 / 1.0)
     (57, 127): (-4.70, -6.47),   # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was (-5.4, -9.10);
                                  # 1.0.1 -13.11 / -44.11; measured -4.71 / -6.48 (margins 0.51 / 1.0)

@@ -35,12 +35,18 @@ def cells(bins):
 
 # Re-measured 2026-12-28 for the low/mid-register sound (user-approved: D2b's bass and M1's mid range carry H2 at or
 # over H1 at v127 by design): (TYPE, key): (H2, aH2) ceilings, each the measured value (the worse RESPONSE) + 1 dB, or
-# the old ceiling's margin over 1.0.1 when smaller. Key 45 is not re-measured (v127 darker than v110 on keys 40-54:
-# undecided); every other key -12 as before.
+# the old ceiling's margin over 1.0.1 when smaller. Key 45 re-measured with the v127 brightness fix (B1); every other
+# key -12 as before.
 CEIL_127 = {
     (0, 33): (3.93, 4.96),      # was -12 / -12; 1.0.1 -14.97 / -14.69; measured +2.93 / +3.96 (margin 1.0)
     (1, 33): (-5.43, -5.30),    # was -12 / -12; 1.0.1 -18.21 / -18.03; measured -6.43 / -6.30 (margin 1.0)
     (3, 33): (3.66, 3.97),      # was -12 / -12; 1.0.1 -12.57 / -12.37; measured +3.09 / +3.60 (margins 0.57 / 0.37)
+    (0, 45): (5.63, 8.91),      # re-measured 2026-12-28 with the v127 brightness fix (B1, user-approved): was -12 / -12;
+                                # 1.0.1 -15.40 / -13.98; measured +4.63 / +7.91 (margin 1.0)
+    (1, 45): (-6.38, -5.47),    # re-measured 2026-12-28 (B1): was -12 / -12; 1.0.1 -19.50 / -18.10; measured -7.38 / -6.47 (margin 1.0)
+    (2, 45): (-4.89, -0.46),    # re-measured 2026-12-28 (B1): was -12 / -12; 1.0.1 -17.83 / -16.38; measured -5.89 / -1.46 (margin 1.0)
+    (3, 45): (2.26, 3.71),      # re-measured 2026-12-28 (B1): was -12 / -12; 1.0.1 -13.78 / -12.34; measured +1.26 / +3.37
+                                # (margins 1.0 / 0.34)
     (0, 57): (-11.58, -10.38),  # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was -12 / -12;
                                 # 1.0.1 -16.16 / -13.95; measured -12.58 / -11.38 (margin 1.0)
     (3, 57): (-9.27, -7.86),    # was -12 / -12; 1.0.1 -16.15 / -13.90; measured -10.28 / -8.86 (margin 1.0)
