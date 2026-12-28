@@ -112,7 +112,8 @@ typedef struct { int32_t bark_max, off_max; uint16_t pamp_max, pad; } rd_lim_t;
 _Static_assert(RH_NV >= 1u && RH_NV <= 32u, "summaries are 32-bit masks");
 #define SUB 32u
 #define RAMP_SUB 5u                            /* the damper settle (rh_settle) on C3..B4, sub-blocks */
-#define FADE_SAMPLES 64u                       /* the steal fade (rh_fade_g: a smoothstep over it, 0.9.13) */
+#define FADE_SAMPLES 96u                       /* the steal fade (rh_fade_g: a raised cosine over it, 2026-12-28; a
+                                                * smoothstep over 64 since 0.9.13) */
 #define RH_OFF_LIFE 1378u                      /* blocks (8 s) a voice may still ring after an all-off */
 #define Q30 (1 << 30)
 #define RH_S_MAX_HI 2048u                      /* s >> 44 at 32 gap^2 */
@@ -2070,7 +2071,7 @@ static int rh_strike(uint32_t note, uint32_t vel)      /* 0: every voice already
             rh_voice_t *v = &rv[i];
             uint32_t m, vo = v->vel;                    /* (the old strike's velocity: rh_vm_restrike) */
             if (v->sig != rh_vsig()) {                  /* the voicing changed since its strike (issue #53): its
-                                                         * strike fades out (the steal fade, 64 samples, as a shed's:
+                                                         * strike fades out (the steal fade, 96 samples, as a shed's:
                                                          * no note waits for it) and the note starts fresh with the
                                                          * knobs of now on a free voice, on time (as a new note); no
                                                          * free voice: this one, its note waiting for the fade as a
@@ -2366,14 +2367,19 @@ static FR_RAM int32_t __attribute__((noinline)) rh_mode_p(rh_ms_t *s) { return r
 
 /* the pickup loop with the steal fade (the plain one's arithmetic, then the fade per sample); its own function like
  * rh_pickup, so neither moves rh_voice_sub's mode-loop registers (the felt noise is a pass of its own, O6) */
-/* the steal fade's gain at fade f (Q15, 32767 .. 0 in FADE_SAMPLES): a smoothstep, 3 f^2 - 2 f^3 (0.9.13, the audio
- * review D2: the straight ramp's corners put the cut of a loud low note into the highs, -54.7 dBFS above 2 kHz for C3
- * v127 under a v30 note, -64.0 with the smoothstep, the same 1.45 ms: no later start for the note that steals; a
- * 4-8 ms ramp would have delayed it by 3-6.5 ms) */
+/* the steal fade's gain at fade f (Q15, 32767 .. 0 in FADE_SAMPLES): a raised cosine, sin^2(pi f / 2) (2026-12-28).
+ * 0.9.13 (the audio review D2): the straight ramp's corners put the cut of a loud low note into the highs, -54.7 dBFS
+ * above 2 kHz for C3 v127 under a v30 note, -64.0 with a smoothstep over 64 samples (1.45 ms). The low / mid-register
+ * sound's low notes are 2-2.6 dB louder below 700 Hz at the cut (C2..C4 v127), and the cut of that part read -61.2
+ * (tests/py/test_steal_fade.py, limit -62): over 96 samples (2.2 ms, the note that steals starts 0.73 ms later) the
+ * raised cosine -63.6, the smoothstep -62.6, 80 samples -59.2 (a smoothstep at 64: -61.6; 4-8 ms ramps delay it by
+ * 3-6.5 ms). sin by x (pi/2 - 0.645964 x^2 + 0.0751677 x^4), 1 at x = 1: within 0.1 % */
 static inline __attribute__((always_inline)) int32_t rh_fade_g(int32_t f)
 {
-    int32_t g = (f * f) >> 15;                  /* (f <= 32767: f^2 < 2^30) */
-    return (int32_t)(((int64_t)g * (98304 - 2 * f)) >> 15);
+    int32_t x2 = (f * f) >> 15;                 /* (f <= 32767: f^2 < 2^30) */
+    int32_t p = 51472 - ((21167 * x2) >> 15) + ((((2463 * x2) >> 15) * x2) >> 15);
+    int32_t s = (int32_t)(((int64_t)f * p) >> 15);
+    return (int32_t)(((int64_t)s * s) >> 15);
 }
 static FR_RAM __attribute__((noinline)) int32_t rh_pickup_fx(rh_voice_t *v, const int32_t *T, int32_t *mix, int32_t off,
                                                       int32_t Hp, int32_t gain)
@@ -2865,7 +2871,7 @@ static __attribute__((noinline)) void rh_render(int32_t *mono_out, uint32_t n)  
         rh_voice_t *v = &rv[i];
         for (sb = 0; sb < n && v->alive; sb += SUB)
             FR_FAR2(rh_voice_sub)(v, rh_mono + sb, rh_side + sb);
-        if (v->alive && v->life && --v->life == 0 && v->fade == 32768) v->fade = 32767;   /* its end: the 1.5 ms fade */
+        if (v->alive && v->life && --v->life == 0 && v->fade == 32768) v->fade = 32767;   /* its end: the 2.2 ms fade */
     }
     if (rh_kn_tab || rh_pn_n) FR_FAR(rh_noise)(rh_mono, n);
     if (idle) {                                           /* silent: no voice in this block and the filters' state
