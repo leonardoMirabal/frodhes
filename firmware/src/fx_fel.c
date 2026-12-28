@@ -385,6 +385,13 @@ __attribute__((noinline)) static void fx_drive_classic(int32_t *m, uint32_t n, i
 #define HL_N 752u
 #endif
 static int16_t rev_comb[(HL_N + 1u) * HL_NL] POOL;
+/* the ring's headroom (2026-12-28; rev_hq_hall.c's, at the half rate): a row of the feedback matrix that leaves int16
+ * is stored at twice the step (rounded half away from zero), rev_csh[row] = 1; hl.bh marks its block, and a line that
+ * reads a marked block decodes its rows (hall_end_h, hall_end_lp_h). The richer low/mid register's v127 8-note chord
+ * at MIX / DECAY 127 drove the rows to 43925 (312 samples cut). Rows within int16 are stored as before, and blocks
+ * without such a row run the code as before: a tank that stays within int16 renders bit for bit as before. One step
+ * (+6 dB): the line ends (hl.y) are int16 */
+static uint8_t rev_csh[HL_N + 1u] POOL;
 static int16_t rev_ap[556 + 441] POOL;
 #define HL_MOD 8                    /* the modulation's depth at MOD 64 (rev_types.c: (MOD + 4) >> 3, 0 .. 16) */
 #define HL_LPM 0x69u
@@ -410,6 +417,7 @@ static struct {
     int32_t bx[HL_NC];
     int32_t ldl;                    /* a line end was loud in the last block (the diffusers round) */
     int16_t y[HL_NC][HL_NL];        /* the line ends, one row per sample */
+    uint8_t bh[HL_N / HL_NC];       /* a block of the ring holds a row at twice the step (rev_csh) */
 } hl POOL;
 #if !FR_OWN
 static inline __attribute__((always_inline)) int32_t sh_tz(int32_t m, uint32_t sh) { return (m + (int32_t)((uint32_t)(m >> 31) >> (32u - sh))) >> sh; }
@@ -480,6 +488,37 @@ static inline void hall_end_lp(const int16_t *b, int16_t *y, uint32_t n, int32_t
     *lp = l;
     *le = r;
 }
+/* hall_end and hall_end_lp over rows of which some are at twice the step (sh[i]: q's row's, one per row): decoded;
+ * the one-pole's product in 64 bits (|*b - l| reaches 2^17) */
+static void hall_end_h(const int16_t *b, const uint8_t *sh, int32_t f, int16_t *y, uint32_t n, int32_t g, int lo)
+{
+    int32_t p = *b * (1 << *sh), q;
+    if (lo)
+        do { b += HL_NL; q = *b * (1 << *++sh); *y = (int16_t)sh_tz((p + (((q - p) * f + 128) >> 8)) * g, 14); y += HL_NL; p = q; } while (--n);
+    else
+        do { b += HL_NL; q = *b * (1 << *++sh); *y = (int16_t)(((p + (((q - p) * f + 128) >> 8)) * g + 8192) >> 14); y += HL_NL; p = q; } while (--n);
+}
+static void hall_end_lp_h(const int16_t *b, const uint8_t *sh, int16_t *y, uint32_t n, int32_t g, int lo, int32_t *lp,
+                          int32_t *le, int32_t kd)
+{
+    int32_t l = *lp, r = *le;
+    int64_t e;
+    do {
+        e = (int64_t)(*b * (1 << *sh++) - l) * kd + r, r = (int32_t)(e & 32767), l += (int32_t)(e >> 15);
+        *y = (int16_t)(lo ? sh_tz(l * g, 14) : (l * g + 8192) >> 14);
+        b += HL_NL;
+        y += HL_NL;
+    } while (--n);
+    *lp = l;
+    *le = r;
+}
+/* a row of the matrix that left int16: its 8 samples at twice the step (past it the clamp) */
+static __attribute__((noinline)) void hall_row_sh(int16_t *o, const int32_t *v)
+{
+    uint32_t k;
+    for (k = 0; k < HL_NL; k++)
+        o[k] = (int16_t)hl_c16((v[k] + 1 - (v[k] < 0)) >> 1);
+}
 #define HL_RUNS(d, len, k, s, body)                                                         \
     for (s = 0; s < HL_NC; s += k) {                                                        \
         k = (len) - (d) < HL_NC - s ? (len) - (d) : HL_NC - s;                              \
@@ -516,7 +555,7 @@ static void rev_hall(const int32_t *rev_in, int32_t size, int32_t damp, int32_t 
 {                                                       /* (size: Q4) */
     int16_t *a = rev_ap, *o, *y;
     uint32_t i, k, s, m, d, w = hl.w;
-    int32_t kd = HL_KD(damp), ld;
+    int32_t kd = HL_KD(damp), ld, hot = 0;
     if (hl.sz != size + 1) hall_gains(size);
     ld = FR_FAR(rev_down)(rev_in, &hl.hp, &hl.he, hl.bx) >= HL_LIVE || hl.ldl;
     hl.ldl = 0;
@@ -541,9 +580,19 @@ static void rev_hall(const int32_t *rev_in, int32_t size, int32_t damp, int32_t 
         d = d >= HL_N ? d - HL_N : d;
         s = d + len / 2u;
         s = s >= HL_N ? s - HL_N : s;
-        lo = (b[d * HL_NL] < 0 ? -b[d * HL_NL] : b[d * HL_NL]) + (b[s * HL_NL] < 0 ? -b[s * HL_NL] : b[s * HL_NL]) < HL_LOUD;
+        {
+            int32_t e0 = b[d * HL_NL] * (1 << rev_csh[d]), e1 = b[s * HL_NL] * (1 << rev_csh[s]);
+            lo = (e0 < 0 ? -e0 : e0) + (e1 < 0 ? -e1 : e1) < HL_LOUD;
+        }
         hl.ldl |= !lo;
-        if ((HL_LPM >> k) & 1u) {
+        s = d / HL_NC;                                  /* (the rows d .. d + 16: blocks s and s + 1) */
+        if (hl.bh[s] | hl.bh[s + 1u == HL_N / HL_NC ? 0u : s + 1u]) {
+            if ((HL_LPM >> k) & 1u) {
+                HL_RUNS(d, HL_N, m, s, hall_end_lp_h(b + d * HL_NL, rev_csh + d, hl.y[s] + k, m, g, lo, &hl.lp[k], &hl.le[k], kd));
+            } else {
+                HL_RUNS(d, HL_N, m, s, hall_end_h(b + d * HL_NL, rev_csh + d, f, hl.y[s] + k, m, g, lo));
+            }
+        } else if ((HL_LPM >> k) & 1u) {
             HL_RUNS(d, HL_N, m, s, hall_end_lp(b + d * HL_NL, hl.y[s] + k, m, g, lo, &hl.lp[k], &hl.le[k], kd));
         } else {
             HL_RUNS(d, HL_N, m, s, hall_end(b + d * HL_NL, f, hl.y[s] + k, m, g, lo));
@@ -552,21 +601,26 @@ static void rev_hall(const int32_t *rev_in, int32_t size, int32_t damp, int32_t 
     /* the feedback matrix (8x8, 0 on the diagonal, +-1 elsewhere: y_k' = 2 p_k + y_k - S + x, S = the sum of all 8,
      * p_k = 3 of the others), straight into the ring's next 16 rows, and the outputs */
     o = rev_comb + w * HL_NL;
+    memset(rev_csh + w, 0, HL_NC);
     for (i = 0, y = hl.y[0]; i < HL_NC; i++, y += HL_NL, o += HL_NL) {
         int32_t y0 = y[0], y1 = y[1], y2 = y[2], y3 = y[3], y4 = y[4], y5 = y[5], y6 = y[6], y7 = y[7], x = hl.bx[i];
-        int32_t u = y3 + y4, r = y1 + y2 + y5 + y6, l = y0 + u - y7, t = r + u + y7, c = x - (y0 + t);
+        int32_t u = y3 + y4, r = y1 + y2 + y5 + y6, l = y0 + u - y7, t = r + u + y7, c = x - (y0 + t), v[HL_NL];
+        uint32_t ov = 0;
         ol[i] = (l + r) * HL_OUT;
         or[i] = (l - r) * HL_OUT;
-        o[0] = (int16_t)hl_c16(t + x);
-        o[1] = (int16_t)hl_c16(2 * (y2 + y3 + y5) + y1 + c);
-        o[2] = (int16_t)hl_c16(2 * (y3 + y4 + y6) + y2 + c);
-        o[3] = (int16_t)hl_c16(2 * (y4 + y5 + y7) + y3 + c);
-        o[4] = (int16_t)hl_c16(2 * (y5 + y6 + y1) + y4 + c);
-        o[5] = (int16_t)hl_c16(2 * (y6 + y7 + y2) + y5 + c);
-        o[6] = (int16_t)hl_c16(2 * (y7 + y1 + y3) + y6 + c);
-        o[7] = (int16_t)hl_c16(2 * (y1 + y2 + y4) + y7 + c - 2 * x);
+        v[0] = t + x;
+        v[1] = 2 * (y2 + y3 + y5) + y1 + c;
+        v[2] = 2 * (y3 + y4 + y6) + y2 + c;
+        v[3] = 2 * (y4 + y5 + y7) + y3 + c;
+        v[4] = 2 * (y5 + y6 + y1) + y4 + c;
+        v[5] = 2 * (y6 + y7 + y2) + y5 + c;
+        v[6] = 2 * (y7 + y1 + y3) + y6 + c;
+        v[7] = 2 * (y1 + y2 + y4) + y7 + c - 2 * x;
+        for (k = 0; k < HL_NL; k++) { o[k] = (int16_t)v[k]; ov |= (uint32_t)(v[k] + 32768); }
+        if (ov > 0xFFFFu) { hall_row_sh(o, v); rev_csh[w + i] = 1; hot = 1; }
     }
-    if (!w) memcpy(rev_comb + HL_N * HL_NL, rev_comb, HL_NL * sizeof rev_comb[0]);
+    hl.bh[w / HL_NC] = (uint8_t)hot;
+    if (!w) { memcpy(rev_comb + HL_N * HL_NL, rev_comb, HL_NL * sizeof rev_comb[0]); rev_csh[HL_N] = rev_csh[0]; }
     w += HL_NC;
     hl.w = (uint16_t)(w >= HL_N ? 0u : w);
 }
