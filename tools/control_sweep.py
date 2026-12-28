@@ -228,7 +228,9 @@ def _cases():
                      page="REVERB", run=True, zref=[(73, 1)] if (t, z) == ("PLATE", 0) else ()))
             # (PLATE AUTO: the sweep's tank keeps the size MIX 1 latched, SIZE 1, while the statics run sizes 32 ..
             # 127, whose plates differ in fine structure: against them 2.11 / wet 2.16; against statics held at SIZE 1,
-            # the sweep's own tank, 1.04)
+            # the sweep's own tank, 1.04. The jump too, 2026-12-28: a restrike at MIX 103 (the dry gliding back)
+            # stepped +3.3 dB where the other sizes' tanks stepped 0.5: 2.74 against them, 0.83 against SIZE 1's
+            # (1.0.1: 1.75 / 0.86))
         s = [(95, v), (91, 64 if t == "INF" else 48)]   # (0.9.13's MIX law, E2: HALL / PLATE at 48, 0.9.12's send at its
         # MIX 64; INFINITE at 64, its lines at 0.9.12's level there (its return makes up the level))
         add(Case(f"rev {t} DECAY", 92, s, additive=True, page="REVERB"))
@@ -619,8 +621,9 @@ def measure(case, binary=BIN):
                 st[v] = render(script(case, value=v), binary)
     if case.near:
         r["jump"] = round(jump_near_db(sw, {v: st[v] for v in NEAR}, case=case), 2)
-    else:
-        r["jump"] = round(jump_db(sw, stl, case), 2)
+    else:                                              # (zref: the statics with the sweep's latched state, as the
+        r["jump"] = round(jump_db(sw, zl, case), 2)    #  zipper's; PLATE AUTO MIX against SIZE 32 .. 127's tanks
+                                                       #  read 2.74 on the low / mid-register sound, its own 0.83)
     if case.span:
         r["jump3"] = round(jump3_db(sw, {v: st[v] for v in NEAR}), 2)
     r["dropout"] = round(dropout_db(sw, stl), 1)
