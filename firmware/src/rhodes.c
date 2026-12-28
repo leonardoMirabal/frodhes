@@ -2095,45 +2095,53 @@ static __attribute__((noinline)) void rh_pre_chunk(uint32_t o)   /* rh_chunk's s
     }
 }
 #endif
+#ifdef RH_PU_C1
+static __attribute__((noinline)) int rh_pre_take(rh_voice_t *v)   /* 1: v took its copy (rh_pre_chunk) */
+{
+    uint32_t vi = (uint32_t)(v - rv), cj = rh_pre.of[vi];
+    rh_voice_t *c;
+#ifdef RH_PRE_CHECK
+    static rh_voice_t t;
+#endif
+    if (!cj) {
+#ifdef RH_PRE_CHECK
+        rh_pre_miss++;
+#endif
+        return 0;
+    }
+    c = &rh_pre.v[cj - 1u];
+#ifdef RH_PRE_CHECK
+    memcpy(&t, v, sizeof t);
+    rh_init(&t, v->pend_note, v->pend_vel);
+    rh_ages--;
+#endif
+    rh_pre.of[vi] = 0;
+    memcpy(v, c, sizeof *v);
+    if (v->ptab == c->pbuf) v->ptab = v->pbuf;
+    v->age = ++rh_ages;
+#ifdef RH_PRE_CHECK
+    if (t.ptab == t.pbuf) t.ptab = v->pbuf;
+    t.age = v->age;
+    rh_pre_took++;
+    if (memcmp(&t, v, sizeof t)) {
+        const uint8_t *x = (const uint8_t *)&t, *y = (const uint8_t *)v;
+        uint32_t q;
+        for (q = 0; q < sizeof t && x[q] == y[q]; q++) ;
+        fprintf(stderr, "RH_PRE_CHECK: voice %u note %u differs at byte %u of %u\n", (unsigned)vi, (unsigned)v->note,
+                (unsigned)q, (unsigned)sizeof t);
+        abort();
+    }
+#endif
+    return 1;
+}
+#endif
 static void rh_start_pend(rh_voice_t *v)                /* a stolen voice is gone: start the note waiting for it */
 {
     uint32_t rel = v->pend;                             /* 1 held, 2 let go, 3 let go by an all-off */
 #ifdef RH_PU_C1
-    uint32_t vi = (uint32_t)(v - rv), cj = rh_pre.of[vi];
-    if (cj) {                                           /* computed ahead (rh_pre_chunk) */
-        rh_voice_t *c = &rh_pre.v[cj - 1u];
-#ifdef RH_PRE_CHECK
-        static rh_voice_t t;
-        memcpy(&t, v, sizeof t);
-        rh_init(&t, v->pend_note, v->pend_vel);
-        rh_ages--;
+    if (!rh_pre_take(v))                                /* (computed ahead, or now) */
 #endif
-        rh_pre.of[vi] = 0;
-        memcpy(v, c, sizeof *v);
-        if (v->ptab == c->pbuf) v->ptab = v->pbuf;
-        v->age = ++rh_ages;
-#ifdef RH_PRE_CHECK
-        if (t.ptab == t.pbuf) t.ptab = v->pbuf;
-        t.age = v->age;
-        rh_pre_took++;
-        if (memcmp(&t, v, sizeof t)) {
-            const uint8_t *a = (const uint8_t *)&t, *b = (const uint8_t *)v;
-            uint32_t q;
-            for (q = 0; q < sizeof t && a[q] == b[q]; q++) ;
-            fprintf(stderr, "RH_PRE_CHECK: voice %u note %u differs at byte %u of %u\n", (unsigned)vi, (unsigned)v->note,
-                    (unsigned)q, (unsigned)sizeof t);
-            abort();
-        }
-#endif
-    } else {
-#ifdef RH_PRE_CHECK
-        rh_pre_miss++;
-#endif
-        rh_init(v, v->pend_note, v->pend_vel);
-    }
-#else
     rh_init(v, v->pend_note, v->pend_vel);
-#endif
     if (rel >= 2u) { v->held = 0; v->rgain = 32768; rh_set_damper(v, rel == 3u ? 32768 : rh_pedal_w); }
     if (rel == 3u && v->life > RH_OFF_LIFE) v->life = RH_OFF_LIFE;
 }

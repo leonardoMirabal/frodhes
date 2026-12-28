@@ -69,7 +69,7 @@ rh_hd_target  # (2026-12-28: moved into the padding's room before rh_tone_gain)
 rh_tone_gain
 rh_init
 rh_strike
-+32  # (2026-12-28: rh_set_damper at 91f661a9's address)
++0  # (2026-12-28: rh_set_damper at 91f661a9's address; 32 before lowreg rh_init +66: it and rh_voice_sub, rh_hd_step 34 B on)
 rh_set_damper
 rh_events
 rh_chain_zero
@@ -111,7 +111,7 @@ rh_pickup_fx
 rh_hd_step
 rh_mode_f1_l
 rh_mode_p1_l
-+42  # (2026-12-28: 134 - 92, rh_pickup_fx 92 B bigger (its fade loop two samples a turn): rh_df1_sq and after where 91f661a9 had them; rh_df1_s in the +198's room below)
++2  # (2026-12-28: 134 - 92 - 40, rh_pickup_fx 92 B bigger (its fade loop two samples a turn), lowreg rh_init 66 + rh_start_pend 6 B bigger (34 of it taken above): rh_df1_sq and after where 91f661a9 had them; rh_df1_s in the +198's room below)
 rh_df1_sq
 # core 1
 dly_wr_c
