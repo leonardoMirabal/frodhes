@@ -33,13 +33,26 @@ def cells(bins):
     return rh_top.measure(bins[0], list(KEYS), (110, 127), meths=(0, 127), jobs=int(os.environ.get("PYTEST_N", "2")))
 
 
+# Re-measured 2026-12-28 for the low/mid-register sound (user-approved: D2b's bass and M1's mid range carry H2 at or
+# over H1 at v127 by design): (TYPE, key): (H2, aH2) ceilings, each the measured value (the worse RESPONSE) + 1 dB, or
+# the old ceiling's margin over 1.0.1 when smaller. Key 45 is not re-measured (v127 darker than v110 on keys 40-54:
+# undecided); every other key -12 as before.
+CEIL_127 = {
+    (0, 33): (3.93, 4.96),      # was -12 / -12; 1.0.1 -14.97 / -14.69; measured +2.93 / +3.96 (margin 1.0)
+    (1, 33): (-5.43, -5.30),    # was -12 / -12; 1.0.1 -18.21 / -18.03; measured -6.43 / -6.30 (margin 1.0)
+    (3, 33): (3.66, 3.97),      # was -12 / -12; 1.0.1 -12.57 / -12.37; measured +3.09 / +3.60 (margins 0.57 / 0.37)
+    (3, 57): (-9.27, -7.86),    # was -12 / -12; 1.0.1 -16.15 / -13.90; measured -10.28 / -8.86 (margin 1.0)
+}
+
+
 @pytest.mark.parametrize("meth", (0, 127), ids=("A", "B"))
 @pytest.mark.parametrize("ty", rh_top.TYPES)
 def test_v127_is_clean(cells, ty, meth):
     o = cells[(ty, meth)]
     for k in KEYS:
         h2, a2 = o[(k, 127)][:2]
-        assert h2 <= -12.0 and a2 <= -12.0, f"TYPE {ty} key {k}: H2 {h2:.1f} aH2 {a2:.1f} dB re H1 at v127"
+        c2, ca = CEIL_127.get((ty, k), (-12.0, -12.0))
+        assert h2 <= c2 and a2 <= ca, f"TYPE {ty} key {k}: H2 {h2:.1f} aH2 {a2:.1f} dB re H1 at v127"
 
 
 @pytest.mark.parametrize("meth", (0, 127), ids=("A", "B"))
