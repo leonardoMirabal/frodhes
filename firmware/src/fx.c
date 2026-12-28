@@ -1558,6 +1558,19 @@ static int32_t cmp_gsh = CMP_GSH;                       /* (this block's shift: 
 #define CMP_LAG 512
 #endif
 static int32_t cmp_sw;                                  /* the strike window: sub-blocks left */
+/* the reduction's second pole (2026-12-28): with a fast RELEASE (RELEASE's coefficient >= CMP_SAK, where a small rise
+ * already attacks at ATTACK / 16) and outside a strike window, the reduction passes a second one-pole of the same
+ * time constant (cmp_gsh) on its way to the gain, at most twice CMP_LAG behind the detector's reduction. The low
+ * chord's beats (A1 E2 A2 C#3, ~27 Hz) moved the detector in small steps that one pole passed at -18 dB: the gain's
+ * ripple at 20 .. 80 Hz put sidebands between the rich bass's harmonics (COMP 4:1 ATTACK 40 RELEASE 48, FX off:
+ * the low chord's imd -52.5 dB, the gain low-passed at 10 Hz -64.8, a fixed gain -76.2; tests/py/test_comp_fatness.py
+ * chord_beating_clean). Two poles: low -70.4, mid -64.4 -> -72.6, high -65.6 -> -72.1. A strike rises at once as
+ * before (the window); the presets' slower RELEASE (64 .. 80) keep the one pole, bit for bit. CMP_SM2 0: one pole
+ * everywhere */
+#ifndef CMP_SM2
+#define CMP_SM2 1
+#endif
+static int32_t cmp_gs2, cmp_sm2;                        /* (cmp_gs2: the second pole, log2 Q12 x 16; cmp_sm2: on) */
 static inline int32_t cmp_gsm(int32_t gr)
 {
     int32_t g16 = gr << 4;
@@ -1569,7 +1582,16 @@ static inline int32_t cmp_gsm(int32_t gr)
     if (g16 >= cmp_gs) cmp_gs = g16;
 #endif
     else cmp_gs += (g16 - cmp_gs) >> cmp_gsh;
+#if CMP_SM2
+    if (cmp_sw || !cmp_sm2) cmp_gs2 = cmp_gs;
+    else {
+        cmp_gs2 += (cmp_gs - cmp_gs2) >> cmp_gsh;
+        if (g16 - cmp_gs2 > (CMP_LAG << 5)) cmp_gs2 = g16 - (CMP_LAG << 5);
+    }
+    return cmp_gs2 >> 4;
+#else
     return cmp_gs >> 4;
+#endif
 }
 /* the smoothing at most half the RELEASE's time constant (65536 / kr samples): a fast RELEASE stays fast (at a fixed
  * ~93 ms RELEASE 0 lagged a decaying note, its THRESH read 1.0 .. 1.5 dB low, tests/py/test_display_sound.py); the
@@ -1696,7 +1718,7 @@ __attribute__((noinline)) static void cmp_from(const int32_t *m, uint32_t n, int
     for (j = 0; j < n; j++) if (iabs(m[j]) > pk) pk = iabs(m[j]);
     cmp_env = pk << 8; cmp_hd = CMP_HOLD;
     cmp_mk = mk; cmp_amg = amk << 4;
-    cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4;
+    cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
     cmp_g = cmp_exp2(mk - (cmp_gs >> 4) + (amk < (cmp_gs >> 4) ? amk : (cmp_gs >> 4)));
     cmp_krq = -1; cmp_bs = 0;
 }
@@ -1747,6 +1769,7 @@ static void fx_comp(int32_t *m, uint32_t n)
     int32_t ka = (int32_t)FX_CMP_ATK[fx_p[FXP_CMP_ATK]], kr16 = (int32_t)FX_CMP_REL[fx_p[FXP_CMP_REL]] * CMP_KRM;
     int32_t kb = kr16 << 8, kr = kb;                                  /* RELEASE in Q24; kr: the detector's (adapted) */
     int32_t kas = kr16 >= CMP_SAK ? ka >> CMP_SAS : ka, beta = fx_cmp_beta;   /* kas: a small rise's attack */
+    cmp_sm2 = kr16 >= CMP_SAK;                                       /* (the reduction's second pole) */
     int32_t sww = 16384 / ka;                                         /* the strike window: 4 ATTACK time constants */
     if (sww < CMP_SWM) sww = CMP_SWM;
     int32_t thr = -((fx_p[FXP_CMP_AMT] * 27434) >> 7) - FX_ENG_DT;   /* log2 Q12 re full scale: 0 .. -6.64 (-40 dB);
@@ -1779,7 +1802,7 @@ static void fx_comp(int32_t *m, uint32_t n)
             cmp_env = cmp_pkc << 8; cmp_hd = CMP_HOLD;
             cmp_krq = -1; cmp_bs = 0; cmp_sw = sww;
             cmp_mk = mk; cmp_amg = amk << 4;
-            cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4;
+            cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
             cmp_g = cmp_exp2(mk - (cmp_gs >> 4) + cmp_give(amk, cmp_gs >> 4));
         } else if (cmp_pkc > p0) {                    /* a higher peak in a later chunk: the detector run again from
                                                        * it over the block so far (closer to one core's start from the
