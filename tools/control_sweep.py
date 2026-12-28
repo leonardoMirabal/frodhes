@@ -114,7 +114,7 @@ class Case:
     static values (default 0, 32, 64, 96, 127; an enum: its band centres)"""
 
     def __init__(self, name, cc, setup=(), engine="rhodes", kind="knob", additive=False, mono=False, statics=None,
-                 page="", skip=(), through=False, xfade=False, near=False, run=False, zref=(), span=False, latch=False):
+                 page="", skip=(), through=False, xfade=False, near=False, run=False, zref=(), span=False, latch=False, varispeed=False):
         self.name, self.cc, self.setup, self.engine, self.kind = name, cc, list(setup), engine, kind
         self.latch = latch                       # each restrike takes the control's value then (issue #53): jump
         # leaves out the steps at the restrikes (latch_mask), stuck strikes once more at 0 and compares that with
@@ -128,6 +128,8 @@ class Case:
         self.through = through                   # trans: the move glides through the values between its ends (a
         # cutoff): the range is every static from the start to the end value, not the two ends alone
         self.additive, self.mono, self.page = additive, mono, page
+        self.varispeed = varispeed               # zipper: the sweep reads its echoes faster or slower while it moves
+        # (a delay's TIME): the statics' second difference pitched with it (varispeed_of)
         self.skip = set(skip)                    # checks that do not apply to this case (the reasons: _cases)
         self.statics = list(statics) if statics else list(STATICS)
         self.zref = list(zref)                   # zipper: against statics held with these CCs added (what the sweep
@@ -215,7 +217,8 @@ def _cases():
     # DELAY: each type
     for t, v in (("DIG", 40), ("ANA", 70), ("TAPE", 110)):
         add(Case(f"delay {t} MIX", 89, [(88, v)], kind="mix", additive=True, mono=True, page="DELAY"))
-        add(Case(f"delay {t} TIME", 90, [(88, v), (89, 64)], kind="pitch", additive=True, page="DELAY"))
+        add(Case(f"delay {t} TIME", 90, [(88, v), (89, 64)], kind="pitch", additive=True, page="DELAY",
+                 varispeed=True))
         add(Case(f"delay {t} FDBK", 26, [(88, v), (89, 64)], additive=True, page="DELAY",
                  skip={"jump"} if t != "DIG" else ()))   # (ANA / TAPE from ~115: the drone builds up, MANUAL)
         add(Case(f"delay {t} TONE", 27, [(88, v), (89, 64)], additive=True, page="DELAY"))
@@ -388,11 +391,59 @@ def win_db(x, n=1024):
     return 10 * np.log10(e + 1e-3) - 20 * np.log10(32768)
 
 
-def zipper_ratio(sweep, statics):
+def zipper_ratio(sweep, statics, speed=None):
+    """speed: the sweep's read speed per window (varispeed_of, for the delays' TIME): a tone read r times faster has
+    r^2 times the second difference, so the statics' d2 is scaled by it where r > 1"""
     a, b = ms(T_SW0) // 1024, ms(T_SW1) // 1024
     m_s = d2_max(sweep)[a:b]
     M = np.max([d2_max(s)[a:b] for s in statics], 0)
+    if speed is not None:
+        M = M * np.maximum(speed, 1.0) ** 2
     return float((m_s / (M + 1.0)).max())
+
+
+def varispeed_of(wet, statics_wet, w=4096, hold=3):
+    """the wet's read speed against the held renders', per 1024-sample window of the sweep (T_SW0 .. T_SW1): the
+    log-frequency shift (1/100 octave, -0.2 .. +0.9 octave) that best lines up the window's spectrum (200 Hz .. 8 kHz,
+    4096 samples) with one of the held renders' at the same time, then the smallest over +-hold windows (a chord's
+    partials also line up a third or a fourth off now and then: the smallest is the one the motor is at, never more).
+    A delay's TIME glides its read, so the echoes are pitched while it moves and the held renders' are not: 2026-12-28,
+    TAPE TIME on the low/mid-register sound (a 3.3 kHz partial of the chord's -35 dB, 1.25-1.6x faster at 5.2-6.0 s)
+    read zipper 2.08 / wet 2.36 against the plain statics, 1.88 / 1.55 against the pitched ones (1.0.1: 1.90 / 2.09,
+    1.81 / 1.71); 0.3 dB at every CC step still reads 10.2 / 10.2"""
+    from scipy.ndimage import minimum_filter1d
+    a, b = ms(T_SW0) // 1024, ms(T_SW1) // 1024
+    F = np.fft.rfftfreq(w, 1 / FS)
+    lg = np.linspace(np.log2(200), np.log2(8000), 600)
+    hw = np.hanning(w)
+
+    def lspec(x, i):
+        c0 = i * 1024 + 512 - w // 2
+        seg = x[max(c0, 0):c0 + w].astype(float)
+        seg = seg.mean(axis=1) if seg.ndim > 1 else seg
+        if len(seg) < w:
+            return None
+        return np.interp(lg, np.log2(F[1:]), np.log(np.abs(np.fft.rfft(seg * hw))[1:] + 1e-3))
+
+    out = np.ones(b - a)
+    for i in range(a, b):
+        p = lspec(wet, i)
+        if p is None:
+            continue
+        best, bk = -2.0, 0
+        for s in statics_wet:
+            q = lspec(s, i)
+            if q is None:
+                continue
+            for k in range(-20, 91):
+                pp, qq = (p[k:], q[:len(q) - k]) if k >= 0 else (p[:k], q[-k:])
+                if pp.std() == 0 or qq.std() == 0:
+                    continue
+                cc = float(np.corrcoef(pp, qq)[0, 1])
+                if cc > best:
+                    best, bk = cc, k
+        out[i - a] = 2 ** (bk / 100)
+    return minimum_filter1d(out, 2 * hold + 1, mode="nearest")
 
 
 def latch_mask(a, b, case):
@@ -613,8 +664,9 @@ def measure(case, binary=BIN):
     if case.zref:                                      # (the statics with the sweep's latched state: Case.zref)
         zc = Case(case.name, case.cc, case.setup + case.zref, case.engine, case.kind, case.additive, run=case.run)
         zl = [render(script(zc, value=v), binary) for v in case.statics]
-    r["zipper"] = round(zipper_ratio(sw, zl), 2)
-    r["zipper_wet"] = round(zipper_ratio(sw - off, [s - off for s in zl]), 2) if case.additive else None
+    sp = varispeed_of(sw - off, [s - off for s in zl]) if case.varispeed else None   # (the delays' TIME)
+    r["zipper"] = round(zipper_ratio(sw, zl, sp), 2)
+    r["zipper_wet"] = round(zipper_ratio(sw - off, [s - off for s in zl], sp), 2) if case.additive else None
     if case.near or case.span:
         for v in NEAR:
             if v not in st:
