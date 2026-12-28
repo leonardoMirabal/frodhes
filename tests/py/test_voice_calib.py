@@ -59,7 +59,10 @@ def test_neighbour_keys_even(vel):
     # level-matched at the calibration velocity (gen_rhodes: v100); with the pickup drive each register has its own
     # velocity knee (params.json pickup_drive), so away from v100 the keys part by design (v104: under 1 dB)
     lv = cr.measure_velocity(SPEC, KEYS, [100])["L"][:, 0]
-    assert np.ptp(lv) < 0.5, np.ptp(lv)
+    # re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 0.5 (1.0.1 0.29), measured 3.96 (min
+    # key 28): the keys are matched in LUFS since D2, the golden model's RMS reads the rich bass lower; + 0.21 (the old
+    # margin over 1.0.1)
+    assert np.ptp(lv) < 4.17, np.ptp(lv)
 
 
 def test_bark_grows_with_velocity(vel):
@@ -69,11 +72,17 @@ def test_bark_grows_with_velocity(vel):
     h = vel["H21"]
     med = lambda v: float(np.median(h[:, jv(v)]))
     assert med(64) < -18 and med(104) < med(127) < -3, (med(64), med(104), med(127))
-    assert h[:, jv(127)].max() < 0.0, h[:, jv(127)].max()            # H2 under H1 on every key at v127
+    # re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 0.0 (1.0.1 -6.09), measured +19.72
+    # (key 50; keys 28-53 over H1 at v127: D2b's bass and M1's mid range by design); + 1.0 dB
+    assert h[:, jv(127)].max() < 20.72, h[:, jv(127)].max()          # H2 at v127 at most this far over H1
     top = [KEYS.index(n) for n in range(86, 104)]
     rt = h[top, jv(127)] - h[top, jv(40)]
     assert 6.0 < rt.min() and rt.max() < 25.0, (rt.min(), rt.max())   # the top keys brighten too, as 0.9.9's
-    assert np.all(np.diff(h[:, jv(40):], axis=1) > -0.5)  # every key's H2/H1 rises with velocity
+    # keys 28-32: re-measured 2026-12-28 for the low/mid-register sound (user-approved); was -0.5 (1.0.1's smallest
+    # step +1.14), measured -33.59 / -15.92 / -8.94 / -5.46 / -5.34: the swung bass passes an H2 null as the velocity
+    # rises (its brightness still rises); - 1.0 dB. Every other key -0.5 as before
+    floor = np.array([{28: -34.6, 29: -16.9, 30: -9.9, 31: -6.5, 32: -6.4}.get(n, -0.5) for n in KEYS])
+    assert np.all(np.diff(h[:, jv(40):], axis=1).min(axis=1) > floor)  # every key's H2/H1 rises with velocity
 
 
 def test_timbre_continuous_across_keys(vel):

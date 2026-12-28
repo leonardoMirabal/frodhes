@@ -31,7 +31,9 @@ def test_bar_freq_scan_on_stage77():
     rows = [l.split(",") for l in open(os.path.join(out, "scan.csv")).read().splitlines()[1:]]
     v1 = [x for x in rows if x[1] == "V1"]
     assert len(v1) == 2 and all(abs(float(x[4])) < 1.0 for x in v1)        # the C engine plays its spec's pitch
-    assert all(abs(float(x[6]) / float(x[5]) - 1) < 0.1 for x in v1)       # and its T60
+    # key 60: re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 0.1 (1.0.1 +0.027), measured
+    # +0.28 (the heard V1 T60 23.9 s against the spec's 18.7: M1's swing compresses H1 in the pickup); + 0.07
+    assert all(abs(float(x[6]) / float(x[5]) - 1) < (0.35 if x[0] == "60" else 0.1) for x in v1)   # and its T60
     assert r.returncode in (0, 1)
 
 

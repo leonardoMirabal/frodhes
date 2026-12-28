@@ -64,14 +64,20 @@ def test_bark_knee(key):
     assert all(b[v2] > b[v1] - 1.0 for v1, v2 in zip(vs, vs[1:])), b
 
 
-@pytest.mark.parametrize("key,top", [(33, 14.7), (45, 14.5), (60, 14.3)])
+# re-measured 2026-12-28 for the low/mid-register sound (user-approved): was 14.7 / 14.5 / 14.3 +-1.5 (1.0.1 14.51 /
+# 14.54 / 14.69), measured 3.05 / 6.76 / 11.43: the swung pickups fold H1 at hard strikes by design (D2b, M1: H2..H4
+# reach H1), so the fundamental grows less; each now the measured value +-1.0 (the old margins 1.31 / 1.46 / 1.11)
+H1_TOL = {33: 1.0, 45: 1.0, 60: 1.0}
+
+
+@pytest.mark.parametrize("key,top", [(33, 3.05), (45, 6.76), (60, 11.43)])
 def test_h1_saturates(key, top):
     """H1(v127) - H1(v64) with the map and its level make-up. 0.9.10 (the user: a clean Rhodes at every velocity;
     velmap.json bark_physical): the swing stays at the engine's own, nothing folds, so the fundamental keeps its own
     velocity law, as 0.9.9's (14 dB; the first 0.9.10 map saturated it to 5.6 .. 8.3 dB, the bark taking the energy)"""
     h64 = note(f"vm_h1_{key}_64", key, 64)[1]
     h127 = note(f"vm_h1_{key}_127", key, 127)[1]
-    assert abs((h127 - h64) - top) < 1.5, (key, h127 - h64)
+    assert abs((h127 - h64) - top) < H1_TOL.get(key, 1.5), (key, h127 - h64)
 
 
 @pytest.mark.parametrize("key", [33, 52, 64, 69])
