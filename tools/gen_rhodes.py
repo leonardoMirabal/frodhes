@@ -529,6 +529,16 @@ def pickup_drive(p, spec_keys, fams):
         lo = np.where(up, mid, lo)
         hi = np.where(up, hi, mid)
     mdb = np.zeros(len(jobs)) if phys else 0.5 * (lo + hi)
+    for kn, sh0, sg in (("tilt", [[64, 0], [127, 1]], -1.0), ("lift", [[64, 1], [104, 0]], 1.0)):
+        pts = c.get(f"swing_vel_{kn}_points")              # 2026-12-28 (the seam): the excursion per key and velocity,
+        if not pts:                                        # [[midi, dB]] interpolated (0 outside the points' keys) x
+            continue                                       # the shape's weight [[velocity, w]] (held past its ends):
+        sh = c.get(f"swing_vel_{kn}_shape", sh0)           # tilt = that many dB less drive on the hard strikes, lift
+        ks = [q[0] for q in pts]                           # that many more on the soft ones. The 1/16" family's H2
+        for j, (k, a) in enumerate(jobs):                  # grows ~13.5 dB from v64 to v104 at the bass swing, the
+            m = spec_keys[k]["midi"]                       # 1/32" one's ~9: the slope eased over the keys either side
+            t = float(np.interp(m, ks, [q[1] for q in pts])) if ks[0] <= m <= ks[-1] else 0.0
+            mdb[j] += sg * t * float(np.interp(V_ANCH[a], [q[0] for q in sh], [q[1] for q in sh]))   # of 32 / 33
     tc = c.get("top_cap")                                  # the swung bass keys' hardest strikes: less swing (the felt's
     if tc and p["voicing"].get("swing_db_points"):         # compression; 2026-12-27: their harmonics over a held
         sp = p["voicing"]["swing_db_points"]               # instrument note's at v110..127), db at v127, none at v0
@@ -692,6 +702,29 @@ def voice_swing(p, spec_keys, fams):
         min(o for _, _, o in sel), max(o for _, _, o in sel)), file=sys.stderr)
 
 
+TOFF_K0, TOFF_N, TOFF_V = 21, 32, (64, 120)   # rhodes.c RH_TOFF_K: keys 21..52, the scale at v64 and at v120
+
+
+def toff_q7(p, n, t, v=64):
+    """TYPE t's offset step at key n and velocity v over its family's own, Q7 as rhodes.c RH_TOFF_K_T (pickup.
+    type_off_points: per TYPE index [[midi, x]] or [[midi, x at v64, x at v120]], linear in velocity between, 1 outside
+    the points and keys 21..52). The 1/16" family takes half the step in its own gap (S8), so a TYPE played two sounds
+    across keys 32 / 33, and EARLY FELT's step took the 1/32" bass keys through their 2nd harmonic's null (36-43: H2
+    -40 dB at v100 among -15): the seam keys blend the families' steps, EARLY FELT's stays short of the null"""
+    pts = (p["pickup"].get("type_off_points") or {}).get(str(t))
+    if not pts or not pts[0][0] <= n <= pts[-1][0] or not TOFF_K0 <= n < TOFF_K0 + TOFF_N:
+        return 128
+    q = []
+    for c in (1, 2):
+        x = float(np.interp(n, [a[0] for a in pts], [a[c] if len(a) > 2 else a[1] for a in pts]))
+        q.append(max(0, min(255, int(round(128 * x)))))
+    if v <= TOFF_V[0]:
+        return q[0]
+    if v >= TOFF_V[1]:
+        return q[1]
+    return q[0] + (q[1] - q[0]) * (v - TOFF_V[0]) // (TOFF_V[1] - TOFF_V[0])   # (as rhodes.c)
+
+
 def type_level_keys(p, spec_keys, fams):
     """voice_swing's rest offsets per key (pickup.off_gap_points): a TYPE's offset step and swing scale (types[*].off,
     bark) change a key's level by an amount that depends on where its rest offset sits in the field and how far it
@@ -725,7 +758,7 @@ def type_level_keys(p, spec_keys, fams):
         sk = []
         for s in sel:
             gr = p["pickup"]["gap_rel"][s["fam"]]
-            q = dict(s, off=min(s["off"] + d / gr, cap / gr))
+            q = dict(s, off=min(s["off"] + d * toff_q7(p, s["midi"], t, 100) / 128 / gr, cap / gr))
             q["modes"] = [dict(m, b=m["b"] * bk) for m in s["modes"]]
             sk.append(q)
         yt = gm.render_batch(sk, fams, [100] * len(sk), 0.3)
@@ -1187,6 +1220,16 @@ def emit(spec, fam_tabs):
             vals = [max(1, min(65535, int(round(16384 * k["tfg"][t])))) for k in spec["keys"]]
             assert not any(ROM_LO <= v <= ROM_HI for v in vals)
             w("  {%s}," % ",".join(map(str, vals)))
+        w("};")
+    if p["pickup"].get("type_off_points"):          # rhodes.c RH_TOFF_K: the TYPE's offset step per key (Q7)
+        w("#define RH_TOFF_K 1")
+        w("#define RH_TOFF_K0 %du" % TOFF_K0)
+        w("#define RH_TOFF_N %du" % TOFF_N)
+        w("static const uint8_t RH_TOFF_K_T[4][RH_TOFF_N][2] = {   /* Q7: the TYPE's offset step per TYPE x key "
+          "(RH_TOFF_K0 up) over its family's own at v64 and v120 (pickup.type_off_points; 128 = the family's) */")
+        for t in range(4):
+            w("  {%s}," % ",".join("{%d,%d}" % (toff_q7(p, n, t, 64), toff_q7(p, n, t, 120))
+                                   for n in range(TOFF_K0, TOFF_K0 + TOFF_N)))
         w("};")
     tlo = p["tone"].get("lo_points")
     if tlo:                                          # rhodes.c RH_TONE_LO: TONE's lower half per TYPE x key (Q7)

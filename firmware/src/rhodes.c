@@ -1870,7 +1870,20 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
                                                         * 128 = all of it) */
             tl = (tl >> 7) * (int32_t)RH_TONE_LO_T[rh_type & 3u][n - RH_KEY_LO];
 #endif
-        v->off = k->off + ((ty->off_delta + tl) >> sh);
+#ifdef RH_TOFF_K                                       /* the TYPE's step per key over its family's (gen_rhodes
+                                                        * toff_q7, Q7, 128 = the family's own): blended across the
+                                                        * families' seam (keys 32 / 33), EARLY FELT's short of the
+                                                        * 1/32" bass keys' 2nd-harmonic null */
+        int32_t td = ty->off_delta;
+        if (n - RH_TOFF_K0 < RH_TOFF_N) {              /* (v64 .. v120: the scale linear in velocity) */
+            const uint8_t *q = RH_TOFF_K_T[rh_type & 3u][n - RH_TOFF_K0];
+            int32_t w = vel <= 64u ? 0 : vel >= 120u ? 56 : (int32_t)vel - 64;
+            td = (int32_t)(((int64_t)td * (q[0] + ((q[1] - q[0]) * w) / 56)) >> 7);
+        }
+#else
+        int32_t td = ty->off_delta;
+#endif
+        v->off = k->off + ((td + tl) >> sh);
         if (v->off > mx) v->off = mx;                  /* never onto the pole axis (the fundamental cancels there) */
         int32_t bg = ty->bark_g, to = rh_tone_off;
         if (bg > 65536 && to < 0) {                    /* BELL DYNO's level trim (x1.36, the only one over 1: set at
@@ -1904,7 +1917,7 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
 #ifndef RH_NO_TONE_G
         if (rh_tone_off > 0) {                         /* TONE above 64: its loudness back (the offsets in the family's
                                                         * own gap, the family's own curve: S8) */
-            int32_t o64 = k->off + (ty->off_delta >> sh);
+            int32_t o64 = k->off + (td >> sh);
             v->gain = rh_tone_gain(v->gain, o64 > mx ? mx : o64, v->off, vel, k->fam, n - RH_KEY_LO, RH_IS_MAP(v));
         }
 #endif
