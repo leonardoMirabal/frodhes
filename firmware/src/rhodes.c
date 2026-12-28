@@ -631,8 +631,9 @@ static void rh_pu_boot(void)
  * (app_main, before any note); the same values, so the same sound. Room: app.ld (the user stack) and frodhes.c */
 #define RH_PU_C1 1
 static int32_t rh_pu_phim[2][2 * (RH_PU_N + 1)] RH_OWN_SECTION(".pool.rh_pu_phim");
-static uint16_t rh_fade_ram[96] RH_OWN_SECTION(".ramx.rh_fade");   /* (the steal fade's gains, RH_FADE_G, copied
-                                                 * by rh_fade_boot: core 0 reads them in the steal storms) */
+static uint16_t rh_fade_ram[96 + 32] RH_OWN_SECTION(".ramx.rh_fade");   /* (the steal fade's gains, RH_FADE_G, copied
+                                                 * by rh_fade_boot: core 0 reads them in the steal storms; then a
+                                                 * sub-block of 0, .ramx zeroed at boot: rh_pickup_fx's one loop) */
 static void rh_fade_boot(void);
 static void rh_pu_boot(void)
 {
@@ -2437,11 +2438,38 @@ static FR_RAM __attribute__((noinline)) int32_t rh_pickup_fx(rh_voice_t *v, cons
                                                       int32_t Hp, int32_t gain)
 {
     const uint16_t *G = RH_FADE_TAB;
-    uint32_t j, k = rh_fade_k(v->fade);                   /* (v->fade != 32768 here: the caller's test) */
+    uint32_t k = rh_fade_k(v->fade);                      /* (v->fade != 32768 here: the caller's test) */
 #ifdef DINGHY_HOST
     rh_fade_check();
 #endif
-    for (j = 0; j < SUB; j++, k++) {                      /* the same, with the fade (FADE_SAMPLES samples, then 0:
+#ifdef RH_PU_C1
+    _Static_assert(sizeof rh_fade_ram / sizeof rh_fade_ram[0] == FADE_SAMPLES + SUB, "a sub-block of 0 after the fade");
+    if (1) {                                              /* (two cores: past the fade the copy's zeros, the 0 below) */
+#else
+    if (k + SUB <= FADE_SAMPLES) {                        /* the sub-block inside the fade (always: a fade starts at a
+                                                           * sub-block's start, FADE_SAMPLES a multiple of SUB) */
+#endif
+                                                          /* the loop below as rh_pickup's, two samples a turn, its
+                                                           * gains read in order, no test a sample (the same integers) */
+        const int32_t *xp = rh_x, *xe = rh_x + SUB;
+        const uint16_t *g = G + k;
+        RH_REG32(xe);
+        do {
+            int32_t H = rh_hermite_u(T, xp[0] + off, 1), o;
+            RH_REG32(gain);
+            o = (int32_t)(((int64_t)(Hp - H) * gain) >> 24);
+            mix[0] += (int32_t)(((int64_t)o * g[0]) >> 15);
+            Hp = rh_hermite_u(T, xp[1] + off, 1);
+            RH_REG32(gain);
+            o = (int32_t)(((int64_t)(H - Hp) * gain) >> 24);
+            mix[1] += (int32_t)(((int64_t)o * g[1]) >> 15);
+            xp += 2; mix += 2; g += 2;
+        } while (xp < xe);
+        v->fade = rh_fade_f(k + SUB);
+        return Hp;
+    }
+#ifndef RH_PU_C1
+    for (uint32_t j = 0; j < SUB; j++, k++) {             /* the same, with the fade (FADE_SAMPLES samples, then 0:
                                                            * the waiting note starts after the sub-block it ends in) */
         int32_t H = rh_hermite_u(T, rh_x[j] + off, 1);
         int32_t o = (int32_t)(((int64_t)(Hp - H) * gain) >> 24);
@@ -2449,6 +2477,7 @@ static FR_RAM __attribute__((noinline)) int32_t rh_pickup_fx(rh_voice_t *v, cons
         mix[j] += k < FADE_SAMPLES ? (int32_t)(((int64_t)o * G[k]) >> 15) : 0;
     }
     v->fade = rh_fade_f(k);
+#endif
     return Hp;
 }
 

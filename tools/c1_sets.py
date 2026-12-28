@@ -96,7 +96,7 @@ def hot_names(path):
         m = re.match(r"^#\s*core\s+([01])\b", l)
         if m:
             g = int(m.group(1))
-        n = l.split("#")[0].strip()
+        n = l.split("#")[0].strip().lstrip(">").strip()   # ("> NAME": placed after the rest of .text, still hot)
         if n and not n.startswith(("+", ".rodata")):
             groups[g].append(n)
     return groups[0], groups[1]
