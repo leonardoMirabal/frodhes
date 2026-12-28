@@ -23,6 +23,17 @@ import hostrun  # noqa: E402
 # 0.9.9's bark (H2..H5 re H1, dB) and H3 re H1 on the same measure (host build v0.9.9, EFFECTS OFF)
 CEIL = {(33, 110): (-15.5, -50), (33, 127): (-12.0, -42), (45, 110): (-11.8, -42), (45, 127): (-8.2, -35),
         (57, 110): (-8.8, -36), (57, 127): (-5.4, -29), (69, 110): (-8.5, -34), (69, 127): (-5.2, -28)}
+# Re-measured 2026-12-28 for the low/mid-register sound (user-approved: D2b's bass and M1's mid range grow the
+# harmonics by design). Each new ceiling + the test's tolerance (+0.5 bark, +1.0 H3) = the measured value + a margin no
+# larger than the old one over 1.0.1. Key 45 is not re-measured (v127 darker than v110 on keys 40-54: undecided).
+CEIL.update({
+    (33, 110): (8.38, 6.50),     # was (-15.5, -50); 1.0.1 -15.54 / -49.52; measured +8.38 / +6.98 (margins 0.5 / 0.52)
+    (33, 127): (13.51, 11.79),   # was (-12.0, -42); 1.0.1 -11.95 / -42.37; measured +13.56 / +11.79 (margins 0.45 / 1.0)
+    (57, 110): (-5.22, -7.11),   # was (-8.8, -36); 1.0.1 -14.02 / -45.91; measured -5.23 / -7.12 (margins 0.5 / 1.0)
+    (57, 127): (-5.4, -9.10),    # H3 was -29; 1.0.1 -44.11; measured -9.11 (margin 1.0); bark as before (-6.77 passes)
+    (69, 110): (-8.5, -18.33),   # H3 was -34; 1.0.1 -46.56; measured -18.34 (margin 1.0); bark as before (-15.49)
+    (69, 127): (-5.2, -16.62),   # H3 was -28; 1.0.1 -44.97; measured -16.63 (margin 1.0); bark as before (-14.25)
+})
 
 
 @pytest.fixture(scope="module")
