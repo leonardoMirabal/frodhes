@@ -312,7 +312,7 @@ The instrument's own pages: on an electric piano type there are two, right after
 
 The VOICE settings (and TYPE, TUNE, SPREAD) apply from the next strike: a note that is already ringing keeps the
 sound it was struck with. Strike that note again after a change and it starts over with the new settings, the old
-sound fading out in 1.5 ms, as a note taken over does ([polyphony](#10-sustain-and-polyphony)); strike it again with
+sound fading out in 2.2 ms, as a note taken over does ([polyphony](#10-sustain-and-polyphony)); strike it again with
 nothing changed and the new strike adds to the ringing note, as on the instrument. The same holds on VIBES and
 MARIMBA.
 
@@ -1203,7 +1203,8 @@ the latch stays on until you tap REC again.
 chord mode, the arpeggiator and the sequencer play. Striking a note that is still sounding reuses its voice, so
 repeated notes do not use up voices (after a change to the voice settings the ringing note fades out first, as below,
 and the new strike takes the new settings: [VOICE](#voice-13-and-23)). One note more takes over the quietest released
-note first, or else the oldest held one, with a short fade (1.5 ms), so there is no click. On every instrument, more than 5 notes at the same
+note first, or else the oldest held one, with a short fade (2.2 ms on the electric pianos, one 5.8 ms block on VIBES
+and MARIMBA), so there is no click. On every instrument, more than 5 notes at the same
 instant (a chord of 6 or more from a computer, a sequencer step) start 5 at a time, 2.9 ms apart, in order. The audio also has a safety guard: if it ever ran late, the quietest released note
 would be faded out rather than letting the sound break up. In testing, with every voice struck and every effect on,
 the guard never acts.
@@ -1411,7 +1412,7 @@ a time, directly or behind one hub; SysEx is not passed either way.
 | | |
 | --- | --- |
 | **Sound** | A physical model computed live, no samples. Electric pianos: hammer, tine, tonebar and pickup, every key a little different, the tine's slow whirl on E2–C6, SPREAD across the stereo field (CC 105); 4 types (STAGE 77, SUITCASE, EARLY FELT, BELL DYNO). VIBES: a vibraphone, mallet, bar modes, tuned tube and motor. MARIMBA: rosewood bars, mallet, bar modes and tuned tube, no damper or motor (C2–C7 authentic) |
-| **Polyphony** | 14 voices (the electric pianos, VIBES and MARIMBA); a 15th note takes over the quietest released note (else the oldest held one) with a 1.5 ms fade |
+| **Polyphony** | 14 voices (the electric pianos, VIBES and MARIMBA); a 15th note takes over the quietest released note (else the oldest held one) with a short fade (2.2 ms on the electric pianos, 5.8 ms on VIBES and MARIMBA) |
 | **Range** | 88 notes, A0–C8 over MIDI (notes outside play the nearest end); the 27 keys play F3–G5, OCT ±2 octaves, TRANSP ±24 semitones, TUNE ±50 cents |
 | **Velocity** | MIDI 1–127. The FM-1's keys: F3–C5 sense how firmly they land (TOUCH LIGHT / MEDIUM / HEAVY, KEY VEL the velocity of a medium press, default 96), C#5–G5 play the recent average; TOUCH FIXED: every key at KEY VEL (1–127). MIDI notes in: even in loudness, 1 the softest to 127 the loudest, every TYPE |
 | **Audio** | 44.1 kHz, integer processing, 256-frame blocks (5.8 ms) played in two halves of 2.9 ms (a note starts at the next half), the voices on one core and the effects on the other; output limiter; silent between notes (no hiss on the USB audio) |
