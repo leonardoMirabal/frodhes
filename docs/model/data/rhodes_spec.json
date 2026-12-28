@@ -8447,7 +8447,7 @@
     0.029,
     -0.395,
     1.664,
-    -1.298
+    -1.148
    ]
   },
   {
@@ -9208,14 +9208,14 @@
    "tfg": [
     0.987870462171174,
     1.0875988467023214,
-    1.5165205607258796,
+    1.5357386415467227,
     0.6664757213077621
    ],
    "vtk": [
     -0.009,
     -0.282,
     1.717,
-    -1.427
+    -1.077
    ]
   },
   {
@@ -9976,14 +9976,14 @@
    "tfg": [
     0.9941456121207937,
     1.082618840765518,
-    1.6688618591671545,
-    0.6481982491886664
+    1.6712781876027185,
+    0.6503950418873146
    ],
    "vtk": [
     0.258,
     -0.032,
     1.939,
-    -2.17
+    -1.22
    ]
   },
   {
@@ -10745,13 +10745,13 @@
     0.9933447481708257,
     1.0874816925966753,
     1.6678477889807042,
-    0.6463799224052786
+    0.6492408161410224
    ],
    "vtk": [
     0.284,
-    -0.033,
+    0.167,
     1.96,
-    -2.206
+    -0.806
    ]
   },
   {
@@ -11513,13 +11513,13 @@
     0.9944890371547921,
     1.0858560251332887,
     1.6831682832692039,
-    0.6412928057370817
+    0.6441969039413102
    ],
    "vtk": [
     0.388,
-    -0.137,
+    0.063,
     1.815,
-    -2.067
+    -0.767
    ]
   },
   {
@@ -12281,13 +12281,13 @@
     0.9957492775819885,
     1.0850884255638897,
     1.6830479586480915,
-    0.640852829314225
+    0.6433126190431169
    ],
    "vtk": [
     0.477,
-    -0.193,
+    0.107,
     1.707,
-    -1.991
+    -0.891
    ]
   },
   {
@@ -13049,13 +13049,13 @@
     1.0020744753364788,
     1.0870132619413286,
     1.7041867923870109,
-    0.6358683337166058
+    0.6372776707623016
    ],
    "vtk": [
     0.657,
-    -0.23,
+    0.02,
     1.509,
-    -1.935
+    -1.085
    ]
   },
   {
@@ -13821,9 +13821,9 @@
    ],
    "vtk": [
     0.843,
-    -0.279,
+    -0.179,
     1.314,
-    -1.88
+    -1.48
    ]
   },
   {
@@ -68481,7 +68481,7 @@
     1.0
    ],
    "_doc": "pole radius / gap per family; family 0 = 1/16 inch gap, family 1 = 1/32 inch gap. Family 1: R = 1 gap (R03 code geometry: a 1 mm pole radius at a ~1 mm gap). Family 0 has the same pole piece at twice the gap (gap_rel 2), so in its own gap units R is half (0.5) and every vertical offset (off_gap, TYPE, TONE, the cap) is halved (geometry, no recording; S8). R = 2 gave a non-monotonic velocity response (2026-10-15 test).",
-   "_doc_type_off": "type_off_points {TYPE index: [[midi, x]] or [[midi, x at v64, x at v120]]} (gen_rhodes toff_q7 -> rhodes.c RH_TOFF_K_T, keys 21-52, Q7; 1 outside the points): the TYPE's offset step at a key over its family's own, linear in velocity from v64 to v120. The 1/16\" family takes half a TYPE's step in its own gap (S8), so EARLY FELT and SUITCASE played two sounds across keys 32 / 33, and EARLY FELT's -0.2 took the 1/32\" bass keys 36-43 through their 2nd harmonic's null (H2 -40 dB at v100 among -15): EARLY FELT keeps 0.8 of its step on keys 21-31, less on 33-44 (0.2 at key 40, short of the null), its hard strikes brighter at 33-34; SUITCASE steps further out on the soft strikes of keys 33-37 and less far on the hard ones",
+   "_doc_type_off": "type_off_points {TYPE index: [[midi, x]] or [[midi, x at v64, x at v120]]} (gen_rhodes toff_q7 -> rhodes.c RH_TOFF_K_T, keys 21-52, Q7; 1 outside the points): the TYPE's offset step at a key over its family's own, linear in velocity from v64 to v120. The 1/16\" family takes half a TYPE's step in its own gap (S8), so EARLY FELT and SUITCASE played two sounds across keys 32 / 33, and EARLY FELT's -0.2 took the 1/32\" bass keys 36-43 through their 2nd harmonic's null (H2 -40 dB at v100 among -15): EARLY FELT keeps 0.8 of its step on keys 21-31, less on 33-44 (0.2 at key 40, short of the null), its hard strikes brighter at 32-34 (key 32's centroid at v120 within 0.2 octave of keys 31 and 33); SUITCASE steps further out on the soft strikes of keys 33-37 and less far on the hard ones; BELL DYNO's soft strikes on keys 33-37 take 0.4 .. 0.8 of its step (their 3rd harmonic at v64 out of its dip, within 1 dB of the other steps' largest)",
    "family0_keys": [
     [
      21,
@@ -68629,12 +68629,12 @@
      [
       32,
       0.9,
-      1.0
+      0.35
      ],
      [
       33,
       0.95,
-      0.3
+      0.2
      ],
      [
       34,
@@ -68691,6 +68691,43 @@
       1,
       1
      ]
+    ],
+    "3": [
+     [
+      32,
+      1,
+      1
+     ],
+     [
+      33,
+      0.4,
+      1
+     ],
+     [
+      34,
+      0.4,
+      1
+     ],
+     [
+      35,
+      0.45,
+      1
+     ],
+     [
+      36,
+      0.6,
+      1
+     ],
+     [
+      37,
+      0.8,
+      1
+     ],
+     [
+      38,
+      1,
+      1
+     ]
     ]
    }
   },
@@ -68698,6 +68735,7 @@
    "_doc": "S1a, the pickup drive (gen_rhodes.pickup_drive): the velocity response through the pickup. Per key the tine's excursion per velocity anchor is solved so the bark (H2..H5 re H1, 30-150 ms, golden model) stays at soft_bark_points (dB) up to the key's knee (knee_points [midi, velocity], interpolated, past 127 at the top so the rise fades out; keys >= no_rise_key: no rise) and then grows slope_db_per_vel, the corner corner_vel steps wide (10-90 %): the swing passes the pickup offset, the flux folds, the fundamental saturates and H2..H5 take the energy. An output gain law per anchor then gives the fundamental its velocity law: unchanged, or saturating by h1_sat_points [[midi, dB]] (interpolated; above the last key: unchanged, the last point ~ the law's own v64..v127 rise) from v64 to v127 (h1_corner_db: the soft limit's corner); noise_ref_dbfs: the gain_target_dbfs the mechanical noises (knock, felt, pedal thud: absolute levels) were set against, so they follow the notes' level (RH_NZ_G); level_smooth_keys: the whole note's velocity law smoothed across keys (Gaussian sigma, keys), so the knee's move with register makes no level steps between neighbours. min_db / max_db: the excursion search range re the physical force law; iterations: bisection steps. bark_physical (0.9.10, the user: clean at every velocity): the swing is the physical force law's on every key and velocity (0.9.9's), the bark targets unused (bark_physical_offset_points [[midi, dB]]: that far under it, interpolated); h1_sat_points empty with it (no fold, no saturating fundamental: its own law).",
    "_doc_d2": "2026-12-26 (low register D2): loud_corr, type_loud_corr and type_vel_tilt are the host engine measured level residual of the swung keys (21-54) against 0.9.18 in LUFS (50-1050 ms, RAW, every tine TYPE, two passes): the shared per-velocity correction, each TYPE level, and each TYPE level slope from v24 to v127 (dB; rhodes.c RH_TYPE_VTK). The bass plays as loud as 0.9.18 in LUFS (within 0.9 dB) with its velocity range kept (within 0.6 dB)",
    "_doc_seam_drive": "swing_vel_tilt_points / swing_vel_lift_points [[midi, dB]] (gen_rhodes, 2026-12-28, the seam; 0 outside the points' keys): the excursion's drive per key and velocity, x the shape's weight [[velocity, w]] (swing_vel_tilt_shape, held past its ends; lift's default [[64, 1], [104, 0]]). Tilt: that many dB less drive on the hard strikes (all of it from v104: the families' H2 gap peaks near v104 and narrows to v127), negative = more; lift: that many dB more on the soft ones. The level stays the loudness calibration's (loud_corr)",
+   "_doc_vt_seam": "type_vel_tilt, keys 31-38 (2026-12-28, the seam): BELL DYNO +0.15 .. +1.4 dB and SUITCASE +0.1 .. +0.3 dB (keys 34-38) on top of the D2 refit, so the v8..v127 range stays 1.0.1's or more after the seam's drive and TYPE steps",
    "bark_physical": true,
    "bark_physical_offset_points": [
     [
@@ -70475,11 +70513,11 @@
      "31": -0.395,
      "32": -0.282,
      "33": -0.032,
-     "34": -0.033,
-     "35": -0.137,
-     "36": -0.193,
-     "37": -0.23,
-     "38": -0.279,
+     "34": 0.167,
+     "35": 0.063,
+     "36": 0.107,
+     "37": 0.02,
+     "38": -0.179,
      "39": -0.225,
      "40": -0.235,
      "41": -0.134,
@@ -70612,14 +70650,14 @@
      "28": -0.853,
      "29": -0.944,
      "30": -1.146,
-     "31": -1.298,
-     "32": -1.427,
-     "33": -2.17,
-     "34": -2.206,
-     "35": -2.067,
-     "36": -1.991,
-     "37": -1.935,
-     "38": -1.88,
+     "31": -1.148,
+     "32": -1.077,
+     "33": -1.22,
+     "34": -0.806,
+     "35": -0.767,
+     "36": -0.891,
+     "37": -1.085,
+     "38": -1.48,
      "39": -1.777,
      "40": -1.654,
      "41": -1.729,
