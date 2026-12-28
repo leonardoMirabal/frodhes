@@ -339,7 +339,13 @@ def det_repeat(q, slope=8, gain=10.0, ctx=256, half=4, pred=12.0, floor=256, agr
     2-frame copies at its level (both channels on a slope 8 .. 24 LSB, peak 256 .. 1000): 396 of 2595 found before,
     392 now (at that level the AR evidence finds few of them either way). 2026-11-28 (issue #58, the arpeggiator's
     notes at their own velocities): host seed 3061 at lead 501 ms (no USB) now plays 655, 655, 665, 665 on a slope in
-    both channels, 15 and 13 dB smoother: two 2-frame runs back to back. Hence the staircase rule"""
+    both channels, 15 and 13 dB smoother: two 2-frame runs back to back. Hence the staircase rule. 2026-12-28 (the low /
+    mid-register sound, richer partials): host seed 3061 at lead 504 ms (no USB) passes through 2 equal frames where
+    both channels' steps alternate large / small (15 9 16 0 13 1 8), 14 / 23 dB smoother: a lull among the wave's own
+    (_own_lull: a step within stair frames <= 0.15 of the edges' smaller). And hil_save_glitch's self-test (one-core,
+    LEVEL 127): a 12-frame hold at +65 ms where channel 0 moves 48 / 27 LSB a frame and channel 1 160 / 108 showed
+    channel 0 3.1 dB smoother, channel 1 18.2, under the agreement: 4 frames or more now need it from the channels
+    moving at least half as fast as the fastest (a slow channel shows little, as one at its turn does)"""
     q = np.asarray(q, np.int64)
     eq = np.all(q[1:] == q[:-1], axis=1)                  # eq[i]: frame i + 1 == frame i
     s, e = _runs(eq)                                       # run i..j-1 of eq: plateau frames i..j
@@ -363,7 +369,12 @@ def det_repeat(q, slope=8, gain=10.0, ctx=256, half=4, pred=12.0, floor=256, agr
         ev = {c: _copy_evidence(q, p0, p1, c, ctx, half) for c in ([0] if mono else range(q.shape[1]))}
         db = {c: 10 * np.log10(max(v[0], 1e-9) / max(v[1], 1e-9)) for c, v in ev.items()}
         moving = [c for c in ev if ok[c]]                  # the channels on a slope (mono: the one)
-        if not mono and min(db[c] for c in (moving if ok.any() and n <= 3 else ev)) < agree:
+        if n > 3:                                          # (4 frames or more: the channels that move at least half as
+            sp = {c: max(abs(int(d0[c])), abs(int(d1[c]))) for c in ev}   # fast as the fastest; a slow one shows
+            agreeing = [c for c in ev if 2 * sp[c] >= max(sp.values())]   # little, as one at its turn)
+        else:
+            agreeing = moving if ok.any() else list(ev)
+        if not mono and min(db[c] for c in agreeing) < agree:
             continue                                       # (a copy shifts every channel; 2 or 3 frames: every one on a
         if not ok.any():                                   #  slope, a channel at its turn shows little either way)                                   # 2 or 3 frames at a turn
             if all(v[2] >= pred and db[c] >= turn_db and v[0] > 4 * slope ** 2 for c, v in ev.items()):
@@ -385,12 +396,29 @@ def det_repeat(q, slope=8, gain=10.0, ctx=256, half=4, pred=12.0, floor=256, agr
                                                            # mono_db
         if pr < pred:
             continue                                       # (noise-like: its own neighbours meet by chance)
+        if all(_own_lull(q[:, c], p0, p1, d0[c], d1[c], stair) for c in moving):
+            continue                                       # (the wave's own steps alternate: a lull is the music's)
         if fs == 48000 and n == 2 and not mono and len(moving) == 2 and _band_burst(q, p0, p1) < burst_db:
             continue                                       # (no kink above the resampler's band: the music's own)
         if Ea > need * Eb and Ea > 4 * slope ** 2:
             out.append((int(p0), f"{n} equal frames on a slope ({int(d0[ch]):+d} / {int(d1[ch]):+d}); "
                                  f"the wave without the copies {10 * np.log10(Ea / max(Eb, 1e-9)):.0f} dB smoother"))
     return out
+
+
+def _own_lull(x, p0, p1, d0, d1, stair, frac=0.15):
+    """a channel's own steps within stair frames either side of the run p0..p1 (its edges d0 / d1 left out) take a
+    lull of their own: one at most frac of the smaller edge step (and <= 1 LSB at least). A wave whose steps alternate
+    large / small (a partial near the top of the band on a slope) passes through equal frames by itself; a copy is a
+    lull in steps that run on alike (2026-12-28: host seed 3061 at lead 504 ms, no USB: ... 15 9 16 0 13 1 8 ...
+    on both channels, 14 / 23 dB smoother, an event before this rule). Only on one slope: every step there the edges'
+    sign; near a turn a step is small anyway (the VIBES self-test's one-core device takes: 2 of 10 copied frames, on a
+    slope just past a turn, -33 16 72 111 [copy] 152 180, read as a lull without it)"""
+    a, b = max(1, p0 - stair), min(len(x) - 1, p1 + 1 + stair)
+    st = np.concatenate([np.diff(x[a - 1:p0]), np.diff(x[p1 + 1:b + 1])])
+    if not len(st) or d0 * d1 <= 0 or np.any(st * d0 < 0):
+        return False                                       # (on one slope only: near a turn a step is small anyway)
+    return bool(np.abs(st).min() <= max(1.0, frac * min(abs(int(d0)), abs(int(d1)))))
 
 
 _BAND_HP = None
