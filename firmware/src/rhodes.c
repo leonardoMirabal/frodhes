@@ -820,13 +820,21 @@ static void rh_drv_level(rh_voice_t *v, uint32_t ki, uint32_t vel)
         v->kl = (int32_t)(kl < (1u << 19) ? (kl << 12) / mk : (kl / mk) << 12);
     }
     v->okl = v->kl;
+#if !defined(RH_NO_DYN) && !defined(RH_VM_PROBE)
+    if (!v->lt && vel < RH_DYN_V_HI)   /* RESPONSE A's soft end: the overtone modes sleep at the level they do without
+                                        * its cut (B's, in the modes' units): A stays B x one gain to the end of every
+                                        * mode. The sleep level in A's lower gain woke them less long: a mode on the swung
+                                        * bass, still a few LSB through the pickup's swing, ended sooner in A than in B
+                                        * (key 33 v30: A - g B 4.3 LSB at the strike, test_vel_resp_curves) */
+        v->okl = (int32_t)(((int64_t)v->kl * RH_DYN_V[vel]) >> 15);
+#endif
 #ifdef RH_TOP_Q
     if (RH_TOP_S[rh_type & 3u][ki]) {   /* the ceiling above key 72 swings the tine up to 22.6 dB less and takes it back in
                                          * the output gain: the overtone modes (V2, O1, O2) sleep where they did before
                                          * that gain back (their state's few-LSB resting floor, 16-17 in the mode's units,
                                          * stayed over kl and played under the note as a steady -90 dBFS tone at the O1
                                          * frequency, DYNO key 81) */
-        uint64_t o = ((uint64_t)(uint32_t)v->kl * rh_top_g12(ki, vel)) >> 12;
+        uint64_t o = ((uint64_t)(uint32_t)v->okl * rh_top_g12(ki, vel)) >> 12;
         v->okl = o > 0x7FFFFFFFu ? 0x7FFFFFFF : (int32_t)o;
     }
 #endif
