@@ -2392,7 +2392,10 @@ static FR_RAM __attribute__((noinline)) int32_t rh_pickup_fx(rh_voice_t *v, cons
         if (v->fade != 32768) {
             o = (int32_t)(((int64_t)o * rh_fade_g(v->fade)) >> 15);
             v->fade -= (int32_t)(32768 / FADE_SAMPLES);
-            if (v->fade < 0) v->fade = 0;
+            if (v->fade < (int32_t)(32768 / FADE_SAMPLES)) v->fade = 0;   /* (FADE_SAMPLES samples, not one more:
+                                                 * 32767 - 341 x 96 = 31, whose gain is 0, would take a 4th
+                                                 * sub-block of the old voice and start the waiting note one
+                                                 * sub-block later; the row-277 soak lost core 1's deadline) */
         }
         mix[j] += o;
     }
@@ -2414,7 +2417,7 @@ static __attribute__((noinline)) int32_t rh_pickup_rd(rh_voice_t *v, int32_t *mi
         if (v->fade != 32768) {
             o = (int32_t)(((int64_t)o * rh_fade_g(v->fade)) >> 15);
             v->fade -= (int32_t)(32768 / FADE_SAMPLES);
-            if (v->fade < 0) v->fade = 0;
+            if (v->fade < (int32_t)(32768 / FADE_SAMPLES)) v->fade = 0;   /* (FADE_SAMPLES samples: rh_pickup_fx) */
         }
         mix[j] += o;
         if (pan) side[j] += (o * pan) >> 8;
@@ -2972,7 +2975,9 @@ static void rh_begin(uint32_t n)
         if (!v->alive || !v->felt_n) continue;
         if (v->fade != 32768) {                 /* the steal fade ends it (rh_pickup_fx) after the sub-block where the
                                                  * fade reaches 0: no felt after that */
-            uint32_t s = ((uint32_t)(v->fade > 0 ? v->fade : 0) + (32768u / FADE_SAMPLES) - 1u) / (32768u / FADE_SAMPLES);
+            uint32_t s = (uint32_t)(v->fade > 0 ? v->fade : 0) / (32768u / FADE_SAMPLES);   /* (the samples left:
+                                                 * rh_pickup_fx ends it below one step) */
+            if (!s && v->fade > 0) s = 1u;
             uint32_t d = s ? ((s - 1u) / SUB + 1u) * SUB : SUB;
             if (d < ns) ns = d;
         }
