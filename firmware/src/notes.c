@@ -33,7 +33,11 @@
  * at once, a DAW's 40 notes in 5 ms) waits here, in order, instead of being dropped (a dropped note-off was a stuck
  * note, 0.9.3). Every note, pedal and all-off goes through here; eng_pump() moves what fits, each main-loop pass. */
 #define ENGQ_N 256u
-static uint32_t engq[ENGQ_N], engq_r, engq_w, engq_drop;
+#ifndef ENGQ_SEC
+#define ENGQ_SEC                                /* (the SMK-37's two-core build, frodhes.c: .ramx) */
+#endif
+static uint32_t engq[ENGQ_N] ENGQ_SEC;
+static uint32_t engq_r, engq_w, engq_drop;
 FR_COLD static int eng_ring_room(void) { return eq_w - eq_r < 31u; }   /* (one spare: a TYPE change to the Rhodes posts the
                                                                  * pedal into rhodes.c's ring before the 31 move in) */
 /* the notes the pedal holds (the key LEDs under sustain, frodhes.c note_sustained), as the engine gets the events: a

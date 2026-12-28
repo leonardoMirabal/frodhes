@@ -114,6 +114,13 @@ static uint8_t c1_off_shown;                    /* (main loop: the footer told c
 #define SET_SS_BSS __attribute__((section(".ramx.ss_save")))
 #define AA_HC_SEC __attribute__((section(".ramx.aa_hc")))
 #define FX_C1_BSS                                  /* (fx.c: .bss, not the pool) */
+#if BOARD_SMK37
+/* the SMK-37's two-core build: its main loop's larger .bss (the panel, the pads, the trims) passed RAM by 1.9 KB with
+ * the low / mid-register sound (2026-12-28); two more main-loop buffers to .ramx (2 KB of the 2 KB left there): the
+ * engine's waiting queue (notes.c engq) and the sequencer's recording state (seq.c rec_*) */
+#define ENGQ_SEC __attribute__((section(".ramx.engq")))
+#define SQ_REC_SEC __attribute__((section(".ramx.sq_rec")))
+#endif
 static void fr_ramx_clear(void)
 {
     extern uint32_t _ramx_start[], _ramx_end[];
@@ -1839,6 +1846,7 @@ FR_COLD static void midi_cc(uint32_t cc, uint32_t v)
         return;
     }
 #endif
+#define FR_STK_MARK 0x53544B30u                /* (app_main: core 0's user stack paint; the SMK-37 has no FR_USB_HOST) */
 #if FR_USB_HOST
     if (cc == 116u && v == 33u) {                      /* developer: the USB host's record (usb_host.c), CC 100 id /
                                                         * 101-102 value from item 50 (as CC 116 = 31's: one query at a
@@ -1859,7 +1867,6 @@ FR_COLD static void midi_cc(uint32_t cc, uint32_t v)
         }
         return;
     }
-#define FR_STK_MARK 0x53544B30u                /* (app_main: core 0's user stack paint) */
     if (cc == 116u && v == 35u) {                      /* developer: core 0's user stack, the bytes it has used (painted
                                                         * at app_main: the deepest word no longer marked), CC 100 id 80 /
                                                         * 101-102 the bytes / 4 */
