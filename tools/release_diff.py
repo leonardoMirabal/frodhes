@@ -556,9 +556,38 @@ def bass_ref():
     return _bass_ref
 
 
+RELIM = os.path.join(ROOT, "tests", "baselines", "relim_lowreg.json")
+# (2026-12-28, the low/mid-register sound, user-approved: re-measured.) The fast grid's cells whose harmonics or
+# inharmonic energy the new bass and mid range (D2b, M1) exceed by design keep their own ceiling: the new sound's
+# measured value + a margin no larger than the old ceiling's margin over 1.0.1 (and at most MARGIN). One entry per
+# cell and metric in RELIM ("release_diff" / case / cell / metric: was, the 1.0.1 value, measured, limit). Only
+# H2..H6, inh and imd: clicks, noise, clips and the key-up keep their ceilings.
+_relim = None
+
+
+def relim(cid, lab, m):
+    """the re-measured ceiling of this cell and metric, or None"""
+    global _relim
+    if _relim is None:
+        try:
+            _relim = json.load(open(RELIM)).get("release_diff", {})
+        except OSError:
+            _relim = {}
+    r = _relim.get(cid, {}).get(lab, {}).get(m)
+    return None if r is None else r["limit"]
+
+
 def ceiling(cid, lab, m, v, b, cell=None, tyx=0.0):
     """(limit, why) of a pristine ceiling for this value, or None; tyx: the TYPE's own excess over STAGE 77 on this
     cell in the last release (>= 0, BASS_REF cells only: the reference is a STAGE 77-type instrument)"""
+    c = _ceiling(cid, lab, m, v, b, cell, tyx)
+    r = relim(cid, lab, m) if c and (m in ("inh", "imd") or (m[0] == "H" and m[1:].isdigit())) else None
+    if r is not None and r > c[0]:
+        return r, c[1] + " (re-measured 2026-12-28 for the low/mid-register sound: RELIM)"
+    return c
+
+
+def _ceiling(cid, lab, m, v, b, cell=None, tyx=0.0):
     cfg = cid.split("/")[2]
     if m[0] == "H" and m[1:].isdigit() and fx_cell(cid) and cell and "h1" in cell and v + cell["h1"] < FX_FLOOR:
         return None                     # under the reverb's int16 grain (FX_FLOOR); the grain has its own ceiling

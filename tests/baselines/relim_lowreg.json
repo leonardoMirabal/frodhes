@@ -1,0 +1,489 @@
+{
+ "_doc": [
+  "Re-measured limits for the low/mid-register sound (D2b bass, M1 mid range), user-approved 2026-12-28.",
+  "Each entry: was = the old limit, v101 = 1.0.1's value (main, the last shipped sound), measured = the new sound's",
+  "worst value, limit = measured + a margin no larger than was - v101 (and at most the tool's MARGIN), rounded up to 0.1.",
+  "release_diff: tools/release_diff.py RELIM (the fast grid's cells; H2..H6, inh, imd only).",
+  "dry_dist: tools/dry_dist.py RELIM, by base file and CFG-TYPE (the worst of RESPONSE A / B and of the builds judged",
+  "against that base: the host FM-1 build for dry_dist_0911.json; the host HQ build and the plugin for dry_dist_0911_hq.json)."
+ ],
+ "dry_dist": {},
+ "release_diff": {
+  "fm1/DYNO/FX/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -14.6,
+     "measured": -17.6,
+     "v101": -26.0,
+     "was": -23.0
+    }
+   },
+   "k33v96": {
+    "inh": {
+     "limit": -29.0,
+     "measured": -32.0,
+     "v101": -36.2,
+     "was": -33.2
+    }
+   }
+  },
+  "fm1/DYNO/FX/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -14.6,
+     "measured": -17.6,
+     "v101": -26.0,
+     "was": -23.0
+    }
+   },
+   "k33v96": {
+    "inh": {
+     "limit": -29.0,
+     "measured": -32.0,
+     "v101": -36.1,
+     "was": -33.1
+    }
+   }
+  },
+  "fm1/DYNO/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.5,
+     "measured": -18.5,
+     "v101": -26.3,
+     "was": -23.3
+    }
+   }
+  },
+  "fm1/DYNO/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.5,
+     "measured": -18.5,
+     "v101": -26.3,
+     "was": -23.3
+    }
+   }
+  },
+  "fm1/DYNO/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.6,
+     "measured": -18.6,
+     "v101": -26.4,
+     "was": -23.4
+    }
+   }
+  },
+  "fm1/DYNO/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.6,
+     "measured": -18.6,
+     "v101": -26.4,
+     "was": -23.4
+    }
+   }
+  },
+  "fm1/FELT/FX/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -32.8,
+     "measured": -35.9,
+     "v101": -40.7,
+     "was": -37.7
+    }
+   }
+  },
+  "fm1/FELT/FX/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -32.8,
+     "measured": -35.9,
+     "v101": -40.7,
+     "was": -37.7
+    }
+   }
+  },
+  "fm1/FELT/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.8,
+     "measured": -36.9,
+     "v101": -41.0,
+     "was": -38.0
+    }
+   }
+  },
+  "fm1/FELT/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.8,
+     "measured": -36.9,
+     "v101": -41.0,
+     "was": -38.0
+    }
+   }
+  },
+  "fm1/FELT/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.9,
+     "measured": -37.0,
+     "v101": -41.1,
+     "was": -38.1
+    }
+   }
+  },
+  "fm1/FELT/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.9,
+     "measured": -37.0,
+     "v101": -41.1,
+     "was": -38.1
+    }
+   }
+  },
+  "fm1/ST77/FX/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -24.7,
+     "measured": -27.8,
+     "v101": -45.0,
+     "was": -42.0
+    }
+   }
+  },
+  "fm1/ST77/FX/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -24.7,
+     "measured": -27.8,
+     "v101": -45.0,
+     "was": -42.0
+    }
+   }
+  },
+  "fm1/ST77/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -25.9,
+     "measured": -29.0,
+     "v101": -45.8,
+     "was": -42.8
+    }
+   }
+  },
+  "fm1/ST77/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -25.9,
+     "measured": -29.0,
+     "v101": -45.8,
+     "was": -42.8
+    }
+   }
+  },
+  "fm1/ST77/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -26.0,
+     "measured": -29.0,
+     "v101": -45.8,
+     "was": -42.8
+    }
+   }
+  },
+  "fm1/ST77/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -26.0,
+     "measured": -29.0,
+     "v101": -45.8,
+     "was": -42.8
+    }
+   }
+  },
+  "fm1/SUIT/FX/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.5,
+     "measured": -36.5,
+     "v101": -45.3,
+     "was": -42.3
+    }
+   }
+  },
+  "fm1/SUIT/FX/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.5,
+     "measured": -36.5,
+     "v101": -45.3,
+     "was": -42.3
+    }
+   }
+  },
+  "fm1/SUIT/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.4,
+     "measured": -38.4,
+     "v101": -46.5,
+     "was": -43.5
+    }
+   }
+  },
+  "fm1/SUIT/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.4,
+     "measured": -38.4,
+     "v101": -46.5,
+     "was": -43.5
+    }
+   }
+  },
+  "fm1/SUIT/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.4,
+     "measured": -38.5,
+     "v101": -46.6,
+     "was": -43.6
+    }
+   }
+  },
+  "fm1/SUIT/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.4,
+     "measured": -38.5,
+     "v101": -46.6,
+     "was": -43.6
+    }
+   }
+  },
+  "hq/DYNO/FX/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.6,
+     "measured": -18.7,
+     "v101": -23.9,
+     "was": -20.9
+    }
+   }
+  },
+  "hq/DYNO/FX/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.6,
+     "measured": -18.7,
+     "v101": -23.9,
+     "was": -20.9
+    }
+   }
+  },
+  "hq/DYNO/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.4,
+     "measured": -18.4,
+     "v101": -26.3,
+     "was": -23.3
+    }
+   }
+  },
+  "hq/DYNO/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.4,
+     "measured": -18.4,
+     "v101": -26.3,
+     "was": -23.3
+    }
+   }
+  },
+  "hq/DYNO/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.5,
+     "measured": -18.5,
+     "v101": -26.3,
+     "was": -23.3
+    }
+   }
+  },
+  "hq/DYNO/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -15.5,
+     "measured": -18.5,
+     "v101": -26.3,
+     "was": -23.3
+    }
+   }
+  },
+  "hq/FELT/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.2,
+     "measured": -36.2,
+     "v101": -40.0,
+     "was": -37.0
+    }
+   }
+  },
+  "hq/FELT/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.2,
+     "measured": -36.2,
+     "v101": -40.0,
+     "was": -37.0
+    }
+   }
+  },
+  "hq/FELT/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.3,
+     "measured": -36.3,
+     "v101": -40.0,
+     "was": -37.0
+    }
+   }
+  },
+  "hq/FELT/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.3,
+     "measured": -36.3,
+     "v101": -40.0,
+     "was": -37.0
+    }
+   }
+  },
+  "hq/ST77/FX/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -24.1,
+     "measured": -27.1,
+     "v101": -43.9,
+     "was": -40.9
+    }
+   }
+  },
+  "hq/ST77/FX/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -24.1,
+     "measured": -27.1,
+     "v101": -43.9,
+     "was": -40.9
+    }
+   }
+  },
+  "hq/ST77/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -25.7,
+     "measured": -28.7,
+     "v101": -45.7,
+     "was": -42.7
+    }
+   }
+  },
+  "hq/ST77/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -25.7,
+     "measured": -28.7,
+     "v101": -45.7,
+     "was": -42.7
+    }
+   }
+  },
+  "hq/ST77/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -25.7,
+     "measured": -28.8,
+     "v101": -45.6,
+     "was": -42.6
+    }
+   }
+  },
+  "hq/ST77/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -25.7,
+     "measured": -28.8,
+     "v101": -45.6,
+     "was": -42.6
+    }
+   }
+  },
+  "hq/SUIT/FX/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.3,
+     "measured": -36.4,
+     "v101": -43.8,
+     "was": -40.8
+    }
+   }
+  },
+  "hq/SUIT/FX/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -33.3,
+     "measured": -36.4,
+     "v101": -43.8,
+     "was": -40.8
+    }
+   }
+  },
+  "hq/SUIT/FXOFF/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.2,
+     "measured": -38.3,
+     "v101": -46.3,
+     "was": -43.3
+    }
+   }
+  },
+  "hq/SUIT/FXOFF/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.2,
+     "measured": -38.3,
+     "v101": -46.3,
+     "was": -43.3
+    }
+   }
+  },
+  "hq/SUIT/RAW/A": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.3,
+     "measured": -38.3,
+     "v101": -46.3,
+     "was": -43.3
+    }
+   }
+  },
+  "hq/SUIT/RAW/B": {
+   "k33v127": {
+    "inh": {
+     "limit": -35.3,
+     "measured": -38.3,
+     "v101": -46.3,
+     "was": -43.3
+    }
+   }
+  }
+ }
+}
