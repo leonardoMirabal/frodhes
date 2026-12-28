@@ -1762,13 +1762,39 @@ static int32_t cmp_gr_at(int32_t env, int32_t thr, int32_t slope)
     if (over < 2048) return (int32_t)(((int64_t)slope * (over + 2048) * (over + 2048)) >> 25);
     return (slope * over) >> 12;
 }
+/* the detector's level at a switch-on from rest (2026-12-28): the block's peak, at most a sine's of the block's RMS.
+ * One 5.8 ms block holds about one cycle of a low chord, whose peaks differ by up to 4 dB from cycle to cycle (C3 E4
+ * Bb4 on the low / mid-register sound: -15.1 or -19.0 dB, the running detector -18.5): from a high one the detector
+ * held the extra reduction through its hold and release, and the step the switch-on made hung on where the CC landed
+ * (hil_scan fx_toggle comp on: 1.77 or 2.01 LU one ms apart; test_hil_determinism two runs 0.29 apart, limit 0.25).
+ * From sqrt(2) RMS the detector climbs to the block's peaks at ATTACK's speed, as when it runs: 2.02 / 2.09 (seeds 1-6
+ * 2.02 .. 2.19). ss: the sum of (|x| >> 2)^2 over n samples; 32-bit division only */
+#define CMP_ON0 16                                       /* the RMS from the first sample this loud on: a note that
+                                                         * starts within the switch-on block is measured over its
+                                                         * own samples, not the silence before it (two cores: the
+                                                         * first chunk's then reads as the whole block's) */
+static int32_t cmp_lvl0(int32_t pk, uint64_t ss, uint32_t n)
+{
+    uint32_t s = 0, q;
+    while ((ss >> s) >> 32) s++;
+    q = (uint32_t)(ss >> s) / (n ? n : 1u);             /* the mean square >> s */
+    q = (s >= 30u || q >= (1u << (30u - s))) ? 0xFFFFFFFFu : q << (s + 1u);
+    q = fx_isqrt(q) << 2;
+    return (int32_t)q < pk ? (int32_t)q : pk;
+}
 __attribute__((noinline)) static void cmp_from(const int32_t *m, uint32_t n, int32_t mk, int32_t amk, int32_t thr,
                                                int32_t slope)
 {                                                        /* the detector and the gain settled at this block's peak */
     int32_t pk = 0;
-    uint32_t j;
-    for (j = 0; j < n; j++) if (iabs(m[j]) > pk) pk = iabs(m[j]);
-    cmp_env = pk << 8; cmp_hd = CMP_HOLD;
+    uint64_t ss = 0;
+    uint32_t j, c = 0;
+    for (j = 0; j < n; j++) {
+        int32_t a = iabs(m[j]);
+        if (a > pk) pk = a;
+        c += pk >= CMP_ON0;                              /* (the samples from the note's start: CMP_ON0) */
+        a >>= 2; ss += (uint64_t)((int64_t)a * a);
+    }
+    cmp_env = cmp_lvl0(pk, ss, c) << 8; cmp_hd = CMP_HOLD;
     cmp_mk = mk; cmp_amg = amk << 4;
     cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
     cmp_g = cmp_exp2(mk - (cmp_gs >> 4) + (amk < (cmp_gs >> 4) ? amk : (cmp_gs >> 4)));
@@ -1812,7 +1838,10 @@ static inline int32_t cmp_glide(int32_t mk)              /* cmp_mk one sub-block
     return cmp_mk;
 }
 #if FR_CHUNK
-static int32_t cmp_pkc;                                  /* (fx_comp: a switch-on block's input peak so far) */
+static int32_t cmp_pkc, cmp_l0;                          /* (fx_comp: a switch-on block's input peak so far, and
+                                                         * the detector's level from it: cmp_lvl0) */
+static uint64_t cmp_ssc;                                 /* (and its sum of squares so far) */
+static uint32_t cmp_nc;                                  /* (and its samples from the note's start: CMP_ON0) */
 static uint8_t cmp_redo;                                 /* (fx_comp: a switch-on block's detector, again at its end) */
 #endif
 static void fx_comp(int32_t *m, uint32_t n)
@@ -1842,25 +1871,32 @@ static void fx_comp(int32_t *m, uint32_t n)
                                                        * rendered yet), run again over the whole block at its end
                                                        * (below); the block whole (one chunk): its own, as one core */
         cmp_redo = !FXC_Z;
-        cmp_pkc = 0;
+        cmp_pkc = 0; cmp_ssc = 0; cmp_l0 = 0; cmp_nc = 0;
 #ifdef C1_EST_LOG
         printf("C1EST cmp %u\n", c1_est_blk);
 #endif
     }
     if (FX_UNL(cmp_redo || (!cmp_xw && FXC_1))) {     /* (the switch-on block's input peak so far, before the gain) */
-        int32_t p0 = cmp_pkc;
-        for (j = fxc_o; j < fxc_e; j++) if (iabs(m[j]) > cmp_pkc) cmp_pkc = iabs(m[j]);
+        int32_t l0 = cmp_l0;
+        for (j = fxc_o; j < fxc_e; j++) {
+            int32_t a = iabs(m[j]);
+            if (a > cmp_pkc) cmp_pkc = a;
+            cmp_nc += cmp_pkc >= CMP_ON0;
+            a >>= 2; cmp_ssc += (uint64_t)((int64_t)a * a);
+        }
+        cmp_l0 = cmp_lvl0(cmp_pkc, cmp_ssc, cmp_nc);
         if (FXC_1) {
-            cmp_env = cmp_pkc << 8; cmp_hd = CMP_HOLD;
+            cmp_env = cmp_l0 << 8; cmp_hd = CMP_HOLD;
             cmp_krq = -1; cmp_bs = 0; cmp_sw = sww;
             cmp_mk = mk; cmp_amg = amk << 4;
             cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
             cmp_g = cmp_exp2(mk - (cmp_gs >> 4) + cmp_give(amk, cmp_gs >> 4));
-        } else if (cmp_pkc > p0) {                    /* a higher peak in a later chunk: the detector run again from
-                                                       * it over the block so far (closer to one core's start from the
-                                                       * block's peak); the gain ramps to it over the next 16 samples */
+        } else if (cmp_l0 != l0) {                    /* another level from a later chunk: the detector run again
+                                                       * from it over the block so far (closer to one core's start
+                                                       * from the whole block's); the gain ramps to it over the next
+                                                       * 16 samples */
             int32_t hd = CMP_HOLD;
-            cmp_env = cmp_pkc << 8;
+            cmp_env = cmp_l0 << 8;
             for (j = 0; j < fxc_o; j++) CMP_DET(iabs(fxc_mono[j]) << 8, hd);
             cmp_hd = hd;
         }
@@ -1894,15 +1930,28 @@ static void fx_comp(int32_t *m, uint32_t n)
                                                        * second sub-block on COMP is one core's again; the estimate is
                                                        * heard in this block alone, under the crossfade's first eighth
                                                        * (25 ms windows: build/c1sub/cmpwin.py, tests/py/test_c1_subblock.py) */
-        int32_t pk = cmp_pkc, gr = 0, hd = CMP_HOLD;
+        int32_t gr = 0, g = cmp_g;
         cmp_redo = 0;                                 /* (exact from the next block's second sub-block on) */
-        cmp_env = pk << 8;
-        kr = kb;
-        for (sb = 0; sb < n; sb += 16u) {
+        cmp_env = cmp_lvl0(cmp_pkc, cmp_ssc, cmp_nc) << 8; cmp_hd = CMP_HOLD;   /* (as one core's cmp_from) */
+        cmp_krq = kb; cmp_bs = 0; cmp_sw = sww;
+        cmp_mk = mk; cmp_amg = amk << 4;
+        cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
+        for (sb = 0; sb < n; sb += 16u) {             /* every state one core's sub-blocks move (the release's
+                                                       * adaptation, the attack's switch, the smoothing, the body,
+                                                       * the make-ups): the detector alone left the rest at the
+                                                       * first chunk's estimate, ~150 ms of a 0.3 dB difference
+                                                       * after a marimba chord struck at the switch-on */
+            int32_t hd = cmp_hd, e0 = cmp_env;
+            kr = cmp_krq;
             for (j = sb; j < sb + 16u; j++) CMP_DET(iabs(fxc_mono[j]) << 8, hd);
-            gr = cmp_gr_at(cmp_env, thr, slope);
+            cmp_adapt(kb, cmp_hd, e0);
+            cmp_hd = hd;
+            cmp_sw = cmp_env - e0 > (e0 >> (8 + CMP_STG)) * ka ? sww : cmp_sw - (cmp_sw > 0);
+            gr = cmp_body(cmp_gsm(cmp_gr_at(cmp_env, thr, slope)), beta);
+            (void)cmp_glide(mk);
+            (void)cmp_give(amk, gr);
         }
-        cmp_hd = hd;
+        cmp_g = g;
         fx_cmp_gr = gr;                               /* (cmp_g kept: the next block's first 16 samples ramp from the
                                                        * gain this one ended on to one core's, then it is one core's) */
     }
