@@ -250,14 +250,22 @@ def test_tremolo_shape_is_a_rounded_square():
 
 
 def _trem_gain_db(tag, shape, depth=127, rate=60, extra=()):
-    """the AM tremolo's gain (dB, 64-sample frames, smoothed) on a held chord against the same chord dry"""
+    """the AM tremolo's gain (dB, 64-sample frames, smoothed) on a held chord against the same chord dry. Per frame the
+    least-squares gain from the dry to the tremolo's (sum L ref / sum ref^2), 2026-12-28. Until then the ratio of the
+    frames' RMS: where the gain moves steeply within a frame (SHAPE 64's squared edges), that is the root of the mean
+    square gain, weighted by where the chord's energy falls in the frame (a 64-sample frame is a fifth of C3's cycle):
+    +1.8 dB (sd 0.9) over the least-squares gain at -45..-30 dB, where the edges are read. On the low / mid-register
+    sound SHAPE 64's fall share moved with the frame size (0.478 / 0.500 / 0.489 at 64 / 128 / 256 samples). The
+    least-squares gain is the energy-weighted mean gain: SHAPE 64 0.494, 65 0.495, 127 0.649, 0 0.500; a known warped
+    gain on the dry chord (0.45 / 0.50 / 0.55) reads 0.451 / 0.500 / 0.549"""
     pre = [(81, 0), (91, 0)]
     chord = [(200, n, 100, 3800) for n in (48, 55, 60, 64, 67, 72)]
     ref = mono(*run("amp-ref", pre, chord, 4000))
     L = mono(*run(tag, pre + [(17, 64), (21, 127), (18, depth), (19, rate), (22, shape)] + list(extra), chord, 4000))
     n = 64
-    e = lambda x: np.sqrt(np.mean(x[:len(x) // n * n].reshape(-1, n) ** 2, axis=1))
-    g = 20 * np.log10(e(seg(L, 0.6, 3.6)) / (e(seg(ref, 0.6, 3.6)) + 1e-9) + 1e-6)
+    fr = lambda x: x[:len(x) // n * n].reshape(-1, n)
+    a, b = fr(seg(L, 0.6, 3.6)), fr(seg(ref, 0.6, 3.6))
+    g = 20 * np.log10(np.abs((a * b).sum(axis=1)) / ((b * b).sum(axis=1) + 1e-9) + 1e-6)
     return np.convolve(g, np.ones(9) / 9, "valid"), L, ref
 
 
