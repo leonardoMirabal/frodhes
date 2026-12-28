@@ -2040,10 +2040,87 @@ static void __attribute__((noinline)) rh_knock_strike(uint32_t note, uint32_t ve
 #endif
 }
 
+#ifdef RH_PU_C1
+/* The two-core FM-1: a waiting note's start computed ahead (2026-12-28). Every strike comes at the block's start
+ * (rh_events), so a steal's 96-sample fade ends in the block's third chunk, and there rh_init ran for every waiting
+ * note at once (up to RH_START_MAX, ~0.4 ms each: its code and tables read through the flash cache both cores share).
+ * That late burst held core 1's effects back (row 277: core-1 work up ~200 us, late interrupts; a 64-sample fade, which
+ * ends in the second chunk, had none). rh_pre_chunk runs rh_init at the second chunk's start into a copy of the voice
+ * (rh_pre.v: the voice as it is then, so the fields rh_init leaves alone come along) and rh_start_pend takes the copy
+ * at the fade's end. Nothing rh_init reads changes within a block (the knobs, TUNE and the bend come with the events
+ * at its start; the coefficient cache from the main loop, which the audio interrupt holds off), so the copy is what
+ * rh_init would make there: the same integers (-DRH_PRE_CHECK on the host compares every one). The age is given at
+ * the take (rh_end gives the waiting notes' ages out again in voice order anyway). RH_PRE_N copies (.ramx, 556 B
+ * each); a waiting note without one starts as before */
+#ifndef RH_PRE_N
+#define RH_PRE_N 3u
+#endif
+#ifndef RH_PRE_AT
+#define RH_PRE_AT 32u                                   /* the chunk's first frame: the second chunk */
+#endif
+static struct { rh_voice_t v[RH_PRE_N]; uint8_t of[RH_NV]; } rh_pre RH_OWN_SECTION(".ramx.rh_pre");   /* of: copy + 1 */
+#ifdef RH_PRE_CHECK
+static uint32_t rh_pre_took, rh_pre_miss;
+__attribute__((destructor)) static void rh_pre_report(void)
+{
+    fprintf(stderr, "RH_PRE_CHECK: %u taken, %u started without a copy\n", (unsigned)rh_pre_took, (unsigned)rh_pre_miss);
+}
+#endif
+static __attribute__((noinline)) void rh_pre_chunk(uint32_t o)   /* rh_chunk's start */
+{
+    uint32_t i, j = 0;
+    if (!o) for (i = 0; i < RH_NV; i++) rh_pre.of[i] = 0;   /* the block's start: none (one block's own) */
+    if (o != RH_PRE_AT) return;
+    for (i = 0; i < RH_NV && j < RH_PRE_N; i++) {
+        rh_voice_t *v = &rv[i], *c;
+        if (!v->alive || !v->pend) continue;
+        c = &rh_pre.v[j];
+        memcpy(c, v, sizeof *c);
+        rh_init(c, v->pend_note, v->pend_vel);
+        rh_ages--;                                      /* (given at the take) */
+        rh_pre.of[i] = (uint8_t)++j;
+    }
+}
+#endif
 static void rh_start_pend(rh_voice_t *v)                /* a stolen voice is gone: start the note waiting for it */
 {
     uint32_t rel = v->pend;                             /* 1 held, 2 let go, 3 let go by an all-off */
+#ifdef RH_PU_C1
+    uint32_t vi = (uint32_t)(v - rv), cj = rh_pre.of[vi];
+    if (cj) {                                           /* computed ahead (rh_pre_chunk) */
+        rh_voice_t *c = &rh_pre.v[cj - 1u];
+#ifdef RH_PRE_CHECK
+        static rh_voice_t t;
+        memcpy(&t, v, sizeof t);
+        rh_init(&t, v->pend_note, v->pend_vel);
+        rh_ages--;
+#endif
+        rh_pre.of[vi] = 0;
+        memcpy(v, c, sizeof *v);
+        if (v->ptab == c->pbuf) v->ptab = v->pbuf;
+        v->age = ++rh_ages;
+#ifdef RH_PRE_CHECK
+        if (t.ptab == t.pbuf) t.ptab = v->pbuf;
+        t.age = v->age;
+        rh_pre_took++;
+        if (memcmp(&t, v, sizeof t)) {
+            const uint8_t *a = (const uint8_t *)&t, *b = (const uint8_t *)v;
+            uint32_t q;
+            for (q = 0; q < sizeof t && a[q] == b[q]; q++) ;
+            fprintf(stderr, "RH_PRE_CHECK: voice %u note %u differs at byte %u of %u\n", (unsigned)vi, (unsigned)v->note,
+                    (unsigned)q, (unsigned)sizeof t);
+            abort();
+        }
+#endif
+    } else {
+#ifdef RH_PRE_CHECK
+        rh_pre_miss++;
+#endif
+        rh_init(v, v->pend_note, v->pend_vel);
+    }
+#else
     rh_init(v, v->pend_note, v->pend_vel);
+#endif
     if (rel >= 2u) { v->held = 0; v->rgain = 32768; rh_set_damper(v, rel == 3u ? 32768 : rh_pedal_w); }
     if (rel == 3u && v->life > RH_OFF_LIFE) v->life = RH_OFF_LIFE;
 }
@@ -3085,6 +3162,9 @@ static void rh_chunk(int32_t *mono_out, uint32_t o, uint32_t e)   /* frames [o, 
 {
     uint32_t i, sb, cnt = e - o;
     int32_t *mo = mono_out + o;
+#ifdef RH_PU_C1
+    rh_pre_chunk(o);
+#endif
     for (i = o; i < e; i++) rh_mono[i] = 0;
     if (rh_side_tail) for (i = o; i < e; i++) rh_side[i] = 0;
     for (i = 0; i < RH_NV; i++) {
