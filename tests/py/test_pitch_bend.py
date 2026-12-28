@@ -318,13 +318,30 @@ def test_chord_every_note_bends_to_the_target(b):
         assert abs(err) < 1.0, f"note {n} in the chord bent {b}: {err:+.3f} cents"
 
 
+def chord_step_limit(b, win):
+    """the largest sample step the chord takes HELD at the pitches the sweep passes through (unbent, and bent to 1/4,
+    1/2, 3/4 and all of b from before the window), x 1.01 + 1. It was the unbent chord's x the highest pitch ratio:
+    the chord's largest step is where its partials meet in phase, which a bend moves: on the low / mid-register sound
+    (2026-12-28) the chord held bent to +8191 steps 309 over the window, over that scaling's 292 (unbent 257) with no
+    sweep at all (1.0.1: 181 over 175), and the sweep's 311 falls 0.54 s after the bend starts, at its peak, not at it"""
+    st = [max_step(chord_ref().seg(*win))]
+    for f in (0.25, 0.5, 0.75, 1.0):
+        st.append(max_step(chord(f"held-{b}-{f}", [bend_ev(T_BEND - 900, round(b * f))]).seg(*win)))
+    return max(st) * 1.01 + 1, st
+
+
 @pytest.mark.parametrize("b", [UP, DOWN], ids=["up", "down"])
 def test_chord_sweep_no_click_level_back(b):
     a = chord_ref()
     r = chord(f"sweep-{b}", sweep(T_BEND, 0, b))
     win = (T_BEND / 1000 - 0.05, T_BEND / 1000 + 1.1)
-    s_ref, s = max_step(a.seg(*win)), max_step(r.seg(*win))
-    lim = s_ref * max(1.0, ratio(b)) * 1.01 + 1
-    assert s <= lim, f"chord sweep to {b}: max step {s:.0f} vs unbent {s_ref:.0f} (limit {lim:.0f})"
+    s = max_step(r.seg(*win))
+    lim, st = chord_step_limit(b, win)
+    assert s <= lim, f"chord sweep to {b}: max step {s:.0f} vs held {[round(x) for x in st]} (limit {lim:.0f})"
+    # (the check still sees a click: one sample 400 LSB off, at the sweep's peak, where the chord is loudest)
+    x = np.asarray(r.seg(*win), float).copy()
+    i = int(np.argmax(np.abs(x[int(0.5 * FS):int(0.6 * FS)]))) + int(0.5 * FS)
+    x[i] -= 400 * np.sign(x[i])
+    assert max_step(x) > lim, (max_step(x), lim)
     lv = 20 * np.log10(np.sqrt(np.mean(r.seg(2.5, 3.5) ** 2)) / np.sqrt(np.mean(a.seg(2.5, 3.5) ** 2)))
     assert abs(lv) < 0.1, f"the chord after the sweep to {b}: level {lv:+.3f} dB"
