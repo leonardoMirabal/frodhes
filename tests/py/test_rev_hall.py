@@ -33,9 +33,12 @@ OUT = os.path.join(ROOT, "build", "rev_hall", os.environ.get("PYTEST_XDIST_WORKE
 # 0.9.13 E2 (the MIX law, as Textura's: the send whole from 64, the dry falling past it, rv_dry; INFINITE's return
 # x RV_SEND(vl) / (2 x 258 vl); every tail still ends in exact silence; before: 90916c0b884220bb 12119 5 /
 # 6ad7a66cc8517a4e 10567 6 / a005f52b4cb12ae0 15518 4):
+# 2026-12-28 (the ring's headroom, fx_fel.c rev_csh: a matrix row past int16 stored at twice the step, not clamped;
+# the fuzz drives the lines to ~3x full scale. With that row clamped again the code gives the old hashes exactly, so
+# only the clamped rows moved; before: f582a765e16d6bdc 12133 5 / 0d19349e4c547847 10591 6 / f2d16fd996341c9a 15521 4):
 # seed, blocks -> hash, blocks the reverb ran, tails that ended in silence
-WANT = {(1, 20000): "f582a765e16d6bdc 12133 5", (7, 20000): "0d19349e4c547847 10591 6",
-        (95, 20000): "f2d16fd996341c9a 15521 4"}
+WANT = {(1, 20000): "ac3331e3801f11b6 12181 5", (7, 20000): "72ccdfe33557580f 10622 6",
+        (95, 20000): "3b4d1270e566b194 15556 4"}
 
 
 @pytest.fixture(scope="module")
