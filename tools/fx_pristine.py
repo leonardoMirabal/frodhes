@@ -81,6 +81,21 @@ PK_TOL = 2.0     # an effect's peak over the bypass' (every signal): the touch w
 PK_TOL_X = {("pan", 127): 2.5, ("delay-ana-fb", 64): 2.5, ("delay-ana-fb", 127): 2.5}   # user-approved 2026-12-27:
                  # the mid range's richer C3-E4 notes (lowreg M1) sustain near their strike peak, so the slow pan
                  # (+2.4) and ANA's feedback repeats (+2.45) sum onto the chord's sustain; every other line keeps PK_TOL
+# Re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): the brighter v127 strike of keys 40-57 (the
+# hard chord's C3 / G3) lowers the dry chord's strike peak (-6.14 -> -6.70 dBFS) while every effect's own transfer
+# is unchanged (the same dry input renders byte-identical before and after). New = the measured worst (FM-1 / Move
+# build) + 0.05..0.14, under the old margin over 1.0.1 (eb8d93d3); 1.0.1's value in each comment.
+PK_TOL_X.update({
+    ("trem", 127): 2.3,          # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.0, measured +2.19 (1.0.1 +0.48)
+    ("pan", 64): 2.2,            # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.0, measured +2.13 (1.0.1 +1.06)
+    ("pan", 127): 3.0,           # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.5, measured +2.93 (1.0.1 +1.82)
+    ("wah", 127): 3.1,           # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.0, measured +3.04 (1.0.1 -0.69)
+    ("delay-ana", 64): 2.4,      # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.0, measured +2.31 (1.0.1 +0.20)
+    ("delay-tape", 64): 2.9,     # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.0, measured +2.76 (1.0.1 +0.00)
+    ("delay-ana-fb", 64): 3.0,   # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.5, measured +2.92 (1.0.1 +0.20)
+    ("delay-ana-fb", 127): 2.6,  # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.5, measured +2.52 (1.0.1 +0.02)
+    ("delay-tape-fb", 64): 2.9,  # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 2.0, measured +2.76 (1.0.1 +0.00)
+})
 NL_FLOOR, NL_TOL = -80.0, 6.0     # nl fails over max(the bypass' residual, -80 dBFS) + 6 dB (DIG's int16 line: ~-78)
 
 

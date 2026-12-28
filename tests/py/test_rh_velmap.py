@@ -67,10 +67,12 @@ def test_bark_knee(key):
 # re-measured 2026-12-28 for the low/mid-register sound (user-approved): was 14.7 / 14.5 / 14.3 +-1.5 (1.0.1 14.51 /
 # 14.54 / 14.69), measured 3.05 / 6.76 / 11.43: the swung pickups fold H1 at hard strikes by design (D2b, M1: H2..H4
 # reach H1), so the fundamental grows less; each now the measured value +-1.0 (the old margins 1.31 / 1.46 / 1.11)
+# Key 45 re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 6.76, measured 1.79 (1.0.1 14.54;
+# the slower cut above v110 swings the tine further at v127, so the pickup folds more of H1 into H2..H4), +-1.0 as before
 H1_TOL = {33: 1.0, 45: 1.0, 60: 1.0}
 
 
-@pytest.mark.parametrize("key,top", [(33, 3.05), (45, 6.76), (60, 11.43)])
+@pytest.mark.parametrize("key,top", [(33, 3.05), (45, 1.79), (60, 11.43)])
 def test_h1_saturates(key, top):
     """H1(v127) - H1(v64) with the map and its level make-up. 0.9.10 (the user: a clean Rhodes at every velocity;
     velmap.json bark_physical): the swing stays at the engine's own, nothing folds, so the fundamental keeps its own

@@ -20,6 +20,10 @@ ABS_LIM = -62.0          # dB (dry_dist's floor "never heard" is -60)
 DRY_TOL = 14.0           # dB over the dry engine's own (measured: at most +12.2, SUIT's mid chord, -68.9 against -81.1, at
                          # CMP_HOLD 512; 256 read +14.6, fx.c's CMP_HOLD comment). THRESHOLD: 14 kept with CMP_HOLD 512,
                          # coordinator sign-off 2026-11-09
+# re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was 14.0, measured +14.13 (STAGE 77's low chord:
+# -62.17 with the compressor, -76.30 dry; before B1 +13.14; 1.0.1 +7.05, SUITCASE's mid chord); the compressor's own
+# code is unchanged, the brighter v127 low chord drives it harder. ABS_LIM kept (-62.17 passes)
+DRY_TOL = 14.2
 
 
 def chords(binary, type_cc, comp, outdir):
