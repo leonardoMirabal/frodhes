@@ -111,7 +111,7 @@ rh_pickup_fx
 rh_hd_step
 rh_mode_f1_l
 rh_mode_p1_l
-+2  # (2026-12-28: 134 - 92 - 40, rh_pickup_fx 92 B bigger (its fade loop two samples a turn), lowreg rh_init 66 + rh_start_pend 6 B bigger (34 of it taken above): rh_df1_sq and after where 91f661a9 had them; rh_df1_s in the +198's room below)
++8  # (2026-12-28: 134 - 92 - 34, rh_pickup_fx 92 B bigger (its fade loop two samples a turn), lowreg rh_init 66 B bigger (32 of it taken above): rh_df1_sq and after where 91f661a9 had them; rh_df1_s in the +198's room below)
 rh_df1_sq
 # core 1
 dly_wr_c
