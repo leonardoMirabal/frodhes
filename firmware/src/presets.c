@@ -78,6 +78,11 @@ _Static_assert(sizeof pr_user == ST_TAIL_N, "the user presets are the store reco
  * 1 dB) with the limiter idle (peaks under the -2.7 dBFS ceiling by 0.3 dB or more); where that margin could not
  * hold at 0.9.9's loudness the LEVEL is cut to it (F04 BELL DYNO, F12 LUSH CHO, F13 VIBES, F14 VIBES ECHO, F15
  * MARIMBA, F16 WOOD ECHO: 0.9.9 reached them through the limiter).
+ * 1.0.2 (the low / mid-register Rhodes): re-levelled to PRESET_TARGET on the presets suite's six chords (host), each
+ * also within quick.py's +-1.5 dB of the pre-study build: F02 47 -> 53, F03 48 -> 52, F06 41 -> 47, F07 59 -> 67, F08
+ * 41 -> 44, F12 55 -> 58, F18 47 -> 49, U01 43 -> 58, U03 39 -> 35, U04 48 -> 63, U05 52 -> 46, U08 50 -> 46, U09 38 ->
+ * 55. F03 / F07 / F08 / F18 stop short of their target where the pre-study bound holds them (F07 BALLAD +1.7 re F01,
+ * target +2.6 +- 1; its single note at +1.2 dB of the bound's 1.5).
  *
  * The drive TYPEs (P_DRV_SW, drive.c: 1 FDRV, 2 KHLON, 3 TSH8, 4 OHCD, 5 BHLUE) chosen in four of them (SUIT TREM and
  * TAPE ECHO keep FDRV, the default), each one's CPU predicted with its TYPE's own cost (tools/cpu_budget.py + drive.c's
@@ -102,12 +107,12 @@ static const uint8_t PR_FDATA[] = {   /* the factory records, one after another:
     /* F02 SUITCASE: the suitcase's cabinet, no vibrato: a gentle compressor (1.5:1), a bright TONE, the hammer soft, a
      * trace of hall */
     P_TYPE, 1, P_NOISE, 44, P_CMP_SW, 1, P_CMP_AMT, 36, P_CMP_RATIO, 0, P_CMP_ATK, 40, P_CMP_REL, 72, P_CMP_GAIN, 8,
-    P_RV_DEPTH, 16, P_RV_TYPE, 1, P_RV_LOCUT, 70, P_LEVEL, 47, P_TONE, 112, P_BARK, 80, P_BELL, 96, P_HAMMER, 32,
+    P_RV_DEPTH, 16, P_RV_TYPE, 1, P_RV_LOCUT, 70, P_LEVEL, 53, P_TONE, 112, P_BARK, 80, P_BELL, 96, P_HAMMER, 32,
     P_DECAY, 72, 0xFF,
     /* F03 EARLY FELT: the felt hammers, their soft onset, NOISE lower (soft playing), a brighter TONE, a gentle
      * compressor, a trace of hall (0.9.13 SND3: LEVEL 46 -> 48, back to its level re F01 on FULL's new curve) */
     P_TYPE, 2, P_NOISE, 36, P_CMP_SW, 1, P_CMP_AMT, 36, P_CMP_RATIO, 1, P_CMP_ATK, 40, P_CMP_REL, 72, P_CMP_GAIN, 8,
-    P_RV_DEPTH, 18, P_RV_TYPE, 1, P_RV_LOCUT, 70, P_LEVEL, 48, P_TONE, 112, P_BARK, 80, P_BELL, 64, P_HAMMER, 64,
+    P_RV_DEPTH, 18, P_RV_TYPE, 1, P_RV_LOCUT, 70, P_LEVEL, 52, P_TONE, 112, P_BARK, 80, P_BELL, 64, P_HAMMER, 64,
     P_DECAY, 72, 0xFF,
     /* F04 BELL DYNO: the bell voicing (its TYPE), the cards at the middle, a short plate */
     P_TYPE, 3, P_NOISE, 44, P_CMP_SW, 1, P_CMP_AMT, 50, P_CMP_RATIO, 1, P_CMP_ATK, 80, P_CMP_REL, 72, P_CMP_GAIN, 8,
@@ -120,19 +125,19 @@ static const uint8_t PR_FDATA[] = {   /* the factory records, one after another:
     /* F06 PUNCH 77: a punchy 77: the hammer full, the bark and the bell up, a bright TONE, a fast 1.5:1 compressor, a
      * hall */
     P_TYPE, 0, P_NOISE, 48, P_CMP_SW, 1, P_CMP_AMT, 36, P_CMP_RATIO, 0, P_CMP_ATK, 40, P_CMP_REL, 72, P_CMP_GAIN, 8,
-    P_RV_DEPTH, 18, P_RV_TYPE, 1, P_RV_LOCUT, 70, P_LEVEL, 41, P_TONE, 96, P_BARK, 88, P_BELL, 96, P_HAMMER, 127,
+    P_RV_DEPTH, 18, P_RV_TYPE, 1, P_RV_LOCUT, 70, P_LEVEL, 47, P_TONE, 96, P_BARK, 88, P_BELL, 96, P_HAMMER, 127,
     P_DECAY, 72, P_RV_DECAY, 64, 0xFF,
     /* F07 BALLAD: rounder (TONE and bell down), a slow chorus, a long plate behind a pre-delay, a soft quarter-note
      * digital echo */
     P_TYPE, 0, P_TONE, 56, P_BELL, 76, P_NOISE, 40, P_CMP_SW, 1, P_CMP_AMT, 36, P_CMP_RATIO, 2, P_CMP_ATK, 40,
     P_CMP_REL, 72, P_CMP_GAIN, 8, P_CP_SW, 1, P_CP_DEPTH, 56, P_CP_SPEED, 40, P_DL_SW, 1, P_DL_DEPTH, 12,
     P_DL_SYNC, 9, P_DL_FDBK, 30, P_DL_TONE, 50, P_RV_DEPTH, 48, P_RV_TYPE, 2, P_RV_DECAY, 84, P_RV_PREDLY, 40,
-    P_RV_LOCUT, 70, P_LEVEL, 59, P_BARK, 64, P_HAMMER, 64, P_DECAY, 64, 0xFF,
+    P_RV_LOCUT, 70, P_LEVEL, 67, P_BARK, 64, P_HAMMER, 64, P_DECAY, 64, 0xFF,
     /* F08 SUIT TREM: the suitcase amp, its stereo PAN vibrato, a little warmth, a bright TONE, a 4:1 compressor, a
      * vintage plate */
     P_TYPE, 1, P_NOISE, 44, P_DRIVE, 20, P_TW_SW, 1, P_TW_MODE, 0, P_TW_DEPTH, 72, P_TW_RATE, 88, P_CMP_SW, 1,
     P_CMP_AMT, 36, P_CMP_RATIO, 3, P_CMP_ATK, 100, P_CMP_REL, 72, P_CMP_GAIN, 8, P_RV_DEPTH, 24, P_RV_TYPE, 2,
-    P_RV_LOCUT, 70, P_LEVEL, 41, P_TONE, 112, P_BARK, 80, P_BELL, 64, P_HAMMER, 96, P_DECAY, 72, 0xFF,
+    P_RV_LOCUT, 70, P_LEVEL, 44, P_TONE, 112, P_BARK, 80, P_BELL, 64, P_HAMMER, 96, P_DECAY, 72, 0xFF,
     /* F09 70S PHASER: a slow, deep phaser with feedback on a lightly driven, bright stage piano (the bark low), a dark
      * analog echo, a plate */
     P_TYPE, 0, P_NOISE, 48, P_DRIVE, 34, P_DRV_SW, 5, P_BARK, 48, P_CMP_SW, 1, P_CMP_AMT, 50, P_CMP_RATIO, 1,
@@ -152,7 +157,7 @@ static const uint8_t PR_FDATA[] = {   /* the factory records, one after another:
     P_DECAY, 64, 0xFF,
     /* F12 LUSH CHO: a lush chorus, a dotted-1/8 tape echo, a plate */
     P_TYPE, 0, P_NOISE, 48, P_CMP_SW, 1, P_CMP_AMT, 50, P_CMP_RATIO, 1, P_CMP_ATK, 80, P_CMP_REL, 72, P_CMP_GAIN, 8,
-    P_RV_DEPTH, 20, P_RV_TYPE, 2, P_RV_LOCUT, 80, P_LEVEL, 55, P_CP_SW, 1, P_CP_DEPTH, 64, P_CP_SPEED, 44,
+    P_RV_DEPTH, 20, P_RV_TYPE, 2, P_RV_LOCUT, 80, P_LEVEL, 58, P_CP_SW, 1, P_CP_DEPTH, 64, P_CP_SPEED, 44,
     P_DL_SW, 3, P_DL_DEPTH, 16, P_DL_SYNC, 8, P_DL_FDBK, 40, P_DL_TONE, 58, P_TONE, 64, P_BARK, 64, P_BELL, 64,
     P_HAMMER, 64, P_DECAY, 64, 0xFF,
     /* F13 VIBES: (dry) the vibraphone as the model plays it, the motor at 2.6 Hz, the mallet compressor, a trace of hall
@@ -184,7 +189,7 @@ static const uint8_t PR_FDATA[] = {   /* the factory records, one after another:
     P_TYPE, 2, P_DECAY, 72, P_NOISE, 30, P_CMP_SW, 1, P_CMP_AMT, 36, P_CMP_RATIO, 0, P_CMP_ATK, 40, P_CMP_REL, 80,
     P_CMP_GAIN, 8, P_TW_SW, 1, P_TW_MODE, 0, P_TW_DEPTH, 36, P_TW_RATE, 30, P_CP_SW, 1, P_CP_DEPTH, 60,
     P_CP_SPEED, 30, P_DL_SW, 2, P_DL_DEPTH, 21, P_DL_SYNC, 9, P_DL_FDBK, 30, P_RV_DEPTH, 76, P_RV_TYPE, 1,
-    P_RV_DECAY, 104, P_RV_PREDLY, 60, P_RV_TONE, 56, P_RV_MOD, 84, P_RV_LOCUT, 80, P_LEVEL, 47, P_TONE, 112,
+    P_RV_DECAY, 104, P_RV_PREDLY, 60, P_RV_TONE, 56, P_RV_MOD, 84, P_RV_LOCUT, 80, P_LEVEL, 49, P_TONE, 112,
     P_BARK, 80, P_BELL, 127, P_HAMMER, 96, 0xFF,
     /* F19 WARM DRIVE: a warm drive (KHLON), chorus, a dotted-1/8 tape echo, a plate */
     P_TYPE, 0, P_NOISE, 48, P_CMP_SW, 1, P_CMP_AMT, 50, P_CMP_RATIO, 1, P_CMP_ATK, 80, P_CMP_REL, 72, P_CMP_GAIN, 8,
@@ -233,7 +238,7 @@ static const uint8_t PR_SDATA[] = {
     P_TYPE, 0, P_TONE, 50, P_BELL, 48, P_HAMMER, 50, P_DECAY, 76, P_NOISE, 40, P_CMP_SW, 1, P_CMP_AMT, 50,
     P_CMP_RATIO, 1, P_CMP_ATK, 80, P_CMP_REL, 72, P_CMP_GAIN, 8, P_CP_SW, 1, P_CP_DEPTH, 48, P_CP_SPEED, 36, P_DL_SW, 2,
     P_DL_DEPTH, 10, P_DL_SYNC, 9, P_DL_FDBK, 30, P_DL_TONE, 40, P_RV_DEPTH, 46, P_RV_TYPE, 1, P_RV_DECAY, 84,
-    P_RV_PREDLY, 36, P_RV_TONE, 56, P_RV_LOCUT, 62, P_LEVEL, 43, 0xFF,
+    P_RV_PREDLY, 36, P_RV_TONE, 56, P_RV_LOCUT, 62, P_LEVEL, 58, 0xFF,
     /* U02 GLASS BELL: the bell voicing nearer the pickup's axis with less bark (glass, not growl), chorus, a dotted-1/8
      * echo, a bright plate */
     P_TYPE, 3, P_TONE, 76, P_BELL, 80, P_HAMMER, 84, P_BARK, 56, P_NOISE, 40, P_CMP_SW, 1, P_CMP_AMT, 50,
@@ -244,20 +249,20 @@ static const uint8_t PR_SDATA[] = {
      * small room */
     P_TYPE, 0, P_TONE, 72, P_BARK, 88, P_HAMMER, 84, P_BELL, 72, P_NOISE, 48, P_CMP_SW, 1, P_CMP_AMT, 50,
     P_CMP_RATIO, 3, P_CMP_ATK, 30, P_CMP_REL, 50, P_CMP_GAIN, 18, P_DRV_SW, 3, P_DRIVE, 28, P_DRV_TONE, 70,
-    P_RV_DEPTH, 14, P_RV_TYPE, 1, P_RV_LOCUT, 80, P_LEVEL, 39, 0xFF,
+    P_RV_DEPTH, 14, P_RV_TYPE, 1, P_RV_LOCUT, 80, P_LEVEL, 35, 0xFF,
     /* U04 DREAM PAD: felt hammers, a long decay, a slow pan at 0.9 Hz, chorus, a dotted-1/4 tape echo, the INFINITE
      * reverb's long bloom (DECAY 40: a long tail that still dies, so a save never waits) */
     P_TYPE, 2, P_DECAY, 100, P_RELEASE, 92, P_TONE, 52, P_BELL, 44, P_HAMMER, 44, P_NOISE, 30, P_CMP_SW, 1,
     P_CMP_AMT, 46, P_CMP_RATIO, 1, P_CMP_ATK, 90, P_CMP_REL, 80, P_CMP_GAIN, 8, P_TW_SW, 1, P_TW_MODE, 0,
     P_TW_DEPTH, 30, P_TW_RATE, 24, P_CP_SW, 1, P_CP_DEPTH, 56, P_CP_SPEED, 26, P_DL_SW, 3, P_DL_DEPTH, 24,
     P_DL_SYNC, 10, P_DL_FDBK, 70, P_DL_TONE, 46, P_RV_DEPTH, 70, P_RV_TYPE, 3, P_RV_DECAY, 40, P_RV_PREDLY, 60,
-    P_RV_TONE, 50, P_RV_LOCUT, 80, P_LEVEL, 48, 0xFF,
+    P_RV_TONE, 50, P_RV_LOCUT, 80, P_LEVEL, 63, 0xFF,
     /* U05 LO-FI: worn tape, a small amp: a mellow MOSFET drive (OHCD), a closed low-pass, a dark analog slap, a little
      * AM wobble at 1.7 Hz */
     P_TYPE, 0, P_NOISE, 48, P_CMP_SW, 1, P_CMP_AMT, 50, P_CMP_RATIO, 1, P_CMP_ATK, 80, P_CMP_REL, 72, P_CMP_GAIN, 8,
     P_DRV_SW, 4, P_DRIVE, 46, P_DRV_TONE, 40, P_FL_TYPE, 1, P_FL_FREQ, 72, P_FL_RESO, 24, P_DL_SW, 2, P_DL_DEPTH, 16,
     P_DL_SYNC, 3, P_DL_FDBK, 9, P_DL_TONE, 36, P_TW_SW, 1, P_TW_MODE, 1, P_TW_DEPTH, 36, P_TW_RATE, 44,
-    P_RV_DEPTH, 18, P_RV_TYPE, 1, P_RV_TONE, 44, P_RV_LOCUT, 80, P_LEVEL, 52, 0xFF,
+    P_RV_DEPTH, 18, P_RV_TYPE, 1, P_RV_TONE, 44, P_RV_LOCUT, 80, P_LEVEL, 46, 0xFF,
     /* U06 HARD TREM: the amp tremolo, a near-square chop at 6 Hz over a soft two-stage breakup (BHLUE), a plate */
     P_TYPE, 0, P_NOISE, 48, P_CMP_SW, 1, P_CMP_AMT, 50, P_CMP_RATIO, 1, P_CMP_ATK, 80, P_CMP_REL, 72, P_CMP_GAIN, 8,
     P_DRV_SW, 5, P_DRIVE, 30, P_TW_SW, 1, P_TW_MODE, 1, P_TW_DEPTH, 100, P_TW_RATE, 100, P_TW_SHAPE, 56, P_BARK, 72,
@@ -272,11 +277,11 @@ static const uint8_t PR_SDATA[] = {
     P_TYPE, 0, P_TONE, 94, P_BARK, 72, P_BELL, 40, P_HAMMER, 100, P_DECAY, 40, P_RELEASE, 44, P_NOISE, 36, P_CMP_SW, 1,
     P_CMP_AMT, 50, P_CMP_RATIO, 1, P_CMP_ATK, 80, P_CMP_REL, 72, P_CMP_GAIN, 8, P_DRV_SW, 3, P_DRIVE, 26,
     P_DRV_TONE, 66, P_TW_SW, 1, P_TW_MODE, 1, P_TW_DEPTH, 64, P_TW_RATE, 82, P_DL_SW, 3, P_DL_DEPTH, 10, P_DL_SYNC, 6,
-    P_DL_FDBK, 20, P_DL_TONE, 56, P_RV_DEPTH, 16, P_RV_TYPE, 2, P_RV_LOCUT, 80, P_LEVEL, 50, 0xFF,
+    P_DL_FDBK, 20, P_DL_TONE, 56, P_RV_DEPTH, 16, P_RV_TYPE, 2, P_RV_LOCUT, 80, P_LEVEL, 46, 0xFF,
     /* U09 VELVET: the softest piano, early felt hammers, the dampers softly audible, a mid hall */
     P_TYPE, 2, P_TONE, 46, P_BARK, 44, P_BELL, 36, P_HAMMER, 40, P_DECAY, 72, P_NOISE, 40, P_CMP_SW, 1, P_CMP_AMT, 46,
     P_CMP_RATIO, 1, P_CMP_ATK, 90, P_CMP_REL, 72, P_CMP_GAIN, 8, P_RV_DEPTH, 40, P_RV_TYPE, 1, P_RV_DECAY, 76,
-    P_RV_PREDLY, 30, P_RV_LOCUT, 62, P_LEVEL, 38, 0xFF,
+    P_RV_PREDLY, 30, P_RV_LOCUT, 62, P_LEVEL, 55, 0xFF,
 };
 
 FR_COLD static void presets_starters(void)                  /* an empty bank: U01..U09 the starters (RAM; saved with the bank) */

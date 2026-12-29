@@ -1004,13 +1004,16 @@ def effects(r, rep):
             # sound" (0..0.25 s) is the hall's early part, the dry gone (L/R correlation 0.04): target 0 -> -8.1 LU,
             # the same +-3 (FM-1 -8.07, host -8.10; the whole 1.1 s -3.3 dB; 0.9.11, the dry whole: FM-1 +0.7,
             # host +0.54)
-            target = -8.1
+            target = -7.3                             # (-8.1 until 2026-12-29: below)
         if name in ("reverb 127", "reverb INF 127"):
             # THRESHOLD (0.9.13): the reverb alone on the 13 chords' mean, +-3 -> +-1.5 LU (a tightening): the mean
             # holds (host one core -8.0 / -14.2, two cores -8.2 / -14.5) and a reverb 3 dB quiet (the fault
             # injection, tests/py/test_hil_limits.py: -11.1 / -17.4) must fail, which +-3 let through. INFINITE alone
             # (new): -14.3
-            target, lim = (-8.1, 1.5) if name == "reverb 127" else (-14.3, 1.5)
+            # THRESHOLD (2026-12-29, 1.0.2): re-measured on the low / mid-register Rhodes (richer, longer chords by
+            # design) with HALL's no-clamp lines (4204e65b): host -8.0 -> -7.3 (reverb 127), -14.2 -> -13.1 (INF:
+            # its code unchanged since v1.0.1, so the move is the Rhodes'); v1.0.1 on the host -8.0 / -14.2
+            target, lim = (-7.3, 1.5) if name == "reverb 127" else (-13.1, 1.5)
         if abs(row["delta_lu"] - target) > lim or clip or row["clicks"]:
             bad.append(name)
     rep["effects"] = dict(dry_db=db(ref[i0:i0 + int(1.1 * FS)]), rows=rows)
