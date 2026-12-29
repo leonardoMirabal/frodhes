@@ -92,6 +92,7 @@ static unsigned stat_of(void *in, const char *name)
     return v;
 }
 static int16_t blk[256];
+static int tb_boot_render;              /* create renders silence while the worker boots (api_tests only) */
 /* create in DIR (NULL: a fresh empty folder), then wait for the worker's boot (silence until then) */
 static void *create(const char *dir)
 {
@@ -108,7 +109,10 @@ static void *create(const char *dir)
         char r[8] = "";
         api->get_param(in, "dev_ready", r, sizeof r);
         if (r[0] == '1') return in;
-        { int16_t z[256]; api->render_block(in, z, 128); for (int k = 0; k < 256; k++) if (z[k]) { printf("FAIL sound before the boot\n"); exit(1); } }
+        if (tb_boot_render) {   /* (api only: a render during the boot; one that races the boot's end steps the app,
+                                 * which every sample-exact mode must not see: eq, run, play) */
+            int16_t z[256]; api->render_block(in, z, 128); for (int k = 0; k < 256; k++) if (z[k]) { printf("FAIL sound before the boot\n"); exit(1); }
+        }
         usleep(1000);
     }
     if (in) { printf("FAIL the worker did not boot\n"); exit(1); }
@@ -292,7 +296,9 @@ static int api_tests(const char *so)
     void *in, *in2;
     unsigned n0, i;
     load(so);
+    tb_boot_render = 1;                 /* (the boot plays silence: checked here, where no sample is compared) */
     in = create(NULL);
+    tb_boot_render = 0;
     CHECK(in != NULL, "create");
     render(in, 400);                                          /* boot, the splash */
 

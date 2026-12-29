@@ -141,7 +141,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "dlopen %s: %s\n", p, dlerror()); return 1; }
         c->api = init(&host);
         if (!(c->in = c->api->create_instance(c->dir, NULL))) { fprintf(stderr, "create %s\n", p); return 1; }
-        for (int i = 0; i < 5000; i++) { r[0] = 0; c->api->get_param(c->in, "dev_ready", r, sizeof r); if (r[0] == '1') break; c->api->render_block(c->in, buf, 128); usleep(1000); }
+        for (int i = 0; i < 5000; i++) { r[0] = 0; c->api->get_param(c->in, "dev_ready", r, sizeof r); if (r[0] == '1') break; usleep(1000); }   /* (no render while it boots: one racing the boot's end steps the app) */
         if (c->classic) {                   /* the dev key: new notes Classic (the event runs at the next render) */
             c->api->set_param(c->in, "p_hq", "0");
             for (int i = 0; i < 8; i++) c->api->render_block(c->in, buf, 128);

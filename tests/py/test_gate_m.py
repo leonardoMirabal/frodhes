@@ -137,3 +137,18 @@ def test_gate_m_snapshot_of_the_plugin(tmp_path):
     import pytest
     with pytest.raises(SystemExit, match="make move first"):
         gate_m.snapshot(src, tmp_path / "so3")
+
+
+def test_boot_wait_never_renders():
+    """the plugin harnesses wait for the worker's boot (dev_ready) without render_block: a render racing the boot's end
+    steps the app before the script's messages are queued and shifts the whole render by a block (1.0.3: Gate M's
+    rare DIFF under load, fx/m_ph_fb, scripts/vibes). test_bridge's api mode alone renders there (no sample compared)"""
+    for rel in ("move/tests/move_replay.c", "move/tests/test_bridge.c", "move/tests/test_multi.c",
+                "move/bench/classic_bench.c"):
+        src = (ROOT / rel).read_text()
+        at = src.index('"dev_ready"')
+        body = src[at:src.index("usleep(", at)]
+        if "render_block" in body:
+            assert rel.endswith("test_bridge.c") and "if (tb_boot_render)" in body, rel
+    tb = (ROOT / "move/tests/test_bridge.c").read_text()
+    assert tb.count("tb_boot_render = 1") == 1

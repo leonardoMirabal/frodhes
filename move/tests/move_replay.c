@@ -79,14 +79,19 @@ int main(int argc, char **argv)
     }
     if (!mkdtemp(tmpl)) { printf("FAIL mkdtemp\n"); return 1; }
     if (!(in = api->create_instance(tmpl, NULL))) { printf("FAIL create\n"); return 1; }
-    for (i = 0;; i++) {                 /* the worker boots the app; the host would play silence meanwhile */
-        int16_t z[256];
+    for (i = 0;; i++) {                 /* the worker boots the app (the host would play silence meanwhile) */
         r[0] = 0;
         api->get_param(in, "dev_ready", r, sizeof r);
         if (r[0] == '1') break;
-        if (i >= 5000) { printf("FAIL the worker did not boot\n"); return 1; }
-        api->render_block(in, z, 128);
-        usleep(1000);
+        if (i >= 30000) { printf("FAIL the worker did not boot\n"); return 1; }
+        /* no render here: a boot that ends between the dev_ready read and the render makes that render step
+         * the app, 128 frames and 3 ms before the script's messages are queued, and the whole render comes out
+         * shifted (Gate M's rare DIFF under load, 1.0.3). MOVE_REPLAY_BOOT_US: a longer wait each turn, the
+         * window a slow host opens (the old loop with 30000 us here gave the shifted render on every run) */
+        {
+            const char *e = getenv("MOVE_REPLAY_BOOT_US");
+            usleep(e && *e ? (unsigned)atoi(e) : 1000u);
+        }
     }
     /* the Move loads with the HQ Rhodes on (move_bridge.h mb_start); Gate M proves the Classic path, so p_hq 0 (the
      * dev / test key) first, queued ahead of every message. MOVE_REPLAY_HQ=boot keeps the load's HQ */
