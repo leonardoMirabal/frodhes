@@ -761,7 +761,7 @@
     0.914850226633387,
     1.0746388643081095,
     1.5177982623254496,
-    0.7254177969470486
+    0.7089052719204203
    ],
    "vtk": [
     -1.589,
@@ -3064,7 +3064,7 @@
    "tfg": [
     0.9451483924407295,
     1.0854747929678201,
-    1.5487477880541367,
+    1.548101813657562,
     0.6875280523341832
    ],
    "vtk": [
@@ -68828,7 +68828,7 @@
      ],
      [
       24,
-      0.85,
+      0.925,
       0.7919
      ],
      [
@@ -69138,7 +69138,6 @@
   },
   "pickup_drive": {
    "_doc": "S1a, the pickup drive (gen_rhodes.pickup_drive): the velocity response through the pickup. Per key the tine's excursion per velocity anchor is solved so the bark (H2..H5 re H1, 30-150 ms, golden model) stays at soft_bark_points (dB) up to the key's knee (knee_points [midi, velocity], interpolated, past 127 at the top so the rise fades out; keys >= no_rise_key: no rise) and then grows slope_db_per_vel, the corner corner_vel steps wide (10-90 %): the swing passes the pickup offset, the flux folds, the fundamental saturates and H2..H5 take the energy. An output gain law per anchor then gives the fundamental its velocity law: unchanged, or saturating by h1_sat_points [[midi, dB]] (interpolated; above the last key: unchanged, the last point ~ the law's own v64..v127 rise) from v64 to v127 (h1_corner_db: the soft limit's corner); noise_ref_dbfs: the gain_target_dbfs the mechanical noises (knock, felt, pedal thud: absolute levels) were set against, so they follow the notes' level (RH_NZ_G); level_smooth_keys: the whole note's velocity law smoothed across keys (Gaussian sigma, keys), so the knee's move with register makes no level steps between neighbours. min_db / max_db: the excursion search range re the physical force law; iterations: bisection steps. bark_physical (0.9.10, the user: clean at every velocity): the swing is the physical force law's on every key and velocity (0.9.9's), the bark targets unused (bark_physical_offset_points [[midi, dB]]: that far under it, interpolated); h1_sat_points empty with it (no fold, no saturating fundamental: its own law).",
-   "_doc_bass_smooth": "off_gap_points, swing_vel_tilt_points / swing_vel_lift_points and type_off_points per key 21-48 (2026-12-29): the seam's drive and TYPE steps had left a key-to-key zigzag in the bass (an arp 21-88, per TYPE at v64 / v100 / v120: 42 neighbour steps over the seam limits); a least-squares fit per key over the four knobs toward the register's own smoothed curve (its mean kept) takes it to 13, all but two at or under 1.0.1's step (EARLY FELT v64 24/25 H2 3.5 dB, BELL DYNO v64 21/22 level 1.8 dB, both smaller than before); keys 32 / 33 as the seam left them",
    "_doc_d2": "2026-12-26 (low register D2): loud_corr, type_loud_corr and type_vel_tilt are the host engine measured level residual of the swung keys (21-54) against 0.9.18 in LUFS (50-1050 ms, RAW, every tine TYPE, two passes): the shared per-velocity correction, each TYPE level, and each TYPE level slope from v24 to v127 (dB; rhodes.c RH_TYPE_VTK). The bass plays as loud as 0.9.18 in LUFS (within 0.9 dB) with its velocity range kept (within 0.6 dB)",
    "_doc_seam_drive": "swing_vel_tilt_points / swing_vel_lift_points [[midi, dB]] (gen_rhodes, 2026-12-28, the seam; 0 outside the points' keys): the excursion's drive per key and velocity, x the shape's weight [[velocity, w]] (swing_vel_tilt_shape, held past its ends; lift's default [[64, 1], [104, 0]]). Tilt: that many dB less drive on the hard strikes (all of it from v104: the families' H2 gap peaks near v104 and narrows to v127), negative = more; lift: that many dB more on the soft ones. The level stays the loudness calibration's (loud_corr)",
    "_doc_vt_seam": "type_vel_tilt, keys 31-38 (2026-12-28, the seam): BELL DYNO +0.15 .. +1.4 dB and SUITCASE +0.1 .. +0.3 dB (keys 34-38) on top of the D2 refit, so the v8..v127 range stays 1.0.1's or more after the seam's drive and TYPE steps",
@@ -70908,7 +70907,7 @@
      "88": 0.0
     },
     "3": {
-     "21": 0.625,
+     "21": 0.425,
      "22": 0.403,
      "23": 0.205,
      "24": 0.176,

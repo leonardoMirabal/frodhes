@@ -39,8 +39,13 @@ def cells(bins):
 # key -12 as before.
 CEIL_127 = {
     (0, 33): (3.93, 4.96),      # was -12 / -12; 1.0.1 -14.97 / -14.69; measured +2.93 / +3.96 (margin 1.0)
-    (1, 33): (-5.43, -5.30),    # was -12 / -12; 1.0.1 -18.21 / -18.03; measured -6.43 / -6.30 (margin 1.0)
-    (3, 33): (3.66, 3.97),      # was -12 / -12; 1.0.1 -12.57 / -12.37; measured +3.09 / +3.60 (margins 0.57 / 0.37)
+    (1, 33): (-4.08, -4.08),    # re-measured 2026-12-29 for the seam (keys 32 / 33 one sound): was -5.43 / -5.30
+                                # (measured -6.43 / -6.30); 1.0.1 -18.21 / -18.03; measured -5.08 / -5.08, between key 32's
+                                # -2.6 and key 34's -6.3 (margin 1.0)
+    (2, 33): (-5.34, -5.20),    # re-measured 2026-12-29 for the seam: was -12 / -12 (measured -16.7 / -15.8 under key 32's
+                                # -10.9, the jump the seam removed); 1.0.1 -21.4 / -21.2; measured -6.34 / -6.20, between
+                                # key 32's -3.8 and key 34's -8.9 (margin 1.0)
+    (3, 33): (3.66, 3.97),     # was -12 / -12; 1.0.1 -12.57 / -12.37; measured +3.09 / +3.60 (margins 0.57 / 0.37)
     (0, 45): (5.63, 8.91),      # re-measured 2026-12-28 with the v127 brightness fix (B1, user-approved): was -12 / -12;
                                 # 1.0.1 -15.40 / -13.98; measured +4.63 / +7.91 (margin 1.0)
     (1, 45): (-6.38, -5.47),    # re-measured 2026-12-28 (B1): was -12 / -12; 1.0.1 -19.50 / -18.10; measured -7.38 / -6.47 (margin 1.0)
