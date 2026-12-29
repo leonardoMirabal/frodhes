@@ -12,7 +12,8 @@ tables per gap family from the closed-form flux (pickup). The float spec (rhodes
 
 Inputs: docs/model/data/params.json (priors until the reference fit), docs/model/data/tine_lengths.csv.
 The tine FE results come from docs/model/data/rhodes_pins.json (tools/rhodes_pins.py: the same header on every
-machine); --repin recomputes them here after a model change.
+machine), the pickup drive's bisected excursions from docs/model/data/rhodes_drive_pins.json (pickup_drive);
+--repin recomputes both here after a model change (--repin-drive: the drive's alone).
 """
 import hashlib
 import json
@@ -153,6 +154,9 @@ def strike_m(p, n):
 
 
 PINS = None                 # {midi: FE results} from docs/model/data/rhodes_pins.json (build(); rhodes_pins.py)
+DRIVE_PINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "model", "data",
+                               "rhodes_drive_pins.json")
+REPIN_DRIVE = False         # build(repin=True): pickup_drive writes this machine's bisection into DRIVE_PINS_PATH
 
 
 def fe_key(p, n, L):
@@ -473,6 +477,38 @@ def h1_sat_curve(L, d64, w):
     return T - T[i127]
 
 
+def drive_pins(mdb, step, midis, anchors):
+    """the pickup drive's bisected excursions (dB per key and anchor) as solved on the reference Mac
+    (docs/model/data/rhodes_drive_pins.json). Where a key's target is the physical swing itself (bark_physical with
+    no offset at that key) the answer is 0 dB and the bisection, comparing two measures equal to the last bits, ends
+    on float noise inside its final bracket (-3e-8 or -1.5e-7 dB); the integer rounding downstream turned that noise
+    into different header words on Linux (key 31, 2026-12-29). Each job takes the pinned value when it lies within 4
+    of its final brackets of this machine's own result (the same solution to the solver's accuracy), else this
+    machine's (a model change: --repin). --repin writes this machine's results."""
+    key = ["%d/%d" % (m, a) for m, a in zip(midis, anchors)]
+    if REPIN_DRIVE:
+        txt = "{\n" + ",\n".join(' "%s": %r' % (k, float(v)) for k, v in zip(key, mdb)) + "\n}\n"
+        assert [json.loads(txt)[k] for k in key] == [float(v) for v in mdb]
+        open(DRIVE_PINS_PATH, "w").write(txt)
+        return mdb
+    if not os.path.exists(DRIVE_PINS_PATH):
+        print("rhodes_drive_pins.json is missing (python3 tools/gen_rhodes.py --repin): the drive's bisection is this "
+              "machine's and the tables may differ in the last bits", file=sys.stderr)
+        return mdb
+    pins = json.load(open(DRIVE_PINS_PATH))
+    out, stale = mdb.copy(), 0
+    for j, k in enumerate(key):
+        v = pins.get(k)
+        if v is not None and abs(v - mdb[j]) <= 4 * step[j]:
+            out[j] = v
+        else:
+            stale += 1
+    if stale:
+        print("rhodes_drive_pins.json: %d of %d excursions stale (python3 tools/gen_rhodes.py --repin): this "
+              "machine's used" % (stale, len(key)), file=sys.stderr)
+    return out
+
+
 def pickup_drive(p, spec_keys, fams):
     """S1a, the pickup drive (params.json pickup_drive): the velocity response of a struck tine heard through its
     pickup. The tine's swing against the pickup sets the bark (the flux function folds when the swing passes the
@@ -522,13 +558,17 @@ def pickup_drive(p, spec_keys, fams):
         lo = np.minimum(np.maximum(lo, np.minimum(off, 0.0) * 3.0), -1e-3)   # the offset under it:
         # where the bark no longer falls with the swing (soft notes at the top, the pickup's own floor) it stays there)
         phys = not np.any(off)                             # (an offset: solved as before)
-    for it in range(0 if phys else c.get("iterations", 14)):
+    nit = 0 if phys else c.get("iterations", 14)
+    step = (hi - lo) / 2.0 ** nit                          # (the bisection's final bracket per job)
+    for it in range(nit):
         mid = 0.5 * (lo + hi)
         bk, _ = measure(mid)
         up = bk < tgt
         lo = np.where(up, mid, lo)
         hi = np.where(up, hi, mid)
     mdb = np.zeros(len(jobs)) if phys else 0.5 * (lo + hi)
+    if not phys:
+        mdb = drive_pins(mdb, step, [spec_keys[k]["midi"] for k, a in jobs], [a for k, a in jobs])
     for kn, sh0, sg in (("tilt", [[64, 0], [127, 1]], -1.0), ("lift", [[64, 1], [104, 0]], 1.0)):
         pts = c.get(f"swing_vel_{kn}_points")              # 2026-12-28 (the seam): the excursion per key and velocity,
         if not pts:                                        # [[midi, dB]] interpolated (0 outside the points' keys) x
@@ -920,10 +960,11 @@ def rom_window_b(spec_keys):
 
 
 # ---------------------------------------------------------------- main
-def build(repin=False):
-    global PINS
+def build(repin=False, repin_drive=False):
+    global PINS, REPIN_DRIVE
     p = load_params()
     Ls = tine_lengths()
+    REPIN_DRIVE = repin or repin_drive
     if repin:
         rp.save(p, {n: fe_key(p, n, Ls[n]) for n in range(KEY_LO, KEY_HI + 1)})
     PINS = rp.load(p)
@@ -1339,7 +1380,7 @@ def pedal_w():
 
 
 def main():
-    spec, fam_tabs = build(repin="--repin" in sys.argv[1:])
+    spec, fam_tabs = build(repin="--repin" in sys.argv[1:], repin_drive="--repin-drive" in sys.argv[1:])
     hdr = emit(spec, fam_tabs)
     os.makedirs(os.path.join(ROOT, "firmware/gen"), exist_ok=True)
     open(os.path.join(ROOT, "firmware/gen/rhodes_tables.h"), "w").write(hdr)
