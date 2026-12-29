@@ -46,9 +46,10 @@ flipped. Now:
     fx_all; fx_toggle's 0.4 s windows become whole cycles in 0.38-0.6 s, as vibes_jump);
   - the noisy ones take the median of REPEATS takes (types 3, presets 3, fx_all 2; --repeats N overrides) and report
     the takes' own spread next to the verdict;
-  - the classic chords hold no octave (CHORD A3 C4 E4, was A3 E4 A4; fx_all / fx_toggle C3 G3 E4, was C3 G3 C4 E4):
+  - the classic chords hold no octave (CHORD A3 C4 E4, was A3 E4 A4; fx_all / fx_toggle C3 E4 Bb4, was C3 G3 E4, C3 G3 C4 E4):
     an octave's coinciding partials sum at the phase the notes' onsets set, and one note landing a block late moved
-    a preset's loudness by up to 2.0 LU (the main cause of 'presets' 7.5 / 6.7 / 5.3); now <= 0.2 LU;
+    a preset's loudness by up to 2.0 LU (the main cause of 'presets' 7.5 / 6.7 / 5.3); now <= 0.2 LU. A fifth's beat
+    (0.4 Hz) the same on the low / mid-register sound: fx_all / fx_toggle C3 E4 Bb4 since 2026-12-28 (FX_NOTES);
   - 'types' sums the two notes' band powers instead of joining the two windows end to end (the junction's step
     splashed broadband into the gaps between the partials: up to 0.8 dB of the distance from take to take).
 One recording stream for the whole run (2026-10-18): the FM-1 held its automatic flash saves (the settings 2 s after a
@@ -889,7 +890,12 @@ def types(r, rep):
 # the coincidences are tempered fifths and thirds, which drift through every phase within the window: <= 0.2 LU
 # (tests/py/test_hil_determinism.py). (Before 2026-10-18: A3 E4 A4 and C3 G3 C4 E4.)
 CH_NOTES = (57, 60, 64)                   # A3 C4 E4 (v100)
-FX_NOTES = (48, 55, 64)                   # C3 G3 E4 (v108: the FM-1's own keys)
+FX_NOTES = (48, 64, 70)                   # C3 E4 Bb4 (v108: the FM-1's own keys); was C3 G3 E4 (2026-12-28: no fifth,
+# below). The fifth's coinciding partials (C3 H3 392.4 Hz, G3 H2 392.0) beat at 0.4 Hz, slower than any window here,
+# so their sum's phase, which the notes' onsets set, moved the chord's loudness: on the low / mid-register sound (H2 /
+# H3 strong) one note a block late moved F11's by 1.57 LU, F01's 0.64 (test_hil_determinism one_block_late[fx_all],
+# <= 0.5), and two jittered runs' fx_toggle steps by up to 1.6 LU (comp on). C3 E4 Bb4: 0.05 / 0.01 / 0.02 LU (F11 /
+# F01 / F06); its nearest coinciding partials (C3 H5 / E4 H2, C3 H7 / Bb4 H2) beat at 5 and 16 Hz, inside a window
 CHORD = [(0.05, "on", n, 100) for n in CH_NOTES] + [(1.25, "off", n, 0) for n in CH_NOTES]
 
 
@@ -998,13 +1004,16 @@ def effects(r, rep):
             # sound" (0..0.25 s) is the hall's early part, the dry gone (L/R correlation 0.04): target 0 -> -8.1 LU,
             # the same +-3 (FM-1 -8.07, host -8.10; the whole 1.1 s -3.3 dB; 0.9.11, the dry whole: FM-1 +0.7,
             # host +0.54)
-            target = -8.1
+            target = -7.3                             # (-8.1 until 2026-12-29: below)
         if name in ("reverb 127", "reverb INF 127"):
             # THRESHOLD (0.9.13): the reverb alone on the 13 chords' mean, +-3 -> +-1.5 LU (a tightening): the mean
             # holds (host one core -8.0 / -14.2, two cores -8.2 / -14.5) and a reverb 3 dB quiet (the fault
             # injection, tests/py/test_hil_limits.py: -11.1 / -17.4) must fail, which +-3 let through. INFINITE alone
             # (new): -14.3
-            target, lim = (-8.1, 1.5) if name == "reverb 127" else (-14.3, 1.5)
+            # THRESHOLD (2026-12-29, 1.0.2): re-measured on the low / mid-register Rhodes (richer, longer chords by
+            # design) with HALL's no-clamp lines (4204e65b): host -8.0 -> -7.3 (reverb 127), -14.2 -> -13.1 (INF:
+            # its code unchanged since v1.0.1, so the move is the Rhodes'); v1.0.1 on the host -8.0 / -14.2
+            target, lim = (-7.3, 1.5) if name == "reverb 127" else (-13.1, 1.5)
         if abs(row["delta_lu"] - target) > lim or clip or row["clicks"]:
             bad.append(name)
     rep["effects"] = dict(dry_db=db(ref[i0:i0 + int(1.1 * FS)]), rows=rows)
@@ -1119,7 +1128,11 @@ FXALL = [  # (name, settings, expected: LU re clean within +-tol)
 # 2026-11-08 (fx-level: no effect adds peak, tools/fx_pristine.py): 'phaser 80' -2.5 LU (the peak trim, fx.c PH_T: the
 # comb's in-phase bands had lifted a chord's attack +3.3 dB) by design. ('trem pan 127' -2.0 LU, each side capped at
 # unity, until 2026-11-09: PAN is 0.9.9's equal-power law again, judged at 0 +- 2)
-FXALL_EXPECT = {"drive 127": (-1.3, 1.0), "phaser 80": (-2.5, 1.0)}
+FXALL_EXPECT = {"drive 127": (-1.3, 1.0), "phaser 80": (-2.5, 1.0), "phaser 127 fb127": (-2.1, 1.0),
+                "phaser 32": (-1.6, 1.0)}
+# (phaser 127 fb127 re-measured 2026-12-29: the fx_all chord changed in 6d6bf2bb (v1.0.1 -1.77 on it), PH_T peak trim
+# by design; was 0, measured -2.11)
+# (phaser 32 re-measured 2026-12-29: the fx_all chord changed in 6d6bf2bb (v1.0.1 -1.07 on it); was 0, measured -1.63)
 # (THRESHOLD 2026-11-14, SND3: drive 127 -2.3 -> -1.3. RESPONSE FULL's convex curve plays fx_all's v108 chord ~2.6 dB
 # quieter into DRIVE, which then drives (and compresses) it less: the host reads -1.29 LU, 0.9.11 -2.3. The DRIVE code
 # is unchanged; the FM-1 must read it again)
@@ -1137,7 +1150,7 @@ def lufs(x):
 @test
 def fx_all(r, rep):
     """every effect at several settings: loudness (LUFS) re clean on USB (and the jack when an interface is there),
-    stereo width, peak, clipping, clicks; the chord C3 G3 E4 at v108 (the FM-1's own keys' velocity). Each setting: the
+    stereo width, peak, clipping, clicks; the chord C3 E4 Bb4 at v108 (the FM-1's own keys' velocity). Each setting: the
     median of REPEATS['fx_all'] takes; a modulated one over whole cycles of its LFO (cyc_win of 1.8 s)"""
     jack = None
     try:

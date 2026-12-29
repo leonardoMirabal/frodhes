@@ -49,7 +49,8 @@ BASE = {
     # (0.9.10 zipper fixes, tests/py/test_ctl_zipper.py: TAPE TIME's zipper 2.53 -> 1.9 and PLATE SIZE's wet 3.35 -> 1.87
     # are under LIMITS, their lines out; TAPE TIME's wet 2.83 -> 2.02 bounded tighter: the echoes' own varispeed. PLATE
     # SIZE's jump 2.10 -> 0.92 with the plate's modulated reads mended and its 1 s fade: its line out)
-    "delay TAPE TIME": {"zipper_wet": (2.3, 5.27, "the tape's varispeed of fresh strikes, the echoes alone")},
+    # (TAPE TIME's wet, 2.3 for the tape's varispeed of fresh strikes: out since 2026-12-28, the statics' d2 is pitched
+    # with the echoes' read speed (control_sweep.varispeed_of): 1.55)
     # THRESHOLD (2026-11-08, the clean Rhodes 61baedac; the effects' code unchanged from 568fe9d6, which passed): the
     # same checks peak at the same instant on 0.9.9, 568fe9d6 and 61baedac (lfo RATE jump at 3.251 s: 1.86 / 1.48 /
     # 1.84; wah RATE zipper at 3.878 s: 2.04 / 1.82 / 2.10; PLATE SIZE jump at 2.740 s: 2.10 / 1.76 / 2.35, zipper_wet
@@ -57,10 +58,8 @@ BASE = {
     # the same thing. Still caught on 61baedac's own renders: a zipper (0.3 dB at every CC step) reads 9.5 / 10.1 /
     # 6.1 (wet 11.7) / 7.6 (wet 20.9); a 2.5 dB step under 1 ms reads zipper 9.1 / 2.0 / 7.6 / 8.1.
     "wah RATE": {"zipper": (2.2, 2.04, "the wah's rate swept under fresh strikes")},
-    # THRESHOLD (0.9.13 E2, the MIX law as Textura's): past 64 the dry falls to nothing at 127, its gain gliding
-    # (46 ms, no step); the window-to-window level falls 3.3 dB at MIX 115 on the way up (the chord -28.7 -> -32.0
-    # dBFS), 1.75 over the statics' (0.9.12 had no dry fall; HALL's own reads under 1.5)
-    "rev PLATE auto MIX": {"jump": (1.9, None, "the MIX law's dry falling past 64, by design")},
+    # (rev PLATE auto MIX's jump, 1.9 from 0.9.13 E2 (1.75 over the other sizes' statics): read against the statics
+    # held at the sweep's latched SIZE since 2026-12-28 (tools/control_sweep.py measure, zref), 0.83; its line out)
 }
 
 

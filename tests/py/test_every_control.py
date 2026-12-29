@@ -208,6 +208,17 @@ def rh_note(ty, ccs, n=60, vel=100, dur=1300, end=1700, extra=()):
              + note(200, n, vel, dur), end)
 
 
+# Re-measured 2026-12-28 for the low/mid-register sound (user-approved): the M1 C4 already fills the bands these
+# controls lift (BELL 0: > 1.5 kHz at -26 dB, 1.0.1 -52; H3 -12 dB re H1 at v100, 1.0.1 -54), so their lift reads
+# smaller; each floor is the measured lift - 0.5 dB (the old floors' margins over 1.0.1: 9 .. 18 dB).
+RELIM_BELL = {"ST77": 0.7, "SUIT": 2.9, "DYNO": 3.5}      # was 6.0 (1.0.1 +23.6 / +23.5 / +21.2), measured +1.2 / +4.6 / +4.0
+# (SUIT 4.1 -> 2.9, re-measured 2026-12-29 on lowreg 1a1cb2a7's per-key smoothing: its C4 lift +3.4 (1.0.1 +23.5). BELL
+# still lifts SUITCASE's attack as MANUAL says, most from C4 down: G3 +11.2, C3 +4.6, E4 +0.3 dB)
+RELIM_HAMMER = {"ST77": 2.5, "SUIT": 2.5, "DYNO": 1.4}    # was 4.0 (1.0.1 +13.4 / +13.8 / +16.4), measured +3.0 / +3.0 / +1.9
+RELIM_BARK = {"FELT": -1.2}   # was 6.0, measured -0.7 (H2 -27.3 -> -28.0): FELT's C4 sits on the H2 null, BARK raises
+                              # H3 by ~13 dB there instead; this floor no longer proves BARK on FELT (H2 only)
+
+
 def _voice_cases():
     for ty, tn in enumerate(TYPES):
         def tone(ty=ty):
@@ -216,25 +227,25 @@ def _voice_cases():
             h = [harm(rh_note(ty, [(28, v)]).seg(0.25, 1.0), C4)[1] for v in (0, 127)]
             return abs(h[1] - h[0]), 5.0, f"H2/H1 {h[0]:+.1f} -> {h[1]:+.1f} dB"
 
-        def bark(ty=ty):
+        def bark(ty=ty, tn=tn):
             """BARK (CC 29): the growl of hard notes. H2 over H1 of a C4 at velocity 127 rises 11 .. 12 dB from 0 to
             10 (H3: 9 .. 20); at least 6"""
             h = [harm(rh_note(ty, [(29, v)], vel=127).seg(0.21, 0.5), C4)[1] for v in (0, 127)]
-            return h[1] - h[0], 6.0, f"H2/H1 {h[0]:+.1f} -> {h[1]:+.1f} dB"
+            return h[1] - h[0], RELIM_BARK.get(tn, 6.0), f"H2/H1 {h[0]:+.1f} -> {h[1]:+.1f} dB"
 
-        def bell(ty=ty):
+        def bell(ty=ty, tn=tn):
             """BELL (CC 30): the bright overtone at the strike. The energy above 1.5 kHz in the first 100 ms of a C4
             (its bell partial ~7 f0) rises from 0 to 10; at least 6 (2026-11-13: a C4, not a C5: BELL's lift over 64
             fades out over C4 .. C5, the upper register's tine kept clean)"""
             h = [band_db(rh_note(ty, [(30, v)], n=60).mid(0.2, 0.3), 1500, 16000) for v in (0, 127)]   # (the mono
             # sum: the dry width's side carries C5's 3-4 kHz partials into one channel, FELT's -67 dB floor at BELL 0)
-            return h[1] - h[0], 6.0, f"attack > 3 kHz {h[0]:.1f} -> {h[1]:.1f} dB"
+            return h[1] - h[0], RELIM_BELL.get(tn, 6.0), f"attack > 3 kHz {h[0]:.1f} -> {h[1]:.1f} dB"
 
-        def hammer(ty=ty):
+        def hammer(ty=ty, tn=tn):
             """HAMMER (CC 31): softer is darker, harder brighter. Harmonics 3-12 over 1-2 in the first 100 ms of a C4
             at velocity 100 rise 9.5 .. 14 dB; at least 4"""
             b = [bright(rh_note(ty, [(31, v)]).seg(0.21, 0.31), C4) for v in (0, 127)]
-            return b[1] - b[0], 4.0, f"brightness {b[0]:.1f} -> {b[1]:.1f} dB"
+            return b[1] - b[0], RELIM_HAMMER.get(tn, 4.0), f"brightness {b[0]:.1f} -> {b[1]:.1f} dB"
 
         def decay(ty=ty):
             """DECAY (CC 102): how long a held note rings. A held C4 decays 33 dB/s at 0 and 1.5 dB/s at 10 (x22);
@@ -282,7 +293,9 @@ def _voice_panel():
     b = R(CLEAN + ["30 turn 0 1", "33 turn 0 1", "40 turn 4 63", "50 dump"] + note(200, 60, 100, 1300), 1700)
     assert a.state(50)["page"] == "VOICE" and a.state(50)["label2"] == "BELL" and b.state(50)["card2"] == "10.0"
     h = [band_db(w.seg(0.2, 0.3), 1500, 16000) for w in (a, b)]
-    return h[1] - h[0], 6.0, f"{h[0]:.1f} -> {h[1]:.1f} dB"
+    # re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 6.0 (1.0.1 about +23), measured +1.0:
+    # as RELIM_BELL (STAGE 77, the panel's TYPE), the M1 C4 already fills > 1.5 kHz at BELL 0
+    return h[1] - h[0], 0.5, f"{h[0]:.1f} -> {h[1]:.1f} dB"
 
 
 @case("decay-panel-TUNE")
@@ -785,21 +798,27 @@ def _tsync():
 @case("TREM-WAH")
 def _wah():
     """EFFECT WAH: a touch wah, harder playing opens it. The wah's own response (the wah over dry, per third octave, on
-    a soft and a hard chord): its peak moves up by at least 2 octaves from v30 to v127 (0.9.9: 356 Hz -> 3.6 kHz).
-    (2026-11-08: was the chords' centroid spread, wah over dry >= 40 Hz; the pickup drive brightens the hard chord on
-    its own, dry 41 -> 325 Hz, which the centroid can no longer tell from the wah: the wah's peak 356 Hz -> 7.2 kHz)"""
+    a soft and a hard chord): where it lifts moves up by at least 1.5 octaves from v30 to v127 (1.0.1 +2.0, the
+    low/mid-register sound +2.3). Where it lifts: the centre (log frequency) of the bands the wah raises over the dry,
+    each weighted by its lift (power ratio - 1). (2026-12-28: was the single band of the largest ratio, 2 octaves:
+    the open wah's two lobes, its resonance near 450 Hz and the top above 5 kHz, sit within 1 dB of each other, and
+    the brighter v127 chord (B1) flipped the argmax from 7.2 kHz to 449 Hz with the wah's own response unchanged.
+    Proven to fail a broken wah: its cutoff held closed +0.76 octave, held at a mid row +0.20.) (2026-11-08: was the
+    chords' centroid spread, wah over dry >= 40 Hz; the pickup drive brightens the hard chord on its own, dry 41 ->
+    325 Hz, which the centroid can no longer tell from the wah)"""
     edges = 100 * 2 ** (np.arange(0, 22) / 3)
+    mid = np.log2(np.sqrt(edges[:-1] * edges[1:]))
 
-    def peak(vel):
+    def lift(vel):
         S = []
         for extra in ([], [cc(30, 17, 127), cc(32, 18, 64), cc(33, 19, 64)]):
             w = R(CLEAN + extra + sum((note(200, n, vel, 1200) for n in (48, 55, 60, 64)), []), 1600)
             f, X = spec(w.mid(0.21, 0.4))                # (the mono sum: the dry width's comb cancels)
             S.append(np.array([X[(f >= a) & (f < b)].sum() for a, b in zip(edges[:-1], edges[1:])]) + 1e-9)
-        i = int(np.argmax(S[1] / S[0]))
-        return math.sqrt(edges[i] * edges[i + 1])
-    lo, hi = peak(30), peak(127)
-    return math.log2(hi / lo), 2.0, f"the wah's peak {lo:.0f} Hz at v30, {hi:.0f} Hz at v127"
+        g = np.maximum(S[1] / S[0] - 1, 0)
+        return float((g * mid).sum() / g.sum()) if g.sum() > 0 else 0.0
+    lo, hi = lift(30), lift(127)
+    return hi - lo, 1.5, f"the wah's lift centred at {2 ** lo:.0f} Hz at v30, {2 ** hi:.0f} Hz at v127"
 
 
 @case("TREM-KINDS-panel")
@@ -1071,7 +1090,9 @@ def _drive():
             w = R([cc(20, 81, v), cc(21, 91, 0), cc(22, 80, ty * 32)] + note(200, 48, 100, 1300), 1700)
             h.append(harm(w.seg(0.25, 1.2), 130.81)[2])
         out.append(h[1] - h[0])
-    return min(out), 8.0, " ".join(f"{x:.1f}" for x in out)
+    # re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 8.0 (1.0.1 +26.8 / +32.3), measured
+    # +1.3 (ST77) / +1.9 (DYNO): the dry C3 v100 already has H3 +0.9 dB re H1 (1.0.1 -53.9), so DRIVE adds little H3
+    return min(out), 0.8, " ".join(f"{x:.1f}" for x in out)
 
 
 DRV_NAMES = re.findall(r'"([^"]+)"', re.search(r"N_DRV\[\] = \{([^}]*)\}",

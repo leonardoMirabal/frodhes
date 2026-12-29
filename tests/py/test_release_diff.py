@@ -16,15 +16,15 @@ import release_diff as rd  # noqa: E402
 CID = "fm1/ST77/FXOFF/A"
 
 
-def cells(**kw):
+def cells(lab="k33v127", **kw):
     c = {"level": -20.0, "peak": -6.0, "H2": -20.0, "H3": -45.0, "H4": -70.0, "H5": -80.0, "H6": -85.0, "inh": -40.0,
          "cent": 400.0, "decay": 6.0, "keyup": -12.0, "clk": 10.0, "clk_off": 10.0}
     c.update(kw)
-    return {CID: {"k33v127": c, "script": {"clip": 0, "noise": -120.0}}}
+    return {CID: {lab: c, "script": {"clip": 0, "noise": -120.0}}}
 
 
-def verdict(cand, expected=()):
-    fails, moves, stale = rd.judge(cand, cells(), list(expected))
+def verdict(cand, expected=(), base=None):
+    fails, moves, stale = rd.judge(cand, base or cells(), list(expected))
     return fails
 
 
@@ -33,8 +33,11 @@ def test_the_same_sound_passes():
 
 
 def test_the_0910_distortion_fails_even_when_listed():
-    """H3 at H1's level at v127 (the 0.9.10 fault): a ceiling, whatever the list says"""
-    f = verdict(cells(H3=7.9), [{"match": "*", "metric": "*", "reason": "the sonic improvements"}])
+    """H3 at H1's level at v127 (the 0.9.10 fault): a ceiling, whatever the list says. (2026-12-28, the low/mid-register
+    sound, user-approved: the cell is key 81, over BASS_REF's keys <= 76, whose instrument ceiling lifts k33 v127's H3
+    to +15.8 dB re H1, so a k33 fixture no longer proves the rule)"""
+    f = verdict(cells("k81v127", H3=7.9), [{"match": "*", "metric": "*", "reason": "the sonic improvements"}],
+                base=cells("k81v127"))
     assert any(x[2] == "H3" and x[6].startswith("CEILING") for x in f)
 
 

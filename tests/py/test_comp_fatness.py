@@ -25,6 +25,10 @@ SIG["lowchd127"] = [(n, 127) for n in (33, 40, 45, 49)]
 SETS = {"t96r4": [(107, 96), (112, 56)], "t96r20": [(107, 96), (112, 120)], "t127r4": [(107, 127), (112, 56)],
         "t127r20": [(107, 127), (112, 120)]}
 FAT = {("t96r20", 100): 1.00, ("t127r20", 100): -1.75, ("t127r20", 40): 6.86}   # 0.9.9's chd127 (build/s2 audit)
+# t96r20 ATK 100: re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 1.00 (1.0.1 +1.92),
+# measured -1.06: the longer-sustaining chord is compressed more in its sustain than in its strike; - 0.92 (the old
+# margin over 1.0.1)
+FAT[("t96r20", 100)] = -1.98
 
 
 def test_chord_beating_clean():

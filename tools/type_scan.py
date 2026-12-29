@@ -369,9 +369,9 @@ def det_lpc(x, ev_ms, st=None):
     period (bark_excess < BARK_EXCESS) is the bark, not a glitch; every other event is kept (no threshold moves)"""
     chans = [x[:, 0], x[:, 1]] if x.ndim == 2 else [x]
     hit = {}
-    for c in chans:
-        for i in gl.events(c, FS):
-            hit.setdefault(int(i), c)
+    for c in chans:                     # the forward residual's events and the two-sided one's (2026-12-28: a repeated
+        for i in sorted(set(gl.events(c, FS).tolist()) | set(gl.events_int(c, FS).tolist())):   # or dropped sample
+            hit.setdefault(int(i), c)   # on a rich tone: the self-test's M1 C4 found 7 of 12, now 10)
     keep = []
     for i in sorted(hit):
         t = i * 1000.0 / FS

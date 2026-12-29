@@ -12,7 +12,12 @@ the two-core DIG delay at MAKEUP 48 (+9 dB: 3 samples; 329 at +24 dB, the peak 3
 send at MAKEUP 64 (+12 dB); the wah's input clip by MAKEUP 127 (26 samples). There the dry signal is itself over full
 scale: the output limiter already pulls the gain under 1 on 1359 of 2058 sub-blocks at +9 dB. Soft knees would not
 help: a knee has to start under full scale, so it would change every render at normal levels (pristine: no), and it
-still has to fold the same 11 dB over. Kept as hard clamps, counted, gated here."""
+still has to fold the same 11 dB over. Kept as hard clamps, counted, gated here.
+
+HALL's own lines (2026-12-28): the low/mid register's richer, longer v127 chords drove HALL's int16 lines past full
+scale at MIX / DECAY 127 (the one-core 8-note chord 312 samples cut; the two-core / HQ HALL 15 .. 251 on 10- and 14-note
+chords at SIZE and TONE 127). A row of the lines' feedback matrix past int16 is now stored at a coarser step (fx_fel.c
+rev_csh, rev_hq_hall.c RQH_SHM): test_hall_rich_chords below holds those chords at 0."""
 import os
 import sys
 
@@ -54,3 +59,22 @@ def test_no_clamp_at_full_level(build):
         if cut:
             bad.append(f"{name}: {cut}")
     assert not bad, f"{build}: clamps at a normal setting: " + "; ".join(bad)
+
+
+HALL_MAX = [(95, 40), (91, 127), (92, 127), (73, 127), (93, 127)]   # HALL, MIX / DECAY / SIZE / TONE 127
+RICH = {"low10": (24, 31, 36, 40, 43, 48, 52, 55, 60, 64), "clus": (36, 38, 40, 41, 43, 45, 47, 48, 50, 52),
+        "mid8": (48, 52, 55, 59, 60, 64, 67, 71), "c14": (24, 31, 36, 40, 43, 48, 52, 55, 58, 60, 62, 64, 67, 72)}
+
+
+@pytest.mark.parametrize("build", ["one", "c1", "hq"])
+def test_hall_rich_chords(build):
+    """v127 chords of the low and middle register into HALL at MIX, DECAY, SIZE and TONE 127 (the chords that cut its
+    lines before 2026-12-28, the 14-note one past the one-core build's 10 voices too): no clamp in the reverb"""
+    fx_pristine.make([build])
+    bad = []
+    for name, chord in RICH.items():
+        _, _, _, cnt = fx_pristine.render((build, "rich-" + name, 0, fx_pristine.CLEAN + HALL_MAX, False,
+                                           [(500, n, 127) for n in chord]))
+        if cnt[1]:
+            bad.append(f"{name}: {cnt[1]}")
+    assert not bad, f"{build}: HALL clamps on rich chords: " + "; ".join(bad)

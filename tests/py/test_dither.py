@@ -39,9 +39,11 @@ def test_a_decaying_held_notes_cut_error_is_noise():
     """a held Rhodes A2 at velocity 30, 14 s: where H1 has fallen to -75 .. -90 dBFS, H3 and H5 lie at the dither's
     noise (under -125 dBFS a bin, 1 s Hann). Rounded without dither they rose to -105 .. -107 dBFS there (H1 -85),
     a fixed distortion of the cut that the note's decay does not take down"""
-    L, R = held("rhodes", 30, 14.0)
+    # re-measured 2026-12-28 for the low/mid-register sound (user-approved): was a 14 s hold read 8 .. 13.5 s,
+    # measured the A2's H1 at -57 .. -65 dBFS there (the bass's longer sustain), -75 .. -82 at 22 .. 28 s
+    L, R = held("rhodes", 30, 30.0)
     seen = 0
-    for t in np.arange(8.0, 13.5, 1.0):
+    for t in np.arange(22.0, 28.5, 1.0):
         h1, h3, h5 = harmonics(L, 0.3 + t)
         if -90 < h1 < -75:
             seen += 1

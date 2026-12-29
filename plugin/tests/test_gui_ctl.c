@@ -284,6 +284,21 @@ int main(void)
             }
             CHECK(bad == 0, "frui_key_at and frui_key_span agree at every octave, every key, the strip tiled (%d bad)", bad);
 
+            /* one velocity for every key, wherever it is struck (a black key's middle, a white key's front or top) */
+            {
+                float x0, x1, y0 = g->y, kh = g->h;
+                int v[4], i2;
+                lo = frui_kb_lo(0);
+                frui_key_span(lo, lo + 1, &x0, &x1);
+                ev(FRG_DOWN, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + kh - 0.5f, 0, 0); v[0] = h.last_vel; ev(FRG_UP, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + kh - 0.5f, 0, 0);
+                ev(FRG_DOWN, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + 0.5f, 0, 0); v[1] = h.last_vel; ev(FRG_UP, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + 0.5f, 0, 0);
+                frui_key_span(lo, lo + 2, &x0, &x1);
+                ev(FRG_DOWN, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + kh * 0.3f, 0, 0); v[2] = h.last_vel; ev(FRG_UP, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + kh * 0.3f, 0, 0);
+                ev(FRG_DOWN, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + kh * 0.6f - 0.5f, 0, 0); v[3] = h.last_vel; ev(FRG_UP, FRG_LEFT, 0, (x0 + x1) * 0.5f, y0 + kh * 0.6f - 0.5f, 0, 0);
+                for (i2 = 0; i2 < 4; i2++) if (v[i2] != 100) bad++;
+                CHECK(bad == 0, "every key plays velocity 100 wherever it is struck (%d %d %d %d)", v[0], v[1], v[2], v[3]);
+            }
+
             /* OCT + / OCT -: an octave a click, kept by the instance, clamped at -2 .. +3 */
             CHECK(fh_find(frp_gui_frui(ctl), FRW_BUTTON, FRB_OCT_UP, &ox, &oy) >= 0 &&
                   fh_find(frp_gui_frui(ctl), FRW_BUTTON, FRB_OCT_DOWN, &dx, &dy) >= 0, "OCT + and OCT - are drawn");

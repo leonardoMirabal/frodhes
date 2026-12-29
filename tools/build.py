@@ -85,6 +85,17 @@ def toolchain():
     return Path(tc).resolve()
 
 
+def c1_text_but(prefix, rest):
+    """ld input-section patterns for every section name prefix + s with s not in rest (the strings after prefix): what
+    *(.text*) matches less the hot list's "> NAME" functions (c1_hot.txt), so a rule after it places them"""
+    out = [] if "" in rest else [prefix]
+    first = sorted({t[0] for t in rest if t})
+    out.append(prefix + ("[!" + "".join(first) + "]*" if first else "?*"))
+    for c in first:
+        out += c1_text_but(prefix + c, {t[1:] for t in rest if t and t[0] == c})
+    return out
+
+
 def use_docker():
     native = platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64")
     return os.environ.get("JIELI_DOCKER", "0" if native else "1") == "1"
@@ -265,6 +276,11 @@ def build_app():
             # audio reads (the KHLON drive's, the voices') keep their cache sets when the code before them changes)
             ro = [n for n in names if n.startswith(".rodata")]
             names = [n for n in names if not n.startswith(".rodata")]
+            # (a line "> NAME": that function at the end of the rest of .text, just before the tables' pin, out of the
+            # hot block: a hot function that outgrew its place there goes where it moves no other code; its section
+            # left out of the rest's *(.text*) by its patterns (c1_text_but), placed after it; __hot_ symbols as the others')
+            tail = [n[1:].strip() for n in names if n.startswith(">")]
+            names = [n for n in names if not n.startswith(">")]
             # (a line ".rodata.BOARD @ADDR" is that board's own pin, in place of the plain ".rodata" line: the SMK-37's
             # main loop is larger, so its pin sits one cache way (4096 B) later, the tables on the same cache sets)
             # (".rodata.usbhost @ADDR": the USB host build's (-DFR_USB_HOST=1: the FM-1's two-core build by default,
@@ -289,7 +305,9 @@ def build_app():
                 # code before them growing or shrinking no longer moves them off the cache sets they were measured on;
                 # ld fails when the code reaches it. ".rodata +N": N bytes of padding (the older, relative form)
                 pad = f"{int(v[1:], 16) - 0x02000120:#x}" if v.startswith("@") else f". + {int(v[1:])}"
-                txt = txt.replace(r, f" *(.text*) . = {pad}; *(.rodata*)")
+                txt = txt.replace(r, (f" *({' '.join(c1_text_but('.text', {'.' + n for n in tail}))})" if tail else
+                                      " *(.text*)") + "".join(f" PROVIDE(__hot_{n} = .); *(.text.{n}) PROVIDE(__hot_end_{n} = .);"
+                                                             for n in tail) + f" . = {pad}; *(.rodata*)")
     if RAM2:
         # the one-core FM-1 image: RAMTEXT up to 0x01C07F00 (the room --c1 gives .ramx; crt0's boot status words stay
         # at 0x01C07F00) for more of the audio's hot loops (frodhes.c FR_RAM2): the code it read from flash had
@@ -519,7 +537,12 @@ def check(img, syms, dis, rt):
         hot = Path(os.environ.get("C1_HOT_FILE") or FW / "c1_hot.txt")
         if hot.exists():                 # every name of the hot list a function placed in the hot block (a renamed
             names = [n for n in (l.split("#")[0].strip() for l in hot.read_text().splitlines())
-                     if n and not n.startswith(("+", ".rodata"))]   # one: stale; "+N" / ".rodata +N" lines are padding)
+                     if n and not n.startswith(("+", ".rodata", ">"))]   # one: stale; "+N" / ".rodata +N" lines are padding;
+            tails = [n[1:].strip() for n in (l.split("#")[0].strip() for l in hot.read_text().splitlines())
+                     if n.startswith(">")]                       # "> NAME": at the end of the rest of .text
+            gone_t = [n for n in tails if sym(re.escape(n)) < 0x02001400 + 0x20000]   # (after the hot block's room)
+            if gone_t:
+                errors.append(f"--c1: {hot.name}: tail name(s) not placed: {gone_t[:6]}")
             lo, hi = 0x02001400, 0x02001400 + 0x20000
             gone = [n for n in names if not lo <= sym(re.escape(n)) < hi]
             if gone:

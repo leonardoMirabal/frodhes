@@ -11,8 +11,11 @@ are chords, an arpeggiator, a pattern recorder, scales and tap tempo.
 On the electric piano, the hammer strikes a tine, the tine rings against its tonebar, and a magnetic pickup turns the
 motion into sound. As on a real instrument, no two keys are quite the same: each one rings a little longer or
 shorter and a little louder or softer than its neighbours, and every key stays exactly in tune. A held note from E2
-to C6 has the tine's slow whirl: its level wobbles gently, about 2 dB, once or twice a second. Struck hard, the bass
-goes a touch sharp and settles as it rings. The vibraphone and the marimba are computed the same way (section 5).
+to C6 has the tine's slow whirl: its level wobbles gently, about 2 dB, once or twice a second. In the bass the long
+tine swings wide through the pickup's field, so on every tine type (STAGE 77, SUITCASE, EARLY FELT, BELL DYNO) the
+low notes are deep and full, with the warm second and third harmonics of the real instrument, and a held bass note
+sustains as a bass does. The same richness carries up smoothly through the middle of the keyboard to about D6, one
+even tone across C3. Struck hard, the bass goes a touch sharp and settles as it rings. The vibraphone and the marimba are computed the same way (section 5).
 
 Frodhes is an independent open-source project, not affiliated with or endorsed by M-VAVE,
 the Rhodes or Fender trademark owners or any instrument maker. It comes with no warranty: install it at your own risk. The original
@@ -309,7 +312,7 @@ The instrument's own pages: on an electric piano type there are two, right after
 
 The VOICE settings (and TYPE, TUNE, SPREAD) apply from the next strike: a note that is already ringing keeps the
 sound it was struck with. Strike that note again after a change and it starts over with the new settings, the old
-sound fading out in 1.5 ms, as a note taken over does ([polyphony](#10-sustain-and-polyphony)); strike it again with
+sound fading out in 2.2 ms, as a note taken over does ([polyphony](#10-sustain-and-polyphony)); strike it again with
 nothing changed and the new strike adds to the ringing note, as on the instrument. The same holds on VIBES and
 MARIMBA.
 
@@ -383,7 +386,7 @@ controller selects WHURLI at CC 80 values 103 to 127.
 
 ### COMPRESSOR
 
-![COMPRESSOR](manual/img/comp.png?v=81973be3)
+![COMPRESSOR](manual/img/comp.png?v=e4fd5044)
 
 | Knob | Card | What it does |
 | --- | --- | --- |
@@ -407,7 +410,8 @@ keeps its level while the loudest parts are squeezed. It never gives back more t
 moment, so no peak comes out louder than with the compressor off (MAKEUP, set by hand, can still raise it). Past −25 dB a strike gets the full RATIO and a held
 note then relaxes to about two thirds of the reduction over 0.2 s, so heavy settings bring the sustain up instead of
 clamping it. Its release follows the music: a chord's beating does not pump it, a new strike lets it go at RELEASE's
-speed.
+speed. It grabs at ATTACK's speed only when a note is struck; between strikes it follows a rising level gently, as it
+lets go, so the slow beating of a low chord does not move its gain either and low chords stay clean.
 
 ### EQ
 
@@ -1199,7 +1203,8 @@ the latch stays on until you tap REC again.
 chord mode, the arpeggiator and the sequencer play. Striking a note that is still sounding reuses its voice, so
 repeated notes do not use up voices (after a change to the voice settings the ringing note fades out first, as below,
 and the new strike takes the new settings: [VOICE](#voice-13-and-23)). One note more takes over the quietest released
-note first, or else the oldest held one, with a short fade (1.5 ms), so there is no click. On every instrument, more than 5 notes at the same
+note first, or else the oldest held one, with a short fade (2.2 ms on the electric pianos, one 5.8 ms block on VIBES
+and MARIMBA), so there is no click. On every instrument, more than 5 notes at the same
 instant (a chord of 6 or more from a computer, a sequencer step) start 5 at a time, 2.9 ms apart, in order. The audio also has a safety guard: if it ever ran late, the quietest released note
 would be faded out rather than letting the sound break up. In testing, with every voice struck and every effect on,
 the guard never acts.
@@ -1407,7 +1412,7 @@ a time, directly or behind one hub; SysEx is not passed either way.
 | | |
 | --- | --- |
 | **Sound** | A physical model computed live, no samples. Electric pianos: hammer, tine, tonebar and pickup, every key a little different, the tine's slow whirl on E2–C6, SPREAD across the stereo field (CC 105); 4 types (STAGE 77, SUITCASE, EARLY FELT, BELL DYNO). VIBES: a vibraphone, mallet, bar modes, tuned tube and motor. MARIMBA: rosewood bars, mallet, bar modes and tuned tube, no damper or motor (C2–C7 authentic) |
-| **Polyphony** | 14 voices (the electric pianos, VIBES and MARIMBA); a 15th note takes over the quietest released note (else the oldest held one) with a 1.5 ms fade |
+| **Polyphony** | 14 voices (the electric pianos, VIBES and MARIMBA); a 15th note takes over the quietest released note (else the oldest held one) with a short fade (2.2 ms on the electric pianos, 5.8 ms on VIBES and MARIMBA) |
 | **Range** | 88 notes, A0–C8 over MIDI (notes outside play the nearest end); the 27 keys play F3–G5, OCT ±2 octaves, TRANSP ±24 semitones, TUNE ±50 cents |
 | **Velocity** | MIDI 1–127. The FM-1's keys: F3–C5 sense how firmly they land (TOUCH LIGHT / MEDIUM / HEAVY, KEY VEL the velocity of a medium press, default 96), C#5–G5 play the recent average; TOUCH FIXED: every key at KEY VEL (1–127). MIDI notes in: even in loudness, 1 the softest to 127 the loudest, every TYPE |
 | **Audio** | 44.1 kHz, integer processing, 256-frame blocks (5.8 ms) played in two halves of 2.9 ms (a note starts at the next half), the voices on one core and the effects on the other; output limiter; silent between notes (no hiss on the USB audio) |

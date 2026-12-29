@@ -62,6 +62,9 @@
 #else
 #define POOL __attribute__((section(".pool")))
 #endif
+#ifndef FX_C1_BSS
+#define FX_C1_BSS POOL                          /* (the two-core FM-1, frodhes.c: .bss, the pool's room for the pickup) */
+#endif
 #if FR_C1
 /* the two-core build: the tables core 1 reads on every pass, in RAM (copied at boot, fx_tab_ram: frodhes.c APP_EARLY,
  * before the audio starts; app_main again on the host). From flash each line of them read was a line of the 32 KB cache
@@ -533,13 +536,65 @@ FR_RAM2 __attribute__((noinline)) static void fl_pass(int32_t *m, uint32_t n, co
 }
 /* the crossfade: the sub-block through the old TYPE (into m) and, from the same state, the new one (into xf_d[1], its
  * own one-pole fl_op2); the state goes on from either (the stage's update does not depend on the mode); then
- * m = old + (new - old) w, w from w0 by 16 a sample */
+ * m = (old + (new - old) w) x the power's gain (fl_xgain), w from w0 by 16 a sample */
 #if C1_PRE_C0
 static int32_t fl_xs[32];                                /* fl_xrun's scratch (n <= 32): xf_d is core 1's meanwhile */
 #define FL_XS fl_xs
 #else
 #define FL_XS xf_d[1]
 #endif
+/* floor(sqrt(x)), 32-bit (the filter's crossfade gain, the compressor's switch-on level) */
+static uint32_t fx_isqrt(uint32_t x)
+{
+    uint32_t r = 0, b = 1u << 30;
+    while (b > x) b >>= 2;
+    while (b) {
+        if (x >= r + b) { x -= r + b; r = (r >> 1) + b; } else r >>= 1;
+        b >>= 2;
+    }
+    return r;
+}
+/* the crossfade's power held at the two TYPEs' (2026-12-28): two TYPEs' outputs can be in antiphase over much of a rich
+ * chord's spectrum (HP18 -> BP on the low / mid-register sound: correlation ~ -0.66), so the plain blend fell 5 dB
+ * below both mid-fade (tools/control_sweep.py filter TYPE xjump 0.72 at 82 > 100, limit 0.5). The blend's gain makes
+ * its power the TYPEs' powers blended by w (an equal-power crossfade, the cross term taken out): the old's, the new's
+ * and their cross term smoothed over ~370 samples (FL_XPT), a gain per sub-block ramped over it, x 0.5 .. 2.83, back
+ * to 1 at the end. xjump <= 0.18 at every TYPE pair (1.0.1 <= 0.36); zipper 1.58, click 1.6 (limits 2.0, 10) */
+#ifndef FL_XPT
+#define FL_XPT 6
+#endif
+static int64_t fl_xe[3];                                    /* the old TYPE's power, the new one's, their cross term */
+static int32_t fl_xg;                                       /* the blend's gain, Q14 */
+__attribute__((noinline)) static void fl_xgain(const int32_t *m, int32_t *x, uint32_t n, int32_t w0)
+{                                                           /* m: the old TYPE's sub-block, x: the new one's -> the blend */
+    int64_t sa = 0, sb = 0, sc = 0, pt, pm;
+    int32_t w = w0 + 8 * (int32_t)n, g1 = 16384, g, dg, sh;
+    uint32_t i, r;
+    for (i = 0; i < n; i++) {
+        sa += (int64_t)m[i] * m[i]; sb += (int64_t)x[i] * x[i]; sc += (int64_t)m[i] * x[i];
+    }
+    if (w0 <= 0) { fl_xe[0] = sa << 4; fl_xe[1] = sb << 4; fl_xe[2] = sc << 4; fl_xg = 16384; }
+    else {
+        fl_xe[0] += ((sa << 4) - fl_xe[0]) >> FL_XPT; fl_xe[1] += ((sb << 4) - fl_xe[1]) >> FL_XPT;
+        fl_xe[2] += ((sc << 4) - fl_xe[2]) >> FL_XPT;
+    }
+    pt = fl_xe[0] + (((fl_xe[1] - fl_xe[0]) >> 15) * w);   /* the target: the powers blended by w */
+    pm = (((fl_xe[0] >> 15) * (32768 - w)) >> 15) * (32768 - w) + (((fl_xe[1] >> 15) * w) >> 15) * w
+       + 2 * ((((fl_xe[2] >> 15) * w) >> 15) * (32768 - w));   /* the blend's own */
+    if (w0 + 16 * (int32_t)n < 32768 && pm > ((int64_t)1 << 12)) {
+        for (sh = 0; (pm >> sh) >= 32768; sh++) ;
+        pt >>= sh; pm >>= sh;
+        if (pt > (1 << 19)) pt = 1 << 19;
+        r = (uint32_t)(pt << 12) / (uint32_t)pm;            /* Q12 (32-bit) */
+        if (r > 8u << 12) r = 8u << 12;
+        if (r < 1u << 10) r = 1u << 10;
+        g1 = (int32_t)fx_isqrt(r << 16);                    /* Q14 */
+    }
+    xf_blend(x, m, n, w0, w0 + 16 * (int32_t)n);
+    g = fl_xg; dg = (g1 - fl_xg) / (int32_t)n;
+    for (i = 0; i < n; i++) { g += dg; x[i] = (int32_t)(((int64_t)x[i] * g) >> 14); }
+    fl_xg = g1;
+}
 __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_t *c, uint32_t t0, uint32_t t1,
                                               int32_t gp, int32_t w0)
 {
@@ -549,7 +604,7 @@ __attribute__((noinline)) static void fl_xrun(int32_t *m, uint32_t n, const svf_
     op = fl_op; fl_ic[0] = ic0; fl_ic[1] = ic1; fl_op = fl_op2;
     FR_FAR2(fl_pass)(FL_XS, n, c, t1, gp);
     fl_op2 = fl_op; fl_op = op;
-    xf_blend(FL_XS, m, n, w0, w0 + 16 * (int32_t)n);
+    fl_xgain(m, FL_XS, n, w0);
     memcpy(m, FL_XS, n * sizeof *m);
 }
 /* noinline (0.9.5): its six loops get their own registers (inlined into app_audio they reloaded the coefficients'
@@ -912,10 +967,48 @@ __attribute__((noinline)) static void fx_trem_amp(const int32_t *m, int32_t *L, 
  * wah silent (off, its blend at 0) or the output quiet for 2 blocks: RATE's own (the wah from off starts there) */
 static int32_t wah_xw;                                   /* (below: the wah's blend) */
 static int32_t wah_q RH_SP_SEC(".data.fx_wahq") = -1;
+/* fx_trem_k's tremolo paths (2026-12-29: out of its per-block code, which core 1 reads on every pass with the wah or
+ * the effects off; a call a sub-block with the tremolo on; the same integers): the LFO this sub-block, and the gain
+ * loop (the wah's band-pass first when it runs under a gliding tremolo gain) */
+static __attribute__((noinline)) void tw_lfo(int32_t depth, int32_t *ptl, int32_t *ptr)
+{
+    int32_t tl, tr;
+    int32_t lfo = osc_sine(tw_ph), shp = TWP(FXP_TW_SHAPE);
+    lfo = clampi((int32_t)(((int64_t)lfo * (32768 + 7 * 258 * shp)) >> 15), -32767, 32767);
+    /* sine -> rounded square (x up to 8: 64-bit, 0.9.3: in 32 bits it overflowed above SHAPE 18) */
+    if (TWP(FXP_TW_MODE) == 0) {                /* autopan: equal power around the centre */
+        uint32_t th = (1u << 29) + (uint32_t)((depth * lfo) * 129);
+        tl = (osc_sine(th + (1u << 30)) * 46341) >> 15;   /* sqrt2 cos(theta): unity at the centre */
+        tr = (osc_sine(th) * 46341) >> 15;
+        /* (2026-11-09: 0.9.9's equal-power law again. 2eba440e had capped each side at unity for a v127
+         * chord's +2.6 dB peak at DEPTH 127; with 0.9.10's output level the law's chord peak is +2.0 dB, the
+         * limiter idle (tools/fx_pristine.py pan 127), and the cap's corner at the centre had put the LFO's
+         * sidebands on every note: F05's off-harmonic energy +8 dB over 0.9.9's, tools/release_diff.py inh) */
+    } else {                                     /* amplitude: down from full by depth */
+        int32_t g = 32768 - (((depth * 258) * ((32767 - lfo) >> 1)) >> 15);
+        tl = tr = (g * (254 + depth)) / 254;     /* the average dip, given back (0.6) */
+    }
+    *ptl = tl, *ptr = tr;
+}
+static __attribute__((noinline)) void tw_gain_sub(const int32_t *m, int32_t *L, int32_t *R, uint32_t sb, uint32_t n, int32_t sw,
+                                                  int32_t wgq, int32_t wgs, int32_t depth, int32_t wq, int32_t gl, int32_t gr,
+                                                  int32_t dl, int32_t dr)
+{
+    int32_t wt[32];
+    uint32_t j;
+    if (sw == 2) FR_FAR(wah_sub)(m + sb, (sb + 32u < n ? sb + 32u : n) - sb, wt, wgq, wgs, depth, wq);
+    for (j = sb; j < sb + 32u && j < n; j++) {
+        int32_t x = m[j];
+        if (sw == 2) x = wt[j - sb];                 /* touch wah: envelope -> cutoff, RATE = resonance */
+        gl += dl; gr += dr;
+        L[j] += (int32_t)(((int64_t)x * gl) >> 15);
+        R[j] += (int32_t)(((int64_t)x * gr) >> 15);
+    }
+}
 FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_t *L, int32_t *R, uint32_t n, int32_t sw)
 {
-    int32_t depth = TWP(FXP_TW_DEPTH), rate = TWP(FXP_TW_RATE), qt = 9830 - rate * 58, wt[32];
-    uint32_t inc = TW_SYNC ? TW_SYNC : FX_LFO_INC[rate], sb, j;
+    int32_t depth = TWP(FXP_TW_DEPTH), rate = TWP(FXP_TW_RATE), qt = 9830 - rate * 58;
+    uint32_t inc = TW_SYNC ? TW_SYNC : FX_LFO_INC[rate], sb;
 #if FR_CHUNK
     if (FXC_1 && sw == 2 && (wah_q < 0 || !wah_xw || fx_quiet_blocks >= 2u)) wah_q = qt;
     if (sw == 1 && TWP(FXP_TW_SHAPE) > 64) { FR_FAR2(fx_trem_amp)(m, L, R, n, inc); return; }
@@ -926,23 +1019,7 @@ FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_
     for (sb = 0; sb < n; sb += 32u) {
 #endif
         int32_t tl = 32768, tr = 32768, dl, dr, gl = tw_gl, gr = tw_gr, wgq = wah_g << 5, wgs = 0, wq = wah_q;
-        if (FX_UNL(sw == 1)) {                          /* tremolo: the LFO this sub-block */
-            int32_t lfo = osc_sine(tw_ph), shp = TWP(FXP_TW_SHAPE);
-            lfo = clampi((int32_t)(((int64_t)lfo * (32768 + 7 * 258 * shp)) >> 15), -32767, 32767);
-            /* sine -> rounded square (x up to 8: 64-bit, 0.9.3: in 32 bits it overflowed above SHAPE 18) */
-            if (TWP(FXP_TW_MODE) == 0) {                /* autopan: equal power around the centre */
-                uint32_t th = (1u << 29) + (uint32_t)((depth * lfo) * 129);
-                tl = (osc_sine(th + (1u << 30)) * 46341) >> 15;   /* sqrt2 cos(theta): unity at the centre */
-                tr = (osc_sine(th) * 46341) >> 15;
-                /* (2026-11-09: 0.9.9's equal-power law again. 2eba440e had capped each side at unity for a v127
-                 * chord's +2.6 dB peak at DEPTH 127; with 0.9.10's output level the law's chord peak is +2.0 dB, the
-                 * limiter idle (tools/fx_pristine.py pan 127), and the cap's corner at the centre had put the LFO's
-                 * sidebands on every note: F05's off-harmonic energy +8 dB over 0.9.9's, tools/release_diff.py inh) */
-            } else {                                     /* amplitude: down from full by depth */
-                int32_t g = 32768 - (((depth * 258) * ((32767 - lfo) >> 1)) >> 15);
-                tl = tr = (g * (254 + depth)) / 254;     /* the average dip, given back (0.6) */
-            }
-        }
+        if (FX_UNL(sw == 1)) tw_lfo(depth, &tl, &tr);   /* tremolo: the LFO this sub-block (tw_lfo) */
         tw_ph += inc * 32u;
         if (sw == 2) {                                  /* the wah's make-up gain (0.9.3): the band-pass kept its peak,
                                                          * but where the chord sat against the band moved the level
@@ -979,14 +1056,7 @@ FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_
             while (mp < me) { int32_t x = *mp++; *lo++ += x; *ro++ += x; }
             continue;
         }
-        if (sw == 2) FR_FAR(wah_sub)(m + sb, (sb + 32u < n ? sb + 32u : n) - sb, wt, wgq, wgs, depth, wq);
-        for (j = sb; j < sb + 32u && j < n; j++) {
-            int32_t x = m[j];
-            if (sw == 2) x = wt[j - sb];                 /* touch wah: envelope -> cutoff, RATE = resonance */
-            gl += dl; gr += dr;
-            L[j] += (int32_t)(((int64_t)x * gl) >> 15);
-            R[j] += (int32_t)(((int64_t)x * gr) >> 15);
-        }
+        tw_gain_sub(m, L, R, sb, n, sw, wgq, wgs, depth, wq, gl, gr, dl, dr);
         tw_gl = tl; tw_gr = tr;
     }
 }
@@ -1240,7 +1310,7 @@ static uint32_t cp_ph;
 /* the line, full precision (it was int16 of x / 2: a noise floor ~65 dB under the note, TODO #7), read through
  * cho_b = cho_buf + 1 with three guards for the 4-point reads: cho_b[-1] = cho_b[1023], cho_b[1024 .. 1025] =
  * cho_b[0 .. 1] (refreshed after each block's writes) */
-static int32_t cho_buf[1027] POOL;
+static int32_t cho_buf[1027] FX_C1_BSS;
 #define cho_b (cho_buf + 1)
 static uint32_t cho_w;
 #ifndef CHO_HPS
@@ -1525,11 +1595,70 @@ static int32_t cmp_hd, cmp_gs;                         /* (cmp_gs: the reduction
  * steps smoothed out of the gain). F01's v127 chords' intermodulation: -46 .. -56 dB before, -68 .. -79 now (the dry
  * engine -76 .. -86; with GSH 7 -63 .. -75, GSH 6 -57 .. -70) */
 static int32_t cmp_gsh = CMP_GSH;                       /* (this block's shift: cmp_gsh_of) */
+/* the strike window (2026-12-27): the reduction rises at once only within a strike and the window after it (4 ATTACK
+ * time constants, at least CMP_SWM sub-blocks: the strike's own build-up); elsewhere a rise is smoothed as the release
+ * is (cmp_gsh), at most CMP_LAG behind (log2 Q12: 0.75 dB of reduction; past it the reduction catches up at once). A
+ * strike: the detector rose in a sub-block by more than an input of twice its level held over the sub-block would raise
+ * it (e0 x 16 x ATTACK's coefficient, CMP_STG; per sub-block, nothing per sample); a switch-on is one. A low chord's
+ * peaks beat (A1 E2 A2 C#3: their common period 36 ms, 27.5 Hz): the detector rose at each beat's peak and the
+ * reduction with it, a sawtooth at the beat that put sidebands +-28 Hz around every harmonic (FXOFF low chord imd ST77
+ * -51.3, FELT -55.5, DYNO -52.8 dB, the compressor off -78 .. -82; CMP_HOLD 1024 / 2048 no better). Now -65.4 / -69.9 /
+ * -66.7 (STG 6, half this threshold: the beats count as strikes, -51.3 / -55.5 / -52.4); the mid and high chords as
+ * they were; a single note's strike as before (its peak within 0.11 dB at any setting, 0.00 at F01's); a note played
+ * over a ringing one under the threshold, a crescendo: the reduction up to CMP_LAG later (F01's: the level within
+ * 0.27 dB, the peak +0.04; THRESH 127 20:1: +0.73). The gain's largest 16-sample step as before, its ripple lower.
+ * CMP_SWN 0: the rise at once everywhere, as before (bit for bit) */
+#ifndef CMP_SWN
+#define CMP_SWN 1
+#endif
+#ifndef CMP_SWM
+#define CMP_SWM 256                                     /* 93 ms */
+#endif
+#ifndef CMP_STG
+#define CMP_STG 4                                       /* (e0 >> 12) x ka: e0 x 16 x ka / 65536 (no overflow
+                                                         * to 2^19, +24 dBFS) */
+#endif
+#ifndef CMP_RSH
+#define CMP_RSH cmp_gsh
+#endif
+#ifndef CMP_LAG
+#define CMP_LAG 512
+#endif
+static int32_t cmp_sw;                                  /* the strike window: sub-blocks left */
+/* the reduction's second pole (2026-12-28): with a fast RELEASE (RELEASE's coefficient >= CMP_SAK, where a small rise
+ * already attacks at ATTACK / 16) and outside a strike window, the reduction passes a second one-pole of the same
+ * time constant (cmp_gsh) on its way to the gain, at most twice CMP_LAG behind the detector's reduction. The low
+ * chord's beats (A1 E2 A2 C#3, ~27 Hz) moved the detector in small steps that one pole passed at -18 dB: the gain's
+ * ripple at 20 .. 80 Hz put sidebands between the rich bass's harmonics (COMP 4:1 ATTACK 40 RELEASE 48, FX off:
+ * the low chord's imd -52.5 dB, the gain low-passed at 10 Hz -64.8, a fixed gain -76.2; tests/py/test_comp_fatness.py
+ * chord_beating_clean). Two poles: low -70.4, mid -64.4 -> -72.6, high -65.6 -> -72.1. A strike rises at once as
+ * before (the window); the presets' slower RELEASE (64 .. 80) keep the one pole, bit for bit. CMP_SM2 0: one pole
+ * everywhere */
+#ifndef CMP_SM2
+#define CMP_SM2 1
+#endif
+static int32_t cmp_gs2, cmp_sm2;                        /* (cmp_gs2: the second pole, log2 Q12 x 16; cmp_sm2: on) */
 static inline int32_t cmp_gsm(int32_t gr)
 {
     int32_t g16 = gr << 4;
-    if (g16 >= cmp_gs) cmp_gs = g16; else cmp_gs += (g16 - cmp_gs) >> cmp_gsh;
+#if CMP_SWN
+    if (g16 >= cmp_gs && cmp_sw) cmp_gs = g16;
+    else if (g16 - cmp_gs > (CMP_LAG << 4)) cmp_gs = g16 - (CMP_LAG << 4) + ((CMP_LAG << 4) >> CMP_RSH);
+    else if (g16 >= cmp_gs) cmp_gs += (g16 - cmp_gs) >> CMP_RSH;
+#else
+    if (g16 >= cmp_gs) cmp_gs = g16;
+#endif
+    else cmp_gs += (g16 - cmp_gs) >> cmp_gsh;
+#if CMP_SM2
+    if (cmp_sw || !cmp_sm2) cmp_gs2 = cmp_gs;
+    else {
+        cmp_gs2 += (cmp_gs - cmp_gs2) >> cmp_gsh;
+        if (g16 - cmp_gs2 > (CMP_LAG << 5)) cmp_gs2 = g16 - (CMP_LAG << 5);
+    }
+    return cmp_gs2 >> 4;
+#else
     return cmp_gs >> 4;
+#endif
 }
 /* the smoothing at most half the RELEASE's time constant (65536 / kr samples): a fast RELEASE stays fast (at a fixed
  * ~93 ms RELEASE 0 lagged a decaying note, its THRESH read 1.0 .. 1.5 dB low, tests/py/test_display_sound.py); the
@@ -1648,15 +1777,41 @@ static int32_t cmp_gr_at(int32_t env, int32_t thr, int32_t slope)
     if (over < 2048) return (int32_t)(((int64_t)slope * (over + 2048) * (over + 2048)) >> 25);
     return (slope * over) >> 12;
 }
+/* the detector's level at a switch-on from rest (2026-12-28): the block's peak, at most a sine's of the block's RMS.
+ * One 5.8 ms block holds about one cycle of a low chord, whose peaks differ by up to 4 dB from cycle to cycle (C3 E4
+ * Bb4 on the low / mid-register sound: -15.1 or -19.0 dB, the running detector -18.5): from a high one the detector
+ * held the extra reduction through its hold and release, and the step the switch-on made hung on where the CC landed
+ * (hil_scan fx_toggle comp on: 1.77 or 2.01 LU one ms apart; test_hil_determinism two runs 0.29 apart, limit 0.25).
+ * From sqrt(2) RMS the detector climbs to the block's peaks at ATTACK's speed, as when it runs: 2.02 / 2.09 (seeds 1-6
+ * 2.02 .. 2.19). ss: the sum of (|x| >> 2)^2 over n samples; 32-bit division only */
+#define CMP_ON0 16                                       /* the RMS from the first sample this loud on: a note that
+                                                         * starts within the switch-on block is measured over its
+                                                         * own samples, not the silence before it (two cores: the
+                                                         * first chunk's then reads as the whole block's) */
+static int32_t cmp_lvl0(int32_t pk, uint64_t ss, uint32_t n)
+{
+    uint32_t s = 0, q;
+    while ((ss >> s) >> 32) s++;
+    q = (uint32_t)(ss >> s) / (n ? n : 1u);             /* the mean square >> s */
+    q = (s >= 30u || q >= (1u << (30u - s))) ? 0xFFFFFFFFu : q << (s + 1u);
+    q = fx_isqrt(q) << 2;
+    return (int32_t)q < pk ? (int32_t)q : pk;
+}
 __attribute__((noinline)) static void cmp_from(const int32_t *m, uint32_t n, int32_t mk, int32_t amk, int32_t thr,
                                                int32_t slope)
 {                                                        /* the detector and the gain settled at this block's peak */
     int32_t pk = 0;
-    uint32_t j;
-    for (j = 0; j < n; j++) if (iabs(m[j]) > pk) pk = iabs(m[j]);
-    cmp_env = pk << 8; cmp_hd = CMP_HOLD;
+    uint64_t ss = 0;
+    uint32_t j, c = 0;
+    for (j = 0; j < n; j++) {
+        int32_t a = iabs(m[j]);
+        if (a > pk) pk = a;
+        c += pk >= CMP_ON0;                              /* (the samples from the note's start: CMP_ON0) */
+        a >>= 2; ss += (uint64_t)((int64_t)a * a);
+    }
+    cmp_env = cmp_lvl0(pk, ss, c) << 8; cmp_hd = CMP_HOLD;
     cmp_mk = mk; cmp_amg = amk << 4;
-    cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4;
+    cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
     cmp_g = cmp_exp2(mk - (cmp_gs >> 4) + (amk < (cmp_gs >> 4) ? amk : (cmp_gs >> 4)));
     cmp_krq = -1; cmp_bs = 0;
 }
@@ -1698,7 +1853,10 @@ static inline int32_t cmp_glide(int32_t mk)              /* cmp_mk one sub-block
     return cmp_mk;
 }
 #if FR_CHUNK
-static int32_t cmp_pkc;                                  /* (fx_comp: a switch-on block's input peak so far) */
+static int32_t cmp_pkc, cmp_l0;                          /* (fx_comp: a switch-on block's input peak so far, and
+                                                         * the detector's level from it: cmp_lvl0) */
+static uint64_t cmp_ssc;                                 /* (and its sum of squares so far) */
+static uint32_t cmp_nc;                                  /* (and its samples from the note's start: CMP_ON0) */
 static uint8_t cmp_redo;                                 /* (fx_comp: a switch-on block's detector, again at its end) */
 #endif
 static void fx_comp(int32_t *m, uint32_t n)
@@ -1707,6 +1865,9 @@ static void fx_comp(int32_t *m, uint32_t n)
     int32_t ka = (int32_t)FX_CMP_ATK[fx_p[FXP_CMP_ATK]], kr16 = (int32_t)FX_CMP_REL[fx_p[FXP_CMP_REL]] * CMP_KRM;
     int32_t kb = kr16 << 8, kr = kb;                                  /* RELEASE in Q24; kr: the detector's (adapted) */
     int32_t kas = kr16 >= CMP_SAK ? ka >> CMP_SAS : ka, beta = fx_cmp_beta;   /* kas: a small rise's attack */
+    cmp_sm2 = kr16 >= CMP_SAK;                                       /* (the reduction's second pole) */
+    int32_t sww = 16384 / ka;                                         /* the strike window: 4 ATTACK time constants */
+    if (sww < CMP_SWM) sww = CMP_SWM;
     int32_t thr = -((fx_p[FXP_CMP_AMT] * 27434) >> 7) - FX_ENG_DT;   /* log2 Q12 re full scale: 0 .. -6.64 (-40 dB);
                                                         * the bars' detector reads them 3 dB up (bars.h BAR_FX_DT: their
                                                         * SND3 -3 dB is a level, THRESH acts as on 0.9.11) */
@@ -1725,25 +1886,32 @@ static void fx_comp(int32_t *m, uint32_t n)
                                                        * rendered yet), run again over the whole block at its end
                                                        * (below); the block whole (one chunk): its own, as one core */
         cmp_redo = !FXC_Z;
-        cmp_pkc = 0;
+        cmp_pkc = 0; cmp_ssc = 0; cmp_l0 = 0; cmp_nc = 0;
 #ifdef C1_EST_LOG
         printf("C1EST cmp %u\n", c1_est_blk);
 #endif
     }
     if (FX_UNL(cmp_redo || (!cmp_xw && FXC_1))) {     /* (the switch-on block's input peak so far, before the gain) */
-        int32_t p0 = cmp_pkc;
-        for (j = fxc_o; j < fxc_e; j++) if (iabs(m[j]) > cmp_pkc) cmp_pkc = iabs(m[j]);
+        int32_t l0 = cmp_l0;
+        for (j = fxc_o; j < fxc_e; j++) {
+            int32_t a = iabs(m[j]);
+            if (a > cmp_pkc) cmp_pkc = a;
+            cmp_nc += cmp_pkc >= CMP_ON0;
+            a >>= 2; cmp_ssc += (uint64_t)((int64_t)a * a);
+        }
+        cmp_l0 = cmp_lvl0(cmp_pkc, cmp_ssc, cmp_nc);
         if (FXC_1) {
-            cmp_env = cmp_pkc << 8; cmp_hd = CMP_HOLD;
-            cmp_krq = -1; cmp_bs = 0;
+            cmp_env = cmp_l0 << 8; cmp_hd = CMP_HOLD;
+            cmp_krq = -1; cmp_bs = 0; cmp_sw = sww;
             cmp_mk = mk; cmp_amg = amk << 4;
-            cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4;
+            cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
             cmp_g = cmp_exp2(mk - (cmp_gs >> 4) + cmp_give(amk, cmp_gs >> 4));
-        } else if (cmp_pkc > p0) {                    /* a higher peak in a later chunk: the detector run again from
-                                                       * it over the block so far (closer to one core's start from the
-                                                       * block's peak); the gain ramps to it over the next 16 samples */
+        } else if (cmp_l0 != l0) {                    /* another level from a later chunk: the detector run again
+                                                       * from it over the block so far (closer to one core's start
+                                                       * from the whole block's); the gain ramps to it over the next
+                                                       * 16 samples */
             int32_t hd = CMP_HOLD;
-            cmp_env = cmp_pkc << 8;
+            cmp_env = cmp_l0 << 8;
             for (j = 0; j < fxc_o; j++) CMP_DET(iabs(fxc_mono[j]) << 8, hd);
             cmp_hd = hd;
         }
@@ -1757,6 +1925,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         for (j = sb; j < sb + 16u; j++) CMP_DET(iabs(m[j]) << 8, hd);
         cmp_adapt(kb, cmp_hd, e0);
         cmp_hd = hd;
+        cmp_sw = cmp_env - e0 > (e0 >> (8 + CMP_STG)) * ka ? sww : cmp_sw - (cmp_sw > 0);
         gr = cmp_body(cmp_gsm(cmp_gr_at(cmp_env, thr, slope)), beta);
         fx_cmp_gr = gr;
         g1 = cmp_exp2(cmp_glide(mk) - gr + cmp_give(amk, gr));
@@ -1776,15 +1945,28 @@ static void fx_comp(int32_t *m, uint32_t n)
                                                        * second sub-block on COMP is one core's again; the estimate is
                                                        * heard in this block alone, under the crossfade's first eighth
                                                        * (25 ms windows: build/c1sub/cmpwin.py, tests/py/test_c1_subblock.py) */
-        int32_t pk = cmp_pkc, gr = 0, hd = CMP_HOLD;
+        int32_t gr = 0, g = cmp_g;
         cmp_redo = 0;                                 /* (exact from the next block's second sub-block on) */
-        cmp_env = pk << 8;
-        kr = kb;
-        for (sb = 0; sb < n; sb += 16u) {
+        cmp_env = cmp_lvl0(cmp_pkc, cmp_ssc, cmp_nc) << 8; cmp_hd = CMP_HOLD;   /* (as one core's cmp_from) */
+        cmp_krq = kb; cmp_bs = 0; cmp_sw = sww;
+        cmp_mk = mk; cmp_amg = amk << 4;
+        cmp_gs = cmp_gr_at(cmp_env, thr, slope) << 4; cmp_gs2 = cmp_gs;
+        for (sb = 0; sb < n; sb += 16u) {             /* every state one core's sub-blocks move (the release's
+                                                       * adaptation, the attack's switch, the smoothing, the body,
+                                                       * the make-ups): the detector alone left the rest at the
+                                                       * first chunk's estimate, ~150 ms of a 0.3 dB difference
+                                                       * after a marimba chord struck at the switch-on */
+            int32_t hd = cmp_hd, e0 = cmp_env;
+            kr = cmp_krq;
             for (j = sb; j < sb + 16u; j++) CMP_DET(iabs(fxc_mono[j]) << 8, hd);
-            gr = cmp_gr_at(cmp_env, thr, slope);
+            cmp_adapt(kb, cmp_hd, e0);
+            cmp_hd = hd;
+            cmp_sw = cmp_env - e0 > (e0 >> (8 + CMP_STG)) * ka ? sww : cmp_sw - (cmp_sw > 0);
+            gr = cmp_body(cmp_gsm(cmp_gr_at(cmp_env, thr, slope)), beta);
+            (void)cmp_glide(mk);
+            (void)cmp_give(amk, gr);
         }
-        cmp_hd = hd;
+        cmp_g = g;
         fx_cmp_gr = gr;                               /* (cmp_g kept: the next block's first 16 samples ramp from the
                                                        * gain this one ended on to one core's, then it is one core's) */
     }
@@ -1795,6 +1977,7 @@ static void fx_comp(int32_t *m, uint32_t n)
                                                        * the gain settled there (they were whatever the last use left:
                                                        * the bug hunt, 2026-10-25), under the 46 ms crossfade */
         cmp_from(m, n, mk, amk, thr, slope);
+        cmp_sw = sww;                                 /* (a switch-on is a strike: the gain settles at once) */
     }
     if (cmp_krq < 0) cmp_krq = kb;                    /* (RELEASE's, from rest) */
     w1 = xf_pre(cmp_xw, on, m, 0, n, XF_STEP);               /* on / off: a crossfade, the compressor running (off was a
@@ -1806,6 +1989,7 @@ static void fx_comp(int32_t *m, uint32_t n)
         for (j = sb; j < sb + 16u && j < n; j++) CMP_DET(iabs(m[j]) << 8, hd);   /* detector: |x| in Q8 */
         cmp_adapt(kb, cmp_hd, e0);
         cmp_hd = hd;
+        cmp_sw = cmp_env - e0 > (e0 >> (8 + CMP_STG)) * ka ? sww : cmp_sw - (cmp_sw > 0);
         gr = cmp_body(cmp_gsm(cmp_gr_at(cmp_env, thr, slope)), beta);
         fx_cmp_gr = gr;
         g1 = cmp_exp2(cmp_glide(mk) - gr + cmp_give(amk, gr));
@@ -1902,7 +2086,7 @@ static uint8_t dly_rst FX_OWN_SECTION;
 /* the send per sample, (L + R) / 2 times the make-up: the make-up's energy pass keeps the sum, dly_ramp scales it (only
  * while the make-up moves or is not 1: with L == R it is exactly 1 and the pass is skipped), the sample loops read it
  * (0.9.5: the ramp and the sum were in every loop, every block). With the send off it is stale and masked to 0. */
-static int32_t dly_m[256] POOL;
+static int32_t dly_m[256] FX_C1_BSS;
 /* the make-up ramp over n sends, from the last block's dly_sgk to sg16 (Q24 steps, |sg16 - dly_sgk| <= 65536: << 8
  * fits): the arithmetic the sample loops had; x 65536 all along (dly_sgk = sg16 = 65536) is x 1, skipped */
 FX_RAM __attribute__((noinline)) static void dly_ramp(int32_t *m, uint32_t n, int32_t sg16)
@@ -2005,7 +2189,7 @@ static uint8_t dly_rf;                          /* the rest's fade runs: 1 DIG /
  * what is left of the difference is the old tail's own residue, -79 dBFS.) Sound in the send during
  * the fade: it fades back in (the switches' fade-in). Not during a crossfade (DIG <-> ANA, a DIG time change, the
  * fades around TAPE); a change of the line's owner (TAPE <-> DIG / ANA) drops the fade and the count starts again */
-__attribute__((noinline)) static void dly_rest_chk(uint32_t n, int32_t target, int32_t sw, int snd)
+FX_C1_SZ __attribute__((noinline)) static void dly_rest_chk(uint32_t n, int32_t target, int32_t sw, int snd)
 {
     if (snd) { dly_ring = 1; dly_qz = 0; dly_rf = 0; return; }
     if (!dly_ring) return;
@@ -2509,7 +2693,7 @@ static uint32_t gate_quiet;
  * cleared the same way at its next use (pd_on = 0). */
 static volatile uint8_t fx_reset_req;
 /* the dry width's state (fx_width, below) */
-static int32_t wd_buf[512] POOL;                        /* the high-passed dry, WD_D back */
+static int32_t wd_buf[512] FX_C1_BSS;                        /* the high-passed dry, WD_D back */
 static uint32_t wd_w;
 static int32_t wd_lp, wd_h2, wd_g;                      /* the band-pass' states (wd_lp Q8); the width's gain (Q15) */
 __attribute__((noinline)) static void fx_reset_state(void)   /* (out of fx_process: CC 10, once) */
@@ -2748,6 +2932,21 @@ FX_RAM __attribute__((noinline)) static int32_t fx_lv_ramp(int32_t lvl, int stil
 /* the output stage: the bypass, the DC blocker, LEVEL, the look-ahead limiter, the gate (fx_process's end). Its own
  * function (0.9.6): inlined after the effects, their code moved its loops' registers (the limiter's copy 32 -> 36
  * instructions a sample, the DC blocker's a stack load more: cpu_check +36 us on VIBES with every effect) */
+/* the silence gate's fade (fx_out, 2026-12-29: out of its per-block code; it runs only while the gate opens or
+ * closes; the same integers): frames j0 .. j1 - 1 toward t (rounded while it falls; opening, truncated) */
+static __attribute__((noinline)) void gate_run(int32_t *out, uint32_t j0, uint32_t j1, int32_t t)
+{
+    const int32_t rnd = t ? 0 : GATE_RND;
+    uint32_t j;
+    for (j = j0; j < j1; j++) {
+        if (gate_g < t) gate_g = gate_g + 512 > t ? t : gate_g + 512;
+        else if (gate_g > t) gate_g = gate_g - GATE_FALL(gate_g) < t ? t : gate_g - GATE_FALL(gate_g);
+        if (gate_g != 32768) {
+            out[2u * j] = (out[2u * j] * gate_g + rnd) >> 15;
+            out[2u * j + 1u] = (out[2u * j + 1u] * gate_g + rnd) >> 15;
+        }
+    }
+}
 FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t *out, uint32_t n)   /* (RAM: 0.9.6) */
 {
 #if FR_CHUNK
@@ -2875,30 +3074,11 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
              * interrupt's, under the threshold: they kept the gate as it was at their own run) keep its old course;
              * opened from them instead, a note from silence had its first frames unramped, by chance of its start */
             const uint32_t m = fxg_mid;
-            const int32_t rnd0 = t0 ? 0 : GATE_RND;
-            if (gate_g != 32768 || t0 != 32768)
-                for (j = gate_done; j < m; j++) {
-                    if (gate_g < t0) gate_g = gate_g + 512 > t0 ? t0 : gate_g + 512;
-                    else if (gate_g > t0) gate_g = gate_g - GATE_FALL(gate_g) < t0 ? t0 : gate_g - GATE_FALL(gate_g);
-                    if (gate_g != 32768) {
-                        out[2u * j] = (out[2u * j] * gate_g + rnd0) >> 15;
-                        out[2u * j + 1u] = (out[2u * j + 1u] * gate_g + rnd0) >> 15;
-                    }
-                }
+            if (gate_g != 32768 || t0 != 32768) gate_run(out, gate_done, m, t0);
             js = m;
         }
 #endif
-        if (FX_UNL(gate_g != 32768 || gate_tgt != 32768)) {
-            const int32_t rnd = gate_tgt ? 0 : GATE_RND;
-            for (j = js; j < fxc_e; j++) {
-                if (gate_g < gate_tgt) gate_g = gate_g + 512 > gate_tgt ? gate_tgt : gate_g + 512;
-                else if (gate_g > gate_tgt) gate_g = gate_g - GATE_FALL(gate_g) < gate_tgt ? gate_tgt : gate_g - GATE_FALL(gate_g);
-                if (gate_g != 32768) {
-                    out[2u * j] = (out[2u * j] * gate_g + rnd) >> 15;
-                    out[2u * j + 1u] = (out[2u * j + 1u] * gate_g + rnd) >> 15;
-                }
-            }
-        }
+        if (FX_UNL(gate_g != 32768 || gate_tgt != 32768)) gate_run(out, js, fxc_e, gate_tgt);
         gate_done = FXC_Z ? 0u : fxc_e;
     }
     if (!FXC_Z) return;

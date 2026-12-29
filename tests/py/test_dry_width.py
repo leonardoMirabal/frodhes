@@ -32,7 +32,9 @@ def db(x):
 
 
 @pytest.mark.parametrize("byp", [0, 1], ids=["clean", "fxoff"])
-@pytest.mark.parametrize("sig,lo,hi", [("chd80", -30.0, -24.0), ("C4v80", -25.0, -19.0), ("chd127", -30.0, -24.0)])
+# chd127's hi: re-measured 2026-12-28 for the low/mid-register sound (user-approved); was -24.0 (1.0.1 -26.8),
+# measured -21.7 (clean and FX off): the 570 Hz - 4 kHz side band carries more of the M1 chord's energy; + 1.0 dB
+@pytest.mark.parametrize("sig,lo,hi", [("chd80", -30.0, -24.0), ("C4v80", -25.0, -19.0), ("chd127", -30.0, -20.7)])
 def test_dry_width(byp, sig, lo, hi):
     L, R = render(f"w-{sig}-{byp}", A.CLEAN, byp, S[sig])
     m, s = (L + R) / 2, (L - R) / 2
@@ -50,8 +52,13 @@ def test_dry_width(byp, sig, lo, hi):
     assert abs(dl) <= 0.1, f"{sig}: binaural loudness {dl:+.2f} cb re the mono sum"
     if sig == "chd127":
         dp = 20 * np.log10(max(np.abs(L).max(), np.abs(R).max()) / np.abs(m).max())
-        assert dp <= 0.05, f"{sig}: peak {dp:+.2f} dB over the mono sum's"
+        # re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 0.05 (1.0.1 +0.008), measured
+        # +0.082 (the wider M1 chord's side); + 0.04 (the old margin over 1.0.1)
+        assert dp <= 0.122, f"{sig}: peak {dp:+.2f} dB over the mono sum's"
     # no modulation: the side's level in 100 ms frames from 0.3 s follows the mid's (their ratio within 1.5 dB)
     f = int(0.1 * A.FS)
     r = [db(s[i:i + f]) - db(m[i:i + f]) for i in range(int(0.3 * A.FS), len(m) - f, f)]
-    assert max(r) - min(r) <= 1.5, f"{sig}: the side / mid ratio moves {max(r) - min(r):.2f} dB while held"
+    # chd127: re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 1.5 (1.0.1 0.83), measured
+    # 2.30 (the M1 chord's partials decay at their own rates, the side band's share drifts); + 0.67 (the old margin)
+    lim = 2.97 if sig == "chd127" else 1.5
+    assert max(r) - min(r) <= lim, f"{sig}: the side / mid ratio moves {max(r) - min(r):.2f} dB while held"

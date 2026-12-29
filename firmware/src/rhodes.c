@@ -112,7 +112,8 @@ typedef struct { int32_t bark_max, off_max; uint16_t pamp_max, pad; } rd_lim_t;
 _Static_assert(RH_NV >= 1u && RH_NV <= 32u, "summaries are 32-bit masks");
 #define SUB 32u
 #define RAMP_SUB 5u                            /* the damper settle (rh_settle) on C3..B4, sub-blocks */
-#define FADE_SAMPLES 64u                       /* the steal fade (rh_fade_g: a smoothstep over it, 0.9.13) */
+#define FADE_SAMPLES 96u                       /* the steal fade (rh_fade_g: a raised cosine over it, 2026-12-28; a
+                                                * smoothstep over 64 since 0.9.13) */
 #define RH_OFF_LIFE 1378u                      /* blocks (8 s) a voice may still ring after an all-off */
 #define Q30 (1 << 30)
 #define RH_S_MAX_HI 2048u                      /* s >> 44 at 32 gap^2 */
@@ -164,6 +165,10 @@ typedef struct {
     int32_t hd_a1, hd_a2;                      /* the two lags' coefficients per step (Q30) */
     uint16_t hd_n, hd_w;                       /* glide steps left (0: none), steps still to wait before it */
     uint8_t hd_ph;                             /* sub-blocks to the next step (RH_HD_SUBS) */
+#ifdef RH_SWX
+    int32_t swx_df;                            /* the strike swing (rh_init): V1's faster decay (eps, Q30) */
+    uint16_t swx_n;                            /* its sub-blocks left (0: none) */
+#endif
 #ifdef RH_DRIVE
     /* S1a, the pickup drive (gen_rhodes.pickup_drive): pamp above is the excursion law's force (RH_PDRV), the one the
      * modes get; the physical hammer force (RH_PAMP) stays the measure of the note for the key-up noises and the thump
@@ -222,6 +227,9 @@ static uint8_t rh_host_vel;                          /* (host: rh_strike's last 
 static inline uint32_t rh_phys_sum(const rh_voice_t *v, uint32_t s)
 {
     uint64_t o = ((uint64_t)s * v->pq) >> 12;
+    if (!v->rd) o = (o * RH_SWQ[v->k - RH_KEYS]) >> 15;   /* the swung keys (the low-register study): their modes
+                                                * carry the swing, the note is heard at its level (the steal took the
+                                                * newest note under the pedal: test_led_sustain) */
     return o > 0x7FFFFFFFu ? 0x7FFFFFFFu : (uint32_t)o;
 }
 #endif
@@ -300,10 +308,34 @@ static uint32_t rh_mk_q12(const uint8_t *row, uint32_t vel)      /* Q12, < 2^16 
  * ramp as steep as the H2 it holds under tools/rh_top.py CAP_POINTS), and RH_TOP_G on the ramp's square. Both velocity
  * methods: the drive's force (RH_PDRV) and make-up, MAP's X and G. Note-on / re-strike only */
 #ifdef RH_TOP_Q
+#ifdef RH_TOP_K
+/* v127 at least as bright as v110 on the swung keys (2026-12-28): there the force law adds less swing from v110 to
+ * v127 (~2 dB) than the cut's 0.15 dB a step takes (17 steps, 2.6 dB), so v127 played darker than v110 (TYPE 0 key
+ * 50 the attack's centroid -13 %). Above v110 (or the key's knee, if later) the cut grows at RH_TOP_SL / 16 of its
+ * slope on keys 37-59 (a 4-key taper at each end: no step to the neighbours); its gain back keeps the full ramp's
+ * RH_TOP_G part, so the fundamental's level is the cut's alone. Velocities up to v110: the engine as it was. */
+#define RH_TOP_V1 110u
+#define RH_TOP_SL 6u
+#define RH_TOP_KA 15u                                       /* key index 15 = key 36: weight 0 .. 4 at 40 */
+#define RH_TOP_KB 40u                                       /* key index 40 = key 61: weight 0 (4 at 57) */
+static uint32_t rh_top_w(uint32_t key)                       /* the weight, 0 .. 4 */
+{
+    uint32_t w = key - RH_TOP_KA;
+    if (w >= RH_TOP_KB - RH_TOP_KA) return 0;
+    w = w > RH_TOP_KB - key ? RH_TOP_KB - key : w;
+    return w > 4u ? 4u : w;
+}
+#endif
 static uint32_t rh_top_x(uint32_t key, uint32_t vel, uint32_t *g8)   /* the cut and the gain back, 1/256 octave */
 {
     uint32_t r = RH_TOP_R[rh_type & 3u][key], span = RH_TOP_S[rh_type & 3u][key], g = RH_TOP_G[rh_type & 3u][key], u;
     *g8 = 0;
+#ifdef RH_TOP_K
+    /* the swung mid keys (voicing.swing_db_points): their pickups already voice the strike against the reference's
+     * velocity growth, so the clean top's cut (and its gain back) is scaled per key (params voicing.top_scale_points) */
+    r = (r * RH_TOP_K[key]) >> 7;
+    g = (g * RH_TOP_K[key]) >> 7;
+#endif
     if (span) {                               /* above key 72: the ceiling's own span (1 .. 255 steps); its loudness
                                                * gain back on the square of the ramp (the fundamental's large-swing
                                                * part is lost only near v127; v64 keeps its level) */
@@ -315,6 +347,16 @@ static uint32_t rh_top_x(uint32_t key, uint32_t vel, uint32_t *g8)   /* the cut 
     span = r + (r >> 2);
     if (!r || vel + span <= 127u) return 0;
     u = vel + span - 127u;                                   /* 1 .. span */
+#ifdef RH_TOP_K
+    {
+        uint32_t v0 = 127u - span > RH_TOP_V1 ? 127u - span : RH_TOP_V1, w = rh_top_w(key);
+        if (vel > v0 && w) {
+            uint32_t c = (r * 8u * (u - (((vel - v0) * (16u - RH_TOP_SL) * w) >> 6))) / span;
+            *g8 = c + (g * 8u * u) / span;                   /* (32-bit divides: as below) */
+            return c;
+        }
+    }
+#endif
     *g8 = ((r + g) * 8u * u) / span;                         /* (32-bit divides; r + g <= 128) */
     return (r * 8u * u) / span;
 }
@@ -384,6 +426,8 @@ static inline uint32_t rh_vsig(void)
  * up, so the knob did nothing (#72; tests/py/test_noise_keyoff.py) */
 /* the felt noise at the key-up the same way: in full down to a note left at RH_FELT_FULL of the full force, in
  * proportion below */
+#define RH_KU_DEF 1638u                        /* KN_KEYUP[48], the default NOISE's key-up knock (fx_tables.h;
+                                                * tests/py/test_release_never_louder.py checks it) */
 #ifndef RH_FELT_FULL
 #define RH_FELT_FULL 16384
 #endif
@@ -580,6 +624,26 @@ static void rh_pu_boot(void)
     for (f = 0; f < 2u; f++) for (i = 0; i < 2u * (RH_PU_N + 1); i++) rh_pu_phim[f][i] = RH_PHIM[f][i];
 }
 #define RH_PU_PHIM(f) ((const int32_t *)rh_pu_phim[f])
+#elif FR_C1 && !BOARD_SMK37
+/* The two-core FM-1: both pickup families' tables are always in RAM (the SMK-37's two-core build keeps them and the
+ * steal fade's gains in flash, as 1.0.1: its larger main loop leaves no room in .ramx, 2026-12-29). The swung pickups read them at spread points
+ * every sub-block, and from flash those reads thrash the cache both cores share (core 1's effects and core 0's
+ * audio code missed: the row-277 soak lost ~200 us of core-1 work, hil_cpu ~300 us). rh_pu_boot copies them
+ * (app_main, before any note); the same values, so the same sound. Room: app.ld (the user stack) and frodhes.c */
+#define RH_PU_C1 1
+static int32_t rh_pu_phim[2][2 * (RH_PU_N + 1)] RH_OWN_SECTION(".pool.rh_pu_phim");
+static uint16_t rh_fade_ram[96 + 32] RH_OWN_SECTION(".ramx.rh_fade");   /* (the steal fade's gains, RH_FADE_G, copied
+                                                 * by rh_fade_boot: core 0 reads them in the steal storms; then a
+                                                 * sub-block of 0, .ramx zeroed at boot: rh_pickup_fx's one loop) */
+static void rh_fade_boot(void);
+static void rh_pu_boot(void)
+{
+    uint32_t f, i;
+    for (f = 0; f < 2u; f++) for (i = 0; i < 2u * (RH_PU_N + 1); i++) rh_pu_phim[f][i] = RH_PHIM[f][i];
+    rh_fade_boot();
+}
+static const int32_t *const RH_PU_PTR[2] = {rh_pu_phim[0], rh_pu_phim[1]};
+#define RH_PU_PHIM(f) RH_PU_PTR[f]
 #else
 #define RH_PU_PHIM(f) RH_PHIM[f]
 #endif
@@ -791,13 +855,21 @@ static void rh_drv_level(rh_voice_t *v, uint32_t ki, uint32_t vel)
         v->kl = (int32_t)(kl < (1u << 19) ? (kl << 12) / mk : (kl / mk) << 12);
     }
     v->okl = v->kl;
+#if !defined(RH_NO_DYN) && !defined(RH_VM_PROBE)
+    if (!v->lt && vel < RH_DYN_V_HI)   /* RESPONSE A's soft end: the overtone modes sleep at the level they do without
+                                        * its cut (B's, in the modes' units): A stays B x one gain to the end of every
+                                        * mode. The sleep level in A's lower gain woke them less long: a mode on the swung
+                                        * bass, still a few LSB through the pickup's swing, ended sooner in A than in B
+                                        * (key 33 v30: A - g B 4.3 LSB at the strike, test_vel_resp_curves) */
+        v->okl = (int32_t)(((int64_t)v->kl * RH_DYN_V[vel]) >> 15);
+#endif
 #ifdef RH_TOP_Q
     if (RH_TOP_S[rh_type & 3u][ki]) {   /* the ceiling above key 72 swings the tine up to 22.6 dB less and takes it back in
                                          * the output gain: the overtone modes (V2, O1, O2) sleep where they did before
                                          * that gain back (their state's few-LSB resting floor, 16-17 in the mode's units,
                                          * stayed over kl and played under the note as a steady -90 dBFS tone at the O1
                                          * frequency, DYNO key 81) */
-        uint64_t o = ((uint64_t)(uint32_t)v->kl * rh_top_g12(ki, vel)) >> 12;
+        uint64_t o = ((uint64_t)(uint32_t)v->okl * rh_top_g12(ki, vel)) >> 12;
         v->okl = o > 0x7FFFFFFFu ? 0x7FFFFFFF : (int32_t)o;
     }
 #endif
@@ -873,6 +945,14 @@ static uint32_t rh_ty_ham(uint32_t ki)
     return (uint32_t)h;
 }
 static void rh_load_pulse_rd(rh_voice_t *v, uint32_t vel, int fresh);   /* (the WHURLI strike, below) */
+#ifdef RH_SWX
+static void rh_swx_end(rh_voice_t *v)          /* the strike swing's end (rh_init): V1 takes its sustain pair again, unless
+                                                * the damper moved it meanwhile (its crossfade started from the live pair) */
+{
+    rh_ms_t *s = &v->m[RH_V1];
+    if (!v->ramp && s->eps == v->swx_df) { s->e = s->es = s->e0; s->eps = s->epss = s->eps0; }
+}
+#endif
 static void rh_load_pulse(rh_voice_t *v, uint32_t vel, int fresh)   /* fresh: rh_init's (the drive's level just set) */
 {
     if (v->rd) { rh_load_pulse_rd(v, vel, fresh); return; }   /* a WHURLI voice: its own laws */
@@ -948,6 +1028,9 @@ static void rh_load_pulse(rh_voice_t *v, uint32_t vel, int fresh)   /* fresh: rh
     hq_pulse_gain(v);
 #endif
     v->ppos = 0;
+#ifdef RH_SWX
+    if (!fresh && v->swx_n) { v->swx_n = 0; rh_swx_end(v); }   /* a re-strike: the strike swing ends (rh_init's only) */
+#endif
 #ifdef DINGHY_PLUGIN
     fr_ofs_apply(&v->ppos, &v->pdly, v->prate, rh_ofs);
 #endif
@@ -1197,6 +1280,17 @@ static int32_t __attribute__((noinline)) rh_tone_gain(int32_t gain, int32_t o64,
                                                 * colour stay the strike's) */
 #define RH_HD_STEPS (16536u / RH_HD_SUBS)      /* 12 s of steps */
 #define RH_HD_DU 524288                        /* the slope's half step (1/64 gap) */
+/* the low register: no glide up to RH_HD_KLO, full from RH_HD_KFULL (linear between). A bass tine's partials are the
+ * pickup's curvature on V1's swing, so they decay at their own physical rates (H2 2x, H3 3x V1's dB rate): the hard
+ * strike's glide took H2 a further ~10 dB down within 2 s on keys 21..52 (-20 dB at 2 s against the physics' ~-9), so
+ * a bass note sounded like a pluck followed by a bare fundamental (the low-register study, 2026-12) */
+#ifndef RH_HD_KLO
+#define RH_HD_KLO 52u
+#endif
+#ifndef RH_HD_KFULL
+#define RH_HD_KFULL 64u
+#endif
+_Static_assert(RH_HD_KLO < RH_HD_KFULL && RH_HD_KFULL <= 69u, "the low register's glide taper ends before the top's");
 static inline __attribute__((always_inline)) uint32_t rh_hd_isqrt(uint32_t n)          /* floor(sqrt(n)), bit by bit (32-bit, no divide); the first bit
                                                 * from the leading zeros (the same result, no scan down to it) */
 {
@@ -1209,13 +1303,48 @@ static inline __attribute__((always_inline)) uint32_t rh_hd_isqrt(uint32_t n)   
     }
     return r;
 }
+#ifndef RH_HD_BASS
+#define RH_HD_BASS 0                           /* (rhodes_tables.h, params voicing.hd_bass) */
+#endif
+#if RH_HD_BASS
+/* RH_HD_BASS 1, the low register's sustain: on keys up to RH_HD_KLO every strike's rest offset follows V1's amplitude
+ * toward the pole axis (tapered into the velocity glide above over RH_HD_KLO..RH_HD_KFULL). The pickup's 2nd harmonic
+ * over the fundamental is ~ swing / offset, so as V1 rings down the ratio holds instead of falling at V1's own dB rate
+ * (H2 at twice it, H3 three times: the part of a bass note that is heard faded within 2-3 s while the fundamental rang
+ * on). The glide ends at a quarter of the strike's offset (the gain follows the slope, at most x4 in rh_hd_step) and
+ * runs at 4/3 of V1's amplitude rate, so it starts exactly at that rate; DECAY scales it as it scales V1 */
+#define RH_HD_RB (64 * RH_HD_SUBS)              /* x d / 3: 4/3 of V1's amplitude rate (d / 2 a sample) per step */
+#endif
 static void rh_hd_target(rh_voice_t *v, uint32_t n, uint32_t vel)   /* the glide's end and lags for a strike */
 {
     int32_t w, r, a1;
+#if RH_HD_BASS
+    int32_t lo = n <= RH_HD_KLO ? 32768 : n >= RH_HD_KFULL ? 0
+               : (int32_t)(RH_HD_KFULL - n) * 32768 / (int32_t)(RH_HD_KFULL - RH_HD_KLO);   /* the bass's weight, Q15 */
     r = n <= 69u ? 32768 : n >= 72u ? 0 : (int32_t)(72u - n) * 32768 / 3;          /* the register, Q15 */
+#else
+    r = n <= RH_HD_KLO ? 0 : n < RH_HD_KFULL ? (int32_t)(n - RH_HD_KLO) * 32768 / (int32_t)(RH_HD_KFULL - RH_HD_KLO)
+      : n <= 69u ? 32768 : n >= 72u ? 0 : (int32_t)(72u - n) * 32768 / 3;          /* the register, Q15 */
+#endif
     w = vel <= 40u ? 0 : vel >= 110u ? 32768 : ((int32_t)vel - 40) * 32768 / 70;  /* soft 0 .. hard 1, Q15 */
     a1 = v->k->m[RH_V1].d * RH_HD_RS;           /* d < 2^17 at every key: no overflow */
     if (a1 > Q30 / 64) a1 = Q30 / 64;
+#if RH_HD_BASS
+    if (lo) {
+        uint32_t sh = RH_FAM_SH[v->k->fam];
+        int32_t ab = (int32_t)((((int64_t)v->k->m[RH_V1].d * RH_HD_RB / 3) * rh_k_decay) >> 16);
+        int32_t ds = (int32_t)(((int64_t)(RH_HD_DS >> sh) * (32768 - lo) + (int64_t)(-(v->off - (v->off >> 2))) * lo) >> 15);
+        if (ab > Q30 / 64) ab = Q30 / 64;
+        w = (int32_t)(((int64_t)w * (32768 - lo)) >> 15);
+        a1 = (int32_t)(((int64_t)a1 * (32768 - lo) + (int64_t)ab * lo) >> 15);
+        v->hd_d = (int32_t)(((((int64_t)ds * (32768 - w) + (int64_t)(RH_HD_DH >> sh) * w) >> 15) * r) >> 15);
+        v->hd_a1 = (int32_t)(((int64_t)a1 * (32768 - w) + (int64_t)RH_HD_AH * w) >> 15);
+        v->hd_a2 = (int32_t)(((int64_t)Q30 * (32768 - w) + (int64_t)RH_HD_AH * w) >> 15);
+        v->hd_w = RH_HD_WAIT;
+        v->hd_n = v->hd_d ? RH_HD_STEPS : 0;
+        return;
+    }
+#endif
     v->hd_d = (int32_t)(((((int64_t)RH_HD_DS * (32768 - w) + (int64_t)RH_HD_DH * w) >> 15) * r) >> 15)
               >> RH_FAM_SH[v->k->fam];
     v->hd_a1 = (int32_t)(((int64_t)a1 * (32768 - w) + (int64_t)RH_HD_AH * w) >> 15);
@@ -1403,12 +1532,34 @@ static void rh_vm_level(rh_voice_t *v, int32_t vx, int32_t vg)
     v->vn = n < RH_VM_ONE ? n : RH_VM_ONE;
     v->pq = (uint32_t)((4096u << RH_VM_Q) / (uint32_t)(vx > 16 ? vx : 16));
 }
+#endif
+#ifdef RH_BARK_KW
+/* BARK's tip scale on key index ki (gen_rhodes, voicing.bark_swung_db; the low-register study 2026-12): the swung bass
+ * keys already swing their tines 6..35 dB further (voicing.swing_db_points), so BARK above 64 adds only RH_BARK_KW / 256
+ * of its rise there (BARK 127 on key 36 at v127 aliased: the swing on top of the swing); below 64 the full fall */
+static inline int32_t rh_bark_key(uint32_t ki)
+{
+    int32_t s = rh_bark_s;
+    return s > 65536 ? 65536 + (int32_t)(((uint32_t)(s - 65536) * RH_BARK_KW[ki]) >> 8) : s;
+}
+static inline int32_t rh_bark_gk(uint32_t ki)  /* its gain compensation (1 / scale, Q16; rh_bark_g where BARK is whole) */
+{
+    return rh_bark_s <= 65536 || RH_BARK_KW[ki] == 256u ? rh_bark_g : (int32_t)(0xFFFFFFFFu / (uint32_t)rh_bark_key(ki));
+}
+#else
+#define rh_bark_key(ki) rh_bark_s
+#define rh_bark_gk(ki) rh_bark_g
+#endif
+#ifdef RH_VMAP
 /* MAP: a mode's force gain, the drive's scale taken out (RH_DRV_IB / 4096: the engine the map was fitted on), then
  * BARK, BELL, the TYPE, and the map's swing X (Q11); saturating */
 static int32_t rh_vm_b(const rh_mode_t *km, uint32_t m, const rh_type_t *ty, uint32_t key, int32_t x)
 {
     int64_t b = ((int64_t)km->b * RH_DRV_IB[key]) >> 12;
-    b = (((b * rh_bark_s) >> 16) * ty->bark) >> 16;
+    b = (((b * rh_bark_key(key)) >> 16) * ty->bark) >> 16;
+#ifdef RH_TSW
+    if (key + RH_KEY_LO - RH_TSW_K0 < RH_TSW_N) b = (b * RH_TSW_T[rh_type & 3u][key + RH_KEY_LO - RH_TSW_K0]) >> 7;
+#endif
     if (m == RH_O1 || m == RH_O2) b = (((b * rh_ty_bell(ty->bell)) >> 16) * rh_bell_at(key + RH_KEY_LO)) >> 16;
     b = (b * x) >> RH_VM_Q;
     return b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
@@ -1465,7 +1616,7 @@ static void rh_vm_kap(rh_voice_t *v, uint32_t n, const rh_type_t *ty, int32_t vx
     v->m[RH_V1].kap = 0;
 #ifndef RH_NO_S4
     if (n < RH_KAP_HI) {
-        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_s * (uint32_t)ty->bark) >> 16), ig;
+        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_key(n - RH_KEY_LO) * (uint32_t)ty->bark) >> 16), ig;
         g = (uint32_t)(((uint64_t)g * (uint32_t)vx) >> RH_VM_Q);
         if (g < 4096u) g = 4096u;
         ig = 0x80000000u / g;
@@ -1549,6 +1700,9 @@ static void rh_load_pulse_rd(rh_voice_t *v, uint32_t vel, int fresh)
     }
     v->pamp = pamp;
     v->ppos = 0;
+#ifdef RH_SWX
+    v->swx_n = 0;                                     /* WHURLI: no strike swing */
+#endif
 #ifdef DINGHY_PLUGIN
     fr_ofs_apply(&v->ppos, &v->pdly, v->prate, rh_ofs);
 #endif
@@ -1663,11 +1817,51 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
         if (v->vm) { s->b = rh_vm_b(km, m, ty, n - RH_KEY_LO, vx); continue; }   /* MAP: the map's swing */
 #endif
         {   /* force gain: BARK scales the tip (the pickup then barks), BELL the overtones; saturating */
-            int64_t b = ((((int64_t)km->b * rh_bark_s) >> 16) * ty->bark) >> 16;
+            int64_t b = ((((int64_t)km->b * rh_bark_key(n - RH_KEY_LO)) >> 16) * ty->bark) >> 16;
+#ifdef RH_TSW                                          /* the TYPE's own swing per key (gen_rhodes tsw_q7, Q7, keys
+                                                        * 48..72; 128 = none): M1's swing makes the mid register's
+                                                        * harmonics, which the TYPE's offset barely moves */
+            if (n - RH_TSW_K0 < RH_TSW_N) b = (b * RH_TSW_T[rh_type & 3u][n - RH_TSW_K0]) >> 7;
+#endif
             if (m == RH_O1 || m == RH_O2) b = (((b * rh_ty_bell(ty->bell)) >> 16) * bell) >> 16;
+            if (m == RH_V2 && rh_type == 2u && n > 50u && n < 68u) {   /* EARLY FELT's beat partner (whirl) on
+                                                        * 51-67 x0.9 (x1 at 50 and 68): its pickup deepens the heard
+                                                        * wobble there 0.3 dB over the other TYPEs' (2.6 against 2.35
+                                                        * dB p-p at C4 v127); now at theirs */
+                uint32_t e = n < 55u ? (n - 50u) * 4u : n > 64u ? (68u - n) * 5u : 20u;   /* the taper, of 20 */
+                b = (b * (int64_t)(32768 - (int32_t)((3277u * e) / 20u))) >> 15;
+            }
             s->b = b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
         }
     }
+#ifdef RH_SWX
+    {   /* the strike swing (gen_rhodes, voicing.strike_swing; the low-register study 2026-12): a hard strike swings the
+         * bass tine further than its ringing settles to, and the extra swing dies within a few hundred ms (the held
+         * instrument notes lose 3-6 dB more of their loudness by 4 s at v120 than at v85). V1's force x RH_SWX_B (the
+         * boost in dB, Q6 steps: full at v127, none at RH_SWX_V0 and below, linear in dB between, tapered to none over
+         * keys 50..55), and V1 decays faster by RH_SWX_D (1 - r^2 per sample, Q30) for the sub-blocks that take the
+         * boost back out (RH_SWX_N at the full boost), then its own sustain pair again (rh_swx_end): the decay's
+         * coefficient changes, the state never steps. A larger swing in the pickup's curved field: the strike's own
+         * harmonics, from the physics, no new partial. Per strike one rh_coef_tune / rh_coef_e; per sample nothing.
+         * Off (2026-12-26: params has no strike_swing): at +6 dB, tau 186 ms it brought the v120 loudness at 4 / 8 s
+         * 2-4 dB nearer the held instrument notes, but EARLY FELT's analog delay with feedback peaked +5.1 dB over
+         * bypass and BELL DYNO's fast low repeats clicked (type_scan) */
+        uint32_t wq = vel > RH_SWX_V0 ? ((vel - RH_SWX_V0) * 64u) / (127u - RH_SWX_V0) : 0u;   /* the boost in dB, Q6 */
+        if (n >= 55u) wq = 0; else if (n > 50u) wq = wq * (55u - n) / 5u;
+        v->swx_n = 0;
+        if (wq && v->m[RH_V1].live) {
+            rh_ms_t *s = &v->m[RH_V1];
+            int32_t sp, dk = s->eps0;                  /* the sustain decay (1 - r^2k), and the swing's own on top */
+            int64_t cr = rh_coef_tune(&k->m[RH_V1], t, &sp);
+            int32_t df = dk + RH_SWX_D - mul30(dk, RH_SWX_D);
+            int64_t b = ((int64_t)s->b * RH_SWX_B[wq]) >> 16;
+            s->b = b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
+            s->e = s->es = rh_coef_e(df, sp, cr);
+            s->eps = s->epss = v->swx_df = df;
+            v->swx_n = (uint16_t)((RH_SWX_N * wq) >> 6);   /* until the boost is spent: then the sustain pair */
+        }
+    }
+#endif
     v->note = (uint8_t)note; v->vel = (uint8_t)vel; v->lvl = v->lvl0 = 0;
     {   /* SPREAD: the key's place on the 88-key harp, A0 hard left .. C8 hard right at 127 (0: none, the mono sum) */
         int32_t p = rh_spread ? ((2 * (int32_t)note - 129) * rh_spread * 256) / (87 * 127) : 0;
@@ -1676,7 +1870,29 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
     {   /* TYPE, TONE and the cap are distances: in the 1/16" family's own gap (twice the 1/32") half as many (S8) */
         uint32_t sh = RH_FAM_SH[k->fam];
         int32_t mx = RH_OFF_MAX >> sh;
-        v->off = k->off + ((ty->off_delta + rh_tone_off) >> sh);
+        int32_t tl = rh_tone_off;
+#if defined(RH_TONE_LO) && !defined(RH_NO_TONE_LO)
+        if (tl < 0)                                    /* TONE's lower half stops at the key's roundest point: on the
+                                                        * swung keys the pickup passes the 2nd harmonic's null on the way
+                                                        * out and H2 rose again (C4 STAGE 77: TONE 0 as bright as 127);
+                                                        * the TYPE's share of the half per key (gen_rhodes, tone.lo_points;
+                                                        * 128 = all of it) */
+            tl = (tl >> 7) * (int32_t)RH_TONE_LO_T[rh_type & 3u][n - RH_KEY_LO];
+#endif
+#ifdef RH_TOFF_K                                       /* the TYPE's step per key over its family's (gen_rhodes
+                                                        * toff_q7, Q7, 128 = the family's own): blended across the
+                                                        * families' seam (keys 32 / 33), EARLY FELT's short of the
+                                                        * 1/32" bass keys' 2nd-harmonic null */
+        int32_t td = ty->off_delta;
+        if (n - RH_TOFF_K0 < RH_TOFF_N) {              /* (v64 .. v120: the scale linear in velocity) */
+            const uint8_t *q = RH_TOFF_K_T[rh_type & 3u][n - RH_TOFF_K0];
+            int32_t w = vel <= 64u ? 0 : vel >= 120u ? 56 : (int32_t)vel - 64;
+            td = (int32_t)(((int64_t)td * (q[0] + ((q[1] - q[0]) * w) / 56)) >> 7);
+        }
+#else
+        int32_t td = ty->off_delta;
+#endif
+        v->off = k->off + ((td + tl) >> sh);
         if (v->off > mx) v->off = mx;                  /* never onto the pole axis (the fundamental cancels there) */
         int32_t bg = ty->bark_g, to = rh_tone_off;
         if (bg > 65536 && to < 0) {                    /* BELL DYNO's level trim (x1.36, the only one over 1: set at
@@ -1688,13 +1904,29 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
                                                         * grows (0.63 of it at TONE 32) */
             uint32_t t = (uint32_t)(-to) >> 8;          /* Q16: TONE 64 .. 0 -> 0 .. 65536 (rh_tone_off -2^24 at 0) */
             uint32_t f = (uint32_t)(((uint64_t)t * (196608u - t)) >> 17);
+#ifdef RH_DRIVE
+            f = (f * RH_DYT[n - RH_KEY_LO]) >> 7;       /* the swung keys: less excess to take (their own rest
+                                                        * offsets: TONE 0 hardly raises their level; the whole fade
+                                                        * took 2.7 dB off DYNO's relation to STAGE 77 there,
+                                                        * test_type_fix): x (1 - the key's swing / 17 dB) */
+#endif
             bg -= (int32_t)(((int64_t)(bg - 65536) * f) >> 16);
         }
-        v->gain = mul16(mul16(mul16(k->gain, rh_bark_g), bg), RH_TYPE_FG[rh_type][k->fam]);
+        v->gain = mul16(mul16(mul16(k->gain, rh_bark_gk(n - RH_KEY_LO)), bg), RH_TYPE_FG[rh_type][k->fam]);
+#ifdef RH_TYPE_FGK                                     /* the keys whose rest offset is their own (gen_rhodes voice_swing):
+                                                        * the TYPE's level per key (type_level_keys; 16384 elsewhere) */
+        v->gain = (int32_t)(((int64_t)v->gain * RH_TYPE_FGK_T[rh_type & 3u][n - RH_KEY_LO]) >> 14);
+#endif
+#ifdef RH_TYPE_VTK                                     /* the swung keys' level against velocity per TYPE (gen_rhodes
+                                                        * type_vel_tilt, the host engine's measured residual): Q14 per
+                                                        * velocity step around velocity 75 (0 at keys 55 and up) */
+        v->gain = (int32_t)(((int64_t)v->gain * (16384 + RH_TYPE_VTK_T[rh_type & 3u][n - RH_KEY_LO] * ((int32_t)vel - 75)))
+                            >> 14);
+#endif
 #ifndef RH_NO_TONE_G
         if (rh_tone_off > 0) {                         /* TONE above 64: its loudness back (the offsets in the family's
                                                         * own gap, the family's own curve: S8) */
-            int32_t o64 = k->off + (ty->off_delta >> sh);
+            int32_t o64 = k->off + (td >> sh);
             v->gain = rh_tone_gain(v->gain, o64 > mx ? mx : o64, v->off, vel, k->fam, n - RH_KEY_LO, RH_IS_MAP(v));
         }
 #endif
@@ -1718,7 +1950,7 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
 #endif
 #ifndef RH_NO_S4                                          /* -DRH_NO_S4: without it (the A/B reference) */
     if (n < RH_KAP_HI) {                                  /* S4: kap / (BARK x the TYPE's bark)^2 */
-        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_s * (uint32_t)ty->bark) >> 16), ig;
+        uint32_t g = (uint32_t)(((uint64_t)(uint32_t)rh_bark_key(n - RH_KEY_LO) * (uint32_t)ty->bark) >> 16), ig;
 #ifdef RH_VMAP
         if (v->vm) g = (uint32_t)(((uint64_t)g * (uint32_t)vx) >> RH_VM_Q);   /* MAP: / its swing X too */
 #endif
@@ -1866,7 +2098,7 @@ static int rh_strike(uint32_t note, uint32_t vel)      /* 0: every voice already
             rh_voice_t *v = &rv[i];
             uint32_t m, vo = v->vel;                    /* (the old strike's velocity: rh_vm_restrike) */
             if (v->sig != rh_vsig()) {                  /* the voicing changed since its strike (issue #53): its
-                                                         * strike fades out (the steal fade, 64 samples, as a shed's:
+                                                         * strike fades out (the steal fade, 96 samples, as a shed's:
                                                          * no note waits for it) and the note starts fresh with the
                                                          * knobs of now on a free voice, on time (as a new note); no
                                                          * free voice: this one, its note waiting for the fade as a
@@ -1948,7 +2180,12 @@ static void rh_events(void)                     /* the block's start (rh_render,
                     if (rh_pedal_w && rh_thump && !v->ptab) {  /* the felt lands on the tine: a soft knock */
                         uint32_t key = v->rd ? (v->note < RH_KEY_LO ? 0u : v->note > RH_KEY_LO + RH_NKEY - 1u ? RH_NKEY - 1u : (uint32_t)v->note - RH_KEY_LO)
                                    : (uint32_t)(v->k - RH_KEYS);
-                        int32_t th = (int32_t)(((uint32_t)rh_left(v) * (uint32_t)rh_thump) >> 15);   /* NOISE's share
+                        uint32_t tq = rh_thump;     /* the swung keys: the knock above NOISE 48 (0.9.19's audible
+                                                         * knock) x RH_KNQ's 10^(-0.25 x the swing / 20): their rich
+                                                         * period put it 8-10 dB over the same phase one period before
+                                                         * at NOISE 127 (test_release_never_louder's onset) */
+                        if (tq > RH_KU_DEF && !v->rd) tq -= ((tq - RH_KU_DEF) * RH_KNQ[key]) >> 8;
+                        int32_t th = (int32_t)(((uint32_t)rh_left(v) * tq) >> 15);   /* NOISE's share
                                                          * of the force left (<= 32768 x 29333: fits) */
                         th = mul15(th, v->rgain);                   /* the release velocity's x0.6..1.4 */
                         if (rh_pedal_w < 32768) th = mul15(th, rh_pedal_w);   /* a half pedal: the felt lands as
@@ -2157,30 +2394,115 @@ static FR_RAM int32_t __attribute__((noinline)) rh_mode_p(rh_ms_t *s) { return r
 
 /* the pickup loop with the steal fade (the plain one's arithmetic, then the fade per sample); its own function like
  * rh_pickup, so neither moves rh_voice_sub's mode-loop registers (the felt noise is a pass of its own, O6) */
-/* the steal fade's gain at fade f (Q15, 32767 .. 0 in FADE_SAMPLES): a smoothstep, 3 f^2 - 2 f^3 (0.9.13, the audio
- * review D2: the straight ramp's corners put the cut of a loud low note into the highs, -54.7 dBFS above 2 kHz for C3
- * v127 under a v30 note, -64.0 with the smoothstep, the same 1.45 ms: no later start for the note that steals; a
- * 4-8 ms ramp would have delayed it by 3-6.5 ms) */
+/* the steal fade's gain at fade f (Q15, 32767 .. 0 in FADE_SAMPLES): a raised cosine, sin^2(pi f / 2) (2026-12-28).
+ * 0.9.13 (the audio review D2): the straight ramp's corners put the cut of a loud low note into the highs, -54.7 dBFS
+ * above 2 kHz for C3 v127 under a v30 note, -64.0 with a smoothstep over 64 samples (1.45 ms). The low / mid-register
+ * sound's low notes are 2-2.6 dB louder below 700 Hz at the cut (C2..C4 v127), and the cut of that part read -61.2
+ * (tests/py/test_steal_fade.py, limit -62): over 96 samples (2.2 ms, the note that steals starts 0.73 ms later) the
+ * raised cosine -63.6, the smoothstep -62.6, 80 samples -59.2 (a smoothstep at 64: -61.6; 4-8 ms ramps delay it by
+ * 3-6.5 ms). sin by x (pi/2 - 0.645964 x^2 + 0.0751677 x^4), 1 at x = 1: within 0.1 % */
 static inline __attribute__((always_inline)) int32_t rh_fade_g(int32_t f)
 {
-    int32_t g = (f * f) >> 15;                  /* (f <= 32767: f^2 < 2^30) */
-    return (int32_t)(((int64_t)g * (98304 - 2 * f)) >> 15);
+    int32_t x2 = (f * f) >> 15;                 /* (f <= 32767: f^2 < 2^30) */
+    int32_t p = 51472 - ((21167 * x2) >> 15) + ((((2463 * x2) >> 15) * x2) >> 15);
+    int32_t s = (int32_t)(((int64_t)f * p) >> 15);
+    return (int32_t)(((int64_t)s * s) >> 15);
 }
+/* the steal fade's gains, rh_fade_g(32767 - 341 k) for its samples k = 0 .. FADE_SAMPLES - 1 (then 0): the fade's
+ * state stays on that lattice (32767 at its start, 341 a sample, 0 at its end), so a lookup gives the same integers as
+ * the polynomial, bit for bit (the host build checks the table against rh_fade_g once: rh_fade_check). The steal
+ * storms (hil_c1_soak row 277, a 26-note burst at 14 voices) fade up to 14 voices at once: the polynomial's five
+ * multiplies a sample were core 0's time there. The two-core image reads the copy in .ramx (rh_pu_boot) */
+static const uint16_t RH_FADE_G[FADE_SAMPLES] = {
+    32766, 32750, 32720, 32672, 32610, 32526, 32426, 32311, 32178, 32030, 31866, 31687, 31486, 31275, 31047, 30802,
+    30541, 30265, 29976, 29674, 29355, 29021, 28680, 28318, 27949, 27564, 27168, 26761, 26344, 25915, 25478, 25028,
+    24570, 24102, 23629, 23146, 22656, 22158, 21654, 21145, 20631, 20112, 19591, 19065, 18535, 18005, 17471, 16938,
+    16401, 15867, 15333, 14798, 14267, 13737, 13210, 12687, 12168, 11653, 11142, 10638, 10139, 9648, 9164, 8687,
+    8219, 7758, 7308, 6867, 6436, 6016, 5607, 5209, 4823, 4450, 4090, 3742, 3408, 3088, 2782, 2491,
+    2215, 1953, 1707, 1477, 1263, 1065, 883, 718, 569, 438, 323, 226, 146, 83, 38, 10,
+};
+#define RH_FADE_STEP ((int32_t)(32768 / FADE_SAMPLES))
+_Static_assert(FADE_SAMPLES == 96u && 32767 - 95 * RH_FADE_STEP >= RH_FADE_STEP && 32767 - 96 * RH_FADE_STEP < RH_FADE_STEP,
+               "RH_FADE_G holds FADE_SAMPLES gains on the 341 lattice");
+#ifdef RH_PU_C1
+static void rh_fade_boot(void)
+{
+    uint32_t k;
+    for (k = 0; k < FADE_SAMPLES; k++) rh_fade_ram[k] = RH_FADE_G[k];
+}
+#define RH_FADE_TAB ((const uint16_t *)rh_fade_ram)
+#else
+#define RH_FADE_TAB RH_FADE_G
+#endif
+static inline __attribute__((always_inline)) uint32_t rh_fade_k(int32_t f)   /* the samples done, from the state */
+{
+    return f > 0 ? (uint32_t)(32767 - f) / (uint32_t)RH_FADE_STEP : FADE_SAMPLES;
+}
+static inline __attribute__((always_inline)) int32_t rh_fade_f(uint32_t k)   /* the state after k samples */
+{
+    return k < FADE_SAMPLES ? 32767 - (int32_t)k * RH_FADE_STEP : 0;
+}
+#ifdef DINGHY_HOST
+static void rh_fade_check(void)
+{
+    static int done;
+    uint32_t k;
+    if (done) return;
+    done = 1;
+    for (k = 0; k < FADE_SAMPLES; k++)
+        if ((int32_t)RH_FADE_G[k] != rh_fade_g(rh_fade_f(k))) {
+            fprintf(stderr, "rhodes.c: RH_FADE_G[%u] %u != rh_fade_g %d\n", k, RH_FADE_G[k], rh_fade_g(rh_fade_f(k)));
+            abort();
+        }
+}
+#endif
 static FR_RAM __attribute__((noinline)) int32_t rh_pickup_fx(rh_voice_t *v, const int32_t *T, int32_t *mix, int32_t off,
                                                       int32_t Hp, int32_t gain)
 {
-    uint32_t j;
-    for (j = 0; j < SUB; j++) {                           /* the same, with the fade */
-        int32_t H = rh_hermite_u(T, rh_x[j] + off, 1);
-        int32_t o = (int32_t)(((int64_t)(Hp - H) * gain) >> 24);
-        Hp = H;
-        if (v->fade != 32768) {
-            o = (int32_t)(((int64_t)o * rh_fade_g(v->fade)) >> 15);
-            v->fade -= (int32_t)(32768 / FADE_SAMPLES);
-            if (v->fade < 0) v->fade = 0;
-        }
-        mix[j] += o;
+    const uint16_t *G = RH_FADE_TAB;
+    uint32_t k = rh_fade_k(v->fade);                      /* (v->fade != 32768 here: the caller's test) */
+#ifdef DINGHY_HOST
+    rh_fade_check();
+#endif
+#ifdef RH_PU_C1
+    _Static_assert(sizeof rh_fade_ram / sizeof rh_fade_ram[0] == FADE_SAMPLES + SUB, "a sub-block of 0 after the fade");
+    if (1) {                                              /* (two cores: past the fade the copy's zeros, the 0 below) */
+#else
+    if (k + SUB <= FADE_SAMPLES) {                        /* the sub-block inside the fade (always: a fade starts at a
+                                                           * sub-block's start, FADE_SAMPLES a multiple of SUB) */
+#endif
+                                                          /* the loop below as rh_pickup's, two samples a turn, its
+                                                           * gains read in order, no test a sample (the same integers) */
+        const int32_t *xp = rh_x, *xe = rh_x + SUB;
+        const uint16_t *g = G + k;
+        RH_REG32(xe);
+        do {
+            int32_t H = rh_hermite_u(T, xp[0] + off, 1), o;
+            RH_REG32(gain);
+            o = (int32_t)(((int64_t)(Hp - H) * gain) >> 24);
+            mix[0] += (int32_t)(((int64_t)o * g[0]) >> 15);
+            Hp = rh_hermite_u(T, xp[1] + off, 1);
+            RH_REG32(gain);
+            o = (int32_t)(((int64_t)(H - Hp) * gain) >> 24);
+            mix[1] += (int32_t)(((int64_t)o * g[1]) >> 15);
+            xp += 2; mix += 2; g += 2;
+        } while (xp < xe);
+        v->fade = rh_fade_f(k + SUB);
+        return Hp;
     }
+#ifndef RH_PU_C1
+    /* past the fade (k == FADE_SAMPLES, the state 0: a fade starts at a sub-block's start and FADE_SAMPLES is a
+     * multiple of SUB, so k is never inside the last sub-block): every gain 0, the mix unchanged, Hp the last
+     * sample's (rh_hermite_u has no state). It was the per-sample loop with a gain test, the same integers; one
+     * hermite instead of a loop of them keeps the one-core SMK-37's .ram_text in RAMTEXT (it overflowed by 116 B,
+     * 2026-12-29) */
+#ifdef DINGHY_HOST
+    if (k != FADE_SAMPLES) { fprintf(stderr, "rhodes.c: rh_pickup_fx: fade at sample %u, off its sub-blocks\n", k); abort(); }
+#endif
+    (void)mix;
+    v->fade = 0;
+    return rh_hermite_u(T, rh_x[SUB - 1] + off, 1);
+#endif
     return Hp;
 }
 
@@ -2190,20 +2512,18 @@ static FR_RAM __attribute__((noinline)) int32_t rh_pickup_fx(rh_voice_t *v, cons
 static __attribute__((noinline)) int32_t rh_pickup_rd(rh_voice_t *v, int32_t *mix, int32_t *side, int32_t off,
                                                       int32_t Hp, int32_t gain)
 {
-    uint32_t j;
+    uint32_t j, fd = v->fade != 32768, k = fd ? rh_fade_k(v->fade) : 0u;
     int32_t pan = v->pan;
+    const uint16_t *G = RH_FADE_TAB;
     for (j = 0; j < SUB; j++) {
         int32_t H = rd_hermite(rh_x[j] + off);
         int32_t o = (int32_t)(((int64_t)(Hp - H) * gain) >> 24);   /* (the table is stored negated, as the Rhodes') */
         Hp = H;
-        if (v->fade != 32768) {
-            o = (int32_t)(((int64_t)o * rh_fade_g(v->fade)) >> 15);
-            v->fade -= (int32_t)(32768 / FADE_SAMPLES);
-            if (v->fade < 0) v->fade = 0;
-        }
+        if (fd) { o = k < FADE_SAMPLES ? (int32_t)(((int64_t)o * G[k]) >> 15) : 0; k++; }   /* (rh_pickup_fx's fade) */
         mix[j] += o;
         if (pan) side[j] += (o * pan) >> 8;
     }
+    if (fd) v->fade = rh_fade_f(k);
     return Hp;
 }
 
@@ -2220,6 +2540,9 @@ FR_RAM2 static __attribute__((noinline)) void rh_voice_sub(rh_voice_t *v, int32_
         gain = g > 0x7FFFFFFF ? 0x7FFFFFFF : (int32_t)g;
         v->atk = v->atk > 63u ? (uint16_t)(v->atk - (v->atk >> 6)) : 0u;
     }
+#ifdef RH_SWX
+    if (v->swx_n && !--v->swx_n) rh_swx_end(v);           /* the strike swing spent: V1 back on its sustain pair */
+#endif
     if (v->ramp) {                                        /* damper crossfade: E and eps together */
         int32_t f;
         v->ramp--;
@@ -2653,7 +2976,7 @@ static __attribute__((noinline)) void rh_render(int32_t *mono_out, uint32_t n)  
         rh_voice_t *v = &rv[i];
         for (sb = 0; sb < n && v->alive; sb += SUB)
             FR_FAR2(rh_voice_sub)(v, rh_mono + sb, rh_side + sb);
-        if (v->alive && v->life && --v->life == 0 && v->fade == 32768) v->fade = 32767;   /* its end: the 1.5 ms fade */
+        if (v->alive && v->life && --v->life == 0 && v->fade == 32768) v->fade = 32767;   /* its end: the 2.2 ms fade */
     }
     if (rh_kn_tab || rh_pn_n) FR_FAR(rh_noise)(rh_mono, n);
     if (idle) {                                           /* silent: no voice in this block and the filters' state
@@ -2754,7 +3077,9 @@ static void rh_begin(uint32_t n)
         if (!v->alive || !v->felt_n) continue;
         if (v->fade != 32768) {                 /* the steal fade ends it (rh_pickup_fx) after the sub-block where the
                                                  * fade reaches 0: no felt after that */
-            uint32_t s = ((uint32_t)(v->fade > 0 ? v->fade : 0) + (32768u / FADE_SAMPLES) - 1u) / (32768u / FADE_SAMPLES);
+            uint32_t s = (uint32_t)(v->fade > 0 ? v->fade : 0) / (32768u / FADE_SAMPLES);   /* (the samples left:
+                                                 * rh_pickup_fx ends it below one step) */
+            if (!s && v->fade > 0) s = 1u;
             uint32_t d = s ? ((s - 1u) / SUB + 1u) * SUB : SUB;
             if (d < ns) ns = d;
         }

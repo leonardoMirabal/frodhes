@@ -208,7 +208,7 @@ The classic window takes one finger at a time.
 | **Two-finger drag up or down** | Turns the knob, switch or menu under your fingers a step at a time; on the preset list, turns its pages |
 | **Tap** a switch, a menu, a tab or a button | As on the desktop: a menu opens its list, a tab shows its section |
 | **Tap an effect's lamp** on its tab | Switches that effect on or off |
-| **The keys** at the bottom of the window | Play one note at a time (lower on the key is louder). The keyboard strip of the app plays chords |
+| **The keys** at the bottom of the window | Play one note at a time, each at velocity 100 (MIDI notes keep their own velocity). The keyboard strip of the app plays chords |
 | **OCT −** / **OCT +** beside the keys | Move the window's keys down or up an octave |
 
 ## The pages

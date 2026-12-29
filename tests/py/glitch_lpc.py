@@ -28,6 +28,28 @@ def events(x, fs):
         w = s[max(0,i-60):i+60] > THR/2
         if w.sum() <= W: ev.append(i)
     return np.array(ev, dtype=int)
+def resid_int(x, fs):
+    """the two-sided residual (AR interpolation): each 20 ms frame's forward residual through the time-reversed
+    predictor, over sum(a^2). A defect of one or two samples (a repeat, a dropped sample) shows at full size, the
+    wave's own unpredictable part sqrt(sum a^2) smaller: on a rich, strongly predictable tone (the M1 C4, its LPC
+    gain high) the forward residual hid the small ones (type_scan's self-test, 2026-12-28)"""
+    N = int(fs*0.02); e = np.zeros_like(x)
+    for s in range(2*P, len(x)-N-P, N):
+        seg = x[s-2*P:s+N+P]; a = lpc(seg*np.hanning(len(seg)), P)
+        b = np.convolve(np.convolve(seg, a, 'valid'), a[::-1], 'valid')/(a @ a)
+        e[s:s+N] = b[P:P+N]
+    return e
+def events_int(x, fs, w=2*W):
+    """events() on the interpolation residual; its excess spreads over the predictor's autocorrelation (+-P), so a
+    glitch is confined to w samples (2 W)"""
+    e = np.abs(resid_int(x, fs)); k = int(fs*0.004); nb = len(e)//k
+    bm = np.median(e[:nb*k].reshape(nb, k), 1); bm = np.maximum(np.maximum(bm, np.roll(bm, 1)), np.roll(bm, -1))
+    lvl = np.concatenate([np.repeat(bm, k), np.full(len(e)-nb*k, bm[-1])])*1.4826 + 1.0
+    s = e/lvl; cand = np.where(s > THR)[0]; ev = []
+    for i in cand:
+        if ev and i-ev[-1] < int(fs*0.003): continue
+        if (s[max(0,i-60):i+60] > THR/2).sum() <= w: ev.append(i)
+    return np.array(ev, dtype=int)
 def load(p):
     w = wave.open(p); fs = w.getframerate(); ch = w.getnchannels(); n = w.getnframes()
     return np.frombuffer(w.readframes(n), dtype=np.int16).reshape(-1, ch).astype(float), fs

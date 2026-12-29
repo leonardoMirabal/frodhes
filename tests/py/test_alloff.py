@@ -2,14 +2,14 @@
 """All notes off (CC 120 / 123) against the voice allocator, the minimal cases of three fuzz seeds (test_fuzz.py,
 2026-10-18; they failed at 8 voices as well):
 
-  - a note struck on full voices waits for a steal's 1.5 ms fade (pend); an all-off in that window let go of every
+  - a note struck on full voices waits for a steal's 2.2 ms fade (pend); an all-off in that window let go of every
     sounding voice but not the waiting note, which then started held for good: no note-off ever comes for it (the
     all-off sends one EV_ALL_OFF instead of the note-offs). Seeds vibes 780 (bars.c) and rhodes 513 (rhodes.c):
     the waiting note now starts let go and damped.
   - the Rhodes: a low key's tone-bar mode (V2) hardly feels the felt (damped T60 about 50 s, x3.9 at RELEASE 127), so
     after an all-off the voice kept a 1-4 LSB hum and its slot for its whole life (up to ~40 s; rh_quiet() false,
     the flash saves waiting). Seed rhodes 628 (rhodes.c): an all-off caps a voice's life at 8 s, and a voice's
-    life ends through the 1.5 ms fade.
+    life ends through the 2.2 ms fade.
 
 The voice count is each engine's own (hostrun.voices: rhodes.c RH_VOICES 10 / BAR_VOICES 10, or HOST_DEFS)."""
 import os

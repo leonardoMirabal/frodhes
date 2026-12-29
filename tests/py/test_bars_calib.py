@@ -97,8 +97,10 @@ def st77_makeup(n, v):
 # VIBES minus the Rhodes, single notes at v100, K-weighted over 0..1 s, per key region (golden models, the Rhodes x
 # its drive make-up; the firmware's own chord / register measure: docs/MANUAL.md, VIBES).
 CHORD_DB = 2.5                                     # the A3-E4-A4 chord at v100 (measured 2.2)
-REGION_LU = {(21, 40): 2.5, (41, 52): 2.5, (53, 59): 2.5, (60, 71): 2.5, (72, 83): 2.5, (84, 89): 2.5,
-             (90, 99): 2.5, (100, 108): 0.8}      # (measured 2.5, 2.8, 2.7, 2.5, 2.2, 2.5, 2.8, 0.8)
+REGION_LU = {(21, 40): 2.5, (41, 52): 3.5, (53, 59): 2.5, (60, 71): 2.5, (72, 83): 2.5, (84, 89): 2.5,
+             (90, 99): 2.5, (100, 108): 0.8}      # (measured 2.7, 3.46, 2.6, 2.5, 2.4, 2.6, 2.85, 0.8)
+# (41, 52): re-measured 2026-12-28 for the low/mid-register sound (user-approved); was 2.5 (1.0.1 measured 2.76),
+# measured 3.46: the golden ST77 does not carry the swung keys' host calibration (RH_TYPE_FGK), so it reads ~1 LU low
 
 
 def test_level_matched_to_st77():

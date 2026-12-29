@@ -205,11 +205,21 @@ def band_share(x, lo, hi, n=441):
 def test_phaser_speed_card_matches_the_sound():
     """the PHASER SPEED card shows the rate the sweep really runs at: fx.c runs the phaser (and the chorus, the same
     code path: FX_LFO_INC >> 1) at half the LFO table's rate, so the card (F_HZH) shows half; one triangle sweep,
-    up and down, per cycle moves the notches once"""
+    up and down, per cycle moves the notches once.
+    The probe (2026-12-28): C3..C5 v100 under the pedal, the band share with the phaser on less the same render with it
+    off. The chord was C2..C5, read with the phaser on alone: the low register's swung bass (D2b) beats slowly on its
+    own, and its band share alone (the phaser off) correlated at the table's period (v64: 0.44, so the card's 0.12
+    against the table's 0.31 inverted the proof; 1.0.1's source alone 0.35 there too, its phaser on top of it 0.34 /
+    0.06). The phaser's code is unchanged; the source's share is now taken out, and the bass, whose beats are what
+    the share read, is out of the chord. On 1.0.1 the new probe reads 0.64 / -0.23 (v40), 0.69 / -0.27, 0.52 / -0.25;
+    here 0.42 / -0.07, 0.68 / -0.11, 0.44 / -0.13. It still fails a phaser at the table's rate (>> 0: v40 0.41 /
+    0.45, v90 0.37 / 0.27) and at a quarter of it (>> 2: v40 -0.07 / 0.19)"""
     for v in (40, 64, 90):
-        chord = [(100, n, 100, 5800) for n in (36, 43, 48, 55, 60, 64, 67, 72)]
-        L, _ = run(f"phrate{v}", [(81, 0), (91, 0), (64, 127), (85, 127), (13, 127), (16, 0), (14, v)], chord, 6000)
-        sh, fps = band_share(seg(L, 0.5, 5.9), 300, 3000), FS / 441
+        chord = [(100, n, 100, 5800) for n in (48, 55, 60, 64, 67, 72)]
+        cc = [(81, 0), (91, 0), (64, 127), (13, 127), (16, 0), (14, v)]
+        on, _ = run(f"phrate{v}", cc + [(85, 127)], chord, 6000)
+        off, _ = run(f"phrate{v}-off", cc + [(85, 0)], chord, 6000)
+        sh, fps = band_share(seg(on, 0.5, 5.9), 300, 3000) - band_share(seg(off, 0.5, 5.9), 300, 3000), FS / 441
         corr = lambda hz: np.corrcoef(sh[:-int(round(fps / hz))], sh[int(round(fps / hz)):])[0, 1]
         shown, table = lfo_rate_shown(v, half=True), lfo_rate_shown(v, half=False)
         # the sweep repeats at the rate the card shows; at the table's rate (half its period) it is a time-reversed
@@ -240,14 +250,22 @@ def test_tremolo_shape_is_a_rounded_square():
 
 
 def _trem_gain_db(tag, shape, depth=127, rate=60, extra=()):
-    """the AM tremolo's gain (dB, 64-sample frames, smoothed) on a held chord against the same chord dry"""
+    """the AM tremolo's gain (dB, 64-sample frames, smoothed) on a held chord against the same chord dry. Per frame the
+    least-squares gain from the dry to the tremolo's (sum L ref / sum ref^2), 2026-12-28. Until then the ratio of the
+    frames' RMS: where the gain moves steeply within a frame (SHAPE 64's squared edges), that is the root of the mean
+    square gain, weighted by where the chord's energy falls in the frame (a 64-sample frame is a fifth of C3's cycle):
+    +1.8 dB (sd 0.9) over the least-squares gain at -45..-30 dB, where the edges are read. On the low / mid-register
+    sound SHAPE 64's fall share moved with the frame size (0.478 / 0.500 / 0.489 at 64 / 128 / 256 samples). The
+    least-squares gain is the energy-weighted mean gain: SHAPE 64 0.494, 65 0.495, 127 0.649, 0 0.500; a known warped
+    gain on the dry chord (0.45 / 0.50 / 0.55) reads 0.451 / 0.500 / 0.549"""
     pre = [(81, 0), (91, 0)]
     chord = [(200, n, 100, 3800) for n in (48, 55, 60, 64, 67, 72)]
     ref = mono(*run("amp-ref", pre, chord, 4000))
     L = mono(*run(tag, pre + [(17, 64), (21, 127), (18, depth), (19, rate), (22, shape)] + list(extra), chord, 4000))
     n = 64
-    e = lambda x: np.sqrt(np.mean(x[:len(x) // n * n].reshape(-1, n) ** 2, axis=1))
-    g = 20 * np.log10(e(seg(L, 0.6, 3.6)) / (e(seg(ref, 0.6, 3.6)) + 1e-9) + 1e-6)
+    fr = lambda x: x[:len(x) // n * n].reshape(-1, n)
+    a, b = fr(seg(L, 0.6, 3.6)), fr(seg(ref, 0.6, 3.6))
+    g = 20 * np.log10(np.abs((a * b).sum(axis=1)) / ((b * b).sum(axis=1) + 1e-9) + 1e-6)
     return np.convolve(g, np.ones(9) / 9, "valid"), L, ref
 
 

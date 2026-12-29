@@ -13,7 +13,8 @@ limit. The big grids (make release-diff, the long make pytest) are the net befor
             no clamp, the level at 0 equal to the bypass, no added non-linearity. One line per effect
   bypass    tests/py/test_bypass_level.py: FX off keeps the compressor; FX off = FX on at MIX 0 (level and width)
   level     the absolute output: every TYPE (dry_dist's TYPE base) and each factory preset by name, a v127 chord and a
-            v127 note, critical-band loudness within 1.5 dB of 0.9.11's (RMS shown) and the peak at most 0.9.11's + 1 dB (USB's digital scale = the jack's at MASTER full: the
+            v127 note, critical-band loudness within 1.5 dB of 0.9.11's (the electric piano cases: LUFS within 1.5 dB
+            of the build before the low-register study, cb reported; RMS shown) and the peak at most 0.9.11's + 1 dB (USB's digital scale = the jack's at MASTER full: the
             headphones' headroom). tests/baselines/quick_level_0911.json
   midi      MIDI velocity reaches the engine untouched: the same MIDI notes (v1 / 40 / 96 / 127) render byte for byte
             the same at every TOUCH (LIGHT MEDIUM HEAVY FIXED) and KEY VEL (1 96 127), and the setting did change
@@ -34,6 +35,9 @@ The Move (K27; its HQ host build, MOVE_DEFS + HQ_DEFAULT=1: the plugin as it loa
   tools/quick.py --save-level --fm1 BIN                          the level baseline (ONLY on the last release's build)
   tools/quick.py --save-level --hq BIN                           the Move's level baseline (the last release's Move
                                                                  build: tools/dry_dist.py --build-hq OUT --src TREE)
+  tools/quick.py --save-level-lufs REV --fm1 BIN --hq BIN --tree TREE
+                                                                 the electric piano cases' LUFS reference (LEVEL_LUFS:
+                                                                 the build before the low-register study, REV)
   tools/quick.py --save-new-level --fm1 BIN --hq BIN             the presets 0.9.11 did not have: their own reference,
                                                                  on the build they came with (tests/baselines/
                                                                  quick_level_new*.json; none since 0.9.11)
@@ -167,6 +171,13 @@ LEVEL_TYPES = (("TYPE-ST77", 80, 0), ("TYPE-SUIT", 80, 32), ("TYPE-FELT", 80, 64
                ("TYPE-VIBES", 79, 0), ("TYPE-MARIMBA", 79, 127))
 LEVEL_NEW = os.path.join(ROOT, "tests", "baselines", "quick_level_new.json")
 LEVEL_NEW_HQ = os.path.join(ROOT, "tests", "baselines", "quick_level_new_hq.json")
+# (2026-12-27, the owner: "LUFS rules" on the low register.) The electric piano cases' note (key 45) and chord (48 55 60
+# 64) reach the swung bass keys (21-54: the low-register study, docs/model/data/params.json swing_db_points), whose
+# loudness the study matched in LUFS. Their level is judged in LUFS (ITU-R BS.1770 K-weighted, tools/bar_measure.lufs)
+# within +-LVL_TOL of the build before the study (quick_level_lufs*.json, measured_on); the critical-band number stays
+# in the line as a report-only column. The bar cases (VIBES, MARIMBA and their presets) keep cb against 0.9.11.
+LEVEL_LUFS = os.path.join(ROOT, "tests", "baselines", "quick_level_lufs.json")
+LEVEL_LUFS_HQ = os.path.join(ROOT, "tests", "baselines", "quick_level_lufs_hq.json")
 
 
 def preset_names(tree=ROOT):
@@ -186,6 +197,7 @@ def level_cases(tree=ROOT):
 
 
 def level_one(binary, name, setup, bars, sub="level"):
+    import bar_measure as bm
     import cb_loud
     import release_diff as rd
     chord, note = ((65, 69, 72, 77), 69) if bars else ((48, 55, 60, 64), 45)
@@ -196,8 +208,11 @@ def level_one(binary, name, setup, bars, sub="level"):
     lv = lambda s: float(10 * np.log10(np.mean(np.square(s / 32768.0)) + 1e-20))
     pk = lambda s: float(20 * np.log10(np.abs(s).max() / 32768.0 + 1e-12))
     bd = lambda s: [float(v) for v in cb_loud.bands(s.mean(1) / 32768.0)]
-    return {"chord": {"level": lv(seg(1.0, 1.8)), "peak": pk(seg(1.0, 3.4)), "bands": bd(seg(1.0, 1.8))},
-            "note": {"level": lv(seg(3.5, 4.3)), "peak": pk(seg(3.5, 5.9)), "bands": bd(seg(3.5, 4.3))}}
+    lu = lambda s: float(bm.lufs(s))
+    return {"chord": {"level": lv(seg(1.0, 1.8)), "peak": pk(seg(1.0, 3.4)), "bands": bd(seg(1.0, 1.8)),
+                      "lufs": lu(seg(1.0, 1.8))},
+            "note": {"level": lv(seg(3.5, 4.3)), "peak": pk(seg(3.5, 5.9)), "bands": bd(seg(3.5, 4.3)),
+                     "lufs": lu(seg(3.5, 4.3))}}
 
 
 def level_all(binary, sub="level", tree=ROOT, only=None):
@@ -220,6 +235,8 @@ def check_level(b, key="fm1", area="level"):
         base_new = json.load(open(LEVEL_NEW_HQ if key == "hq" else LEVEL_NEW))["cases"]
     except OSError:
         base_new = {}
+    lufs_base = json.load(open(LEVEL_LUFS_HQ if key == "hq" else LEVEL_LUFS))["cases"]
+    bars = {c[0] for c in level_cases(b.get("tree", ROOT)) if c[2]}
     got = level_all(b[key], area)
     # a level difference listed in tests/expected_changes.yaml ("quick-level/<fm1|hq>/<case>/<chord|note>", metric
     # "level", min / max: the move against 0.9.11 in dB, critical-band) passes; its reason says why
@@ -232,22 +249,32 @@ def check_level(b, key="fm1", area="level"):
                            "(tools/quick.py --save-new-level on the build it came with)"))
             continue
         bad, worst = [], None
+        by_lufs = name not in bars                   # (LEVEL_LUFS: the electric piano cases judge LUFS, cb reported)
+        if by_lufs and name not in lufs_base:
+            out.append(row(False, area, name, "no LUFS reference (tools/quick.py --save-level-lufs on the build "
+                           "before the low-register study)"))
+            continue
         for s, m in segs.items():
             br = ref[name][s]
             if "bands" not in br:
                 bad.append(f"{s}: the reference has no critical bands (re-save it on the last release's build)")
                 continue
-            dl, dp, dr = cb_db(m["bands"], br["bands"]), m["peak"] - br["peak"], m["level"] - br["level"]
+            dc, dp, dr = cb_db(m["bands"], br["bands"]), m["peak"] - br["peak"], m["level"] - br["level"]
+            dl = m["lufs"] - lufs_base[name][s]["lufs"] if by_lufs else dc
+            unit = "LUFS" if by_lufs else "cb"
             ok = any(fnmatch.fnmatch(f"quick-level/{key}/{name}/{s}", e["match"]) and "level" in str(e.get("metric", "")).split()
                      and e.get("min", -99) <= dl <= e.get("max", 99) and str(e.get("reason", "")).strip() for e in listed)
             if abs(dl) > LVL_TOL and not ok:
-                bad.append(f"{s} cb {dl:+.1f} dB")
+                bad.append(f"{s} {unit} {dl:+.1f} dB" + (f" (cb {dc:+.1f}, report only)" if by_lufs else ""))
             if m["peak"] > PEAK_CEIL:                # (the limiter-idle margin, not 0.9.11's peak: THRESHOLD below)
                 bad.append(f"{s} peak {m['peak']:.1f} dBFS ({dp:+.1f} re 0.9.11; limiter-idle ceiling {PEAK_CEIL})")
             if worst is None or abs(dl) > abs(worst[1]):
-                worst = (s, dl, m["peak"], dp, dr)
+                worst = (s, dl, m["peak"], dp, dr, unit, dc)
         tag = " (new: its own reference)" if new else ""
-        out.append(row(not bad, area, name, (f"{worst[0]} cb {worst[1]:+.1f} dB (limit +-{LVL_TOL}; RMS {worst[4]:+.1f}), "
+        ref_txt = lambda w: (f"{w[0]} LUFS {w[1]:+.1f} dB re the pre-study build (limit +-{LVL_TOL}; cb {w[6]:+.1f} re "
+                             f"0.9.11, report only; RMS {w[4]:+.1f})" if w[5] == "LUFS" else
+                             f"{w[0]} cb {w[1]:+.1f} dB (limit +-{LVL_TOL}; RMS {w[4]:+.1f})")
+        out.append(row(not bad, area, name, (f"{ref_txt(worst)}, "
                        f"peak {worst[2]:.1f} dBFS ({worst[3]:+.1f} re 0.9.11, ceiling {PEAK_CEIL})" if not bad else "; ".join(bad)) + tag))
     return out
 
@@ -373,9 +400,22 @@ def main():
     ap.add_argument("--tree", help="with --fm1/--hq of another tree: that tree (test_bypass_level compiles from it)")
     ap.add_argument("--save-level", action="store_true")
     ap.add_argument("--save-new-level", action="store_true")
+    ap.add_argument("--save-level-lufs", metavar="REV", help="LEVEL_LUFS from --fm1 / --hq built at REV (the build "
+                    "before the low-register study) and --tree, that tree")
     a = ap.parse_args()
     t0 = time.time()
     os.makedirs(OUT, exist_ok=True)
+    if a.save_level_lufs:                               # (LEVEL_LUFS: only the LUFS of each case and segment)
+        if not (a.fm1 or a.hq) or not a.tree:
+            raise SystemExit("--save-level-lufs REV --fm1 BIN | --hq BIN --tree TREE")
+        for binary, base, sub in ((a.fm1, LEVEL_LUFS, "level"), (a.hq, LEVEL_LUFS_HQ, "move-lvl")):
+            if binary:
+                got = level_all(os.path.abspath(binary), sub, os.path.abspath(a.tree))
+                cases = {n: {s: {"lufs": round(m["lufs"], 3)} for s, m in segs.items()}
+                         for n, segs in got.items() if n not in {c[0] for c in level_cases(a.tree) if c[2]}}
+                json.dump({"measured_on": a.save_level_lufs, "cases": cases}, open(base, "w"), indent=1, sort_keys=True)
+                print(base)
+        return 0
     if a.save_level or a.save_new_level:
         if not a.fm1 and not a.hq:
             raise SystemExit("--save-level / --save-new-level --fm1 BIN | --hq BIN")

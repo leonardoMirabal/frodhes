@@ -1,0 +1,189 @@
+{
+ "cases": {
+  "70S PHASER": {
+   "chord": {
+    "lufs": -16.568
+   },
+   "note": {
+    "lufs": -19.064
+   }
+  },
+  "BALLAD": {
+   "chord": {
+    "lufs": -13.927
+   },
+   "note": {
+    "lufs": -17.76
+   }
+  },
+  "BELL DYNO": {
+   "chord": {
+    "lufs": -17.528
+   },
+   "note": {
+    "lufs": -21.899
+   }
+  },
+  "DREAM": {
+   "chord": {
+    "lufs": -16.102
+   },
+   "note": {
+    "lufs": -22.714
+   }
+  },
+  "EARLY FELT": {
+   "chord": {
+    "lufs": -16.434
+   },
+   "note": {
+    "lufs": -20.926
+   }
+  },
+  "FUNK WAH": {
+   "chord": {
+    "lufs": -19.724
+   },
+   "note": {
+    "lufs": -24.248
+   }
+  },
+  "LUSH CHO": {
+   "chord": {
+    "lufs": -16.9
+   },
+   "note": {
+    "lufs": -20.993
+   }
+  },
+  "PUNCH 77": {
+   "chord": {
+    "lufs": -16.643
+   },
+   "note": {
+    "lufs": -21.177
+   }
+  },
+  "REED GROWL": {
+   "chord": {
+    "lufs": -16.45
+   },
+   "note": {
+    "lufs": -22.578
+   }
+  },
+  "REED SOFT": {
+   "chord": {
+    "lufs": -14.166
+   },
+   "note": {
+    "lufs": -19.927
+   }
+  },
+  "REED TREM": {
+   "chord": {
+    "lufs": -15.166
+   },
+   "note": {
+    "lufs": -21.16
+   }
+  },
+  "RESO SWEEP": {
+   "chord": {
+    "lufs": -22.975
+   },
+   "note": {
+    "lufs": -26.743
+   }
+  },
+  "STAGE 77": {
+   "chord": {
+    "lufs": -16.437
+   },
+   "note": {
+    "lufs": -19.27
+   }
+  },
+  "SUIT TREM": {
+   "chord": {
+    "lufs": -16.88
+   },
+   "note": {
+    "lufs": -21.921
+   }
+  },
+  "SUITCASE": {
+   "chord": {
+    "lufs": -15.573
+   },
+   "note": {
+    "lufs": -21.388
+   }
+  },
+  "TAPE ECHO": {
+   "chord": {
+    "lufs": -16.459
+   },
+   "note": {
+    "lufs": -19.852
+   }
+  },
+  "TYPE-DYNO": {
+   "chord": {
+    "lufs": -17.67
+   },
+   "note": {
+    "lufs": -21.813
+   }
+  },
+  "TYPE-FELT": {
+   "chord": {
+    "lufs": -17.495
+   },
+   "note": {
+    "lufs": -20.516
+   }
+  },
+  "TYPE-ST77": {
+   "chord": {
+    "lufs": -17.503
+   },
+   "note": {
+    "lufs": -20.172
+   }
+  },
+  "TYPE-SUIT": {
+   "chord": {
+    "lufs": -17.182
+   },
+   "note": {
+    "lufs": -20.534
+   }
+  },
+  "WARM 77": {
+   "chord": {
+    "lufs": -14.397
+   },
+   "note": {
+    "lufs": -18.506
+   }
+  },
+  "WARM DRIVE": {
+   "chord": {
+    "lufs": -16.922
+   },
+   "note": {
+    "lufs": -22.02
+   }
+  },
+  "WHURLI": {
+   "chord": {
+    "lufs": -15.946
+   },
+   "note": {
+    "lufs": -21.267
+   }
+  }
+ },
+ "measured_on": "eb8d93d3"
+}

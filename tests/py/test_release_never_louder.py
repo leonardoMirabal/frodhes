@@ -226,3 +226,14 @@ def test_windowing_catches_restrike_tail():
     n0 = FS
     assert not _fails(check_at(c4, 1000, 600, 60))
     assert _fails(check_at(_tone(c4, n0, 261.63, 20, 0.150, 0.0), 1000, 600, 60))
+
+
+def test_swung_knock_threshold_is_noise_48():
+    """rhodes.c RH_KU_DEF (the swung keys' knock is cut above it, RH_KNQ) is the default NOISE's key-up knock,
+    KN_KEYUP[48]: NOISE 48 and below keep their knock on every key"""
+    import re
+    root = os.path.join(os.path.dirname(__file__), "..", "..")
+    tab = open(os.path.join(root, "firmware", "gen", "fx_tables.h")).read()
+    ku = [int(v) for v in re.search(r"KN_KEYUP\[128\] = \{([^}]*)\}", tab).group(1).split(",")]
+    src = open(os.path.join(root, "firmware", "src", "rhodes.c")).read()
+    assert int(re.search(r"#define RH_KU_DEF (\d+)u", src).group(1)) == ku[48]

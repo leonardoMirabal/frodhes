@@ -542,7 +542,9 @@ static int save_key(frp_gui_t *g, int key)
     return 1;                                        /* (every key goes to the field while it is open) */
 }
 
-static int vel_at(float y) { return clampi(40 + (int)((y - 504.f) / 80.f * 100.f), 1, 127); }
+/* the window's keys play one velocity: a key this small cannot tell loud from soft by where it is struck (the
+ * black keys, struck in their middle, played some 30 softer). MIDI in keeps its own velocity and curve */
+#define KEY_VEL 100
 static void button(frp_gui_t *g, int id)
 {
     frui_model *m = &g->m;
@@ -741,7 +743,7 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
         case FRW_KEYS: {
             int k = frui_key_at(frui_kb_lo(m->kb_oct), x, y);
             if (k < 0) return;
-            note(g, k, vel_at(y));
+            note(g, k, KEY_VEL);
             g->drag = DR_KEYS; g->drag_note = k;
             return;
         }
@@ -773,7 +775,7 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
             int k = frui_key_at(frui_kb_lo(m->kb_oct), x, y);
             if (k != g->drag_note) {
                 note(g, g->drag_note, 0);
-                if (k >= 0) note(g, k, vel_at(y));
+                if (k >= 0) note(g, k, KEY_VEL);
                 g->drag_note = k;
             }
         } else if (g->drag == DR_FADER) {

@@ -55,15 +55,15 @@ def test_apart_of_spread(d, spread, ok):
 
 # ---- the host build, played as the suites play the FM-1
 def test_fx_all_on_the_host_passes():
-    """every fx_all setting within its limit; 'drive 127' at its FXALL_EXPECT value, 'phaser 32' at 0 +- 1 (0.9.5 read
-    -2.5: the phaser's level drop, fixed in 0.9.6), 'phaser 127 fb127' at 0 +- 2 (no width target)"""
+    """every fx_all setting within its limit; 'drive 127' at its FXALL_EXPECT value, 'phaser 32' at its FXALL_EXPECT value (0 +- 1
+    until 2026-12-29; 0.9.5 read -2.5: the phaser's level drop, fixed in 0.9.6; re-measured 2026-12-29: the fx_all
+    chord changed in 6d6bf2bb, v1.0.1 -1.07 on it), 'phaser 127 fb127' at its FXALL_EXPECT value (was 0 +- 2; re-measured
+    2026-12-29: the fx_all chord changed in 6d6bf2bb, v1.0.1 -1.77 on it, PH_T peak trim by design)"""
     r, rep = h.HostRig(1), {}
     ok, msg = h.fx_all(r, rep)
     rows = {q["name"]: q["usb_lu"] for q in rep["fx_all"]["rows"]}
     for name, (target, tol) in h.FXALL_EXPECT.items():
         assert abs(rows[name] - target) <= tol, (name, rows[name])
-    assert abs(rows["phaser 127 fb127"]) <= 2.0
-    assert abs(rows["phaser 32"]) <= 1.0, rows["phaser 32"]
     assert ok and "out of tolerance: none" in msg, msg
 
 
@@ -271,12 +271,13 @@ def test_predelay_and_delay_mix_rows(monkeypatch, suite):
 
 
 def test_effects_reverb_127_is_the_hall_alone():
-    """E2: REV 127 is the reverb alone; 'the direct sound' is the hall's early part, -8.1 LU (target -8.1 +- 3)"""
+    """E2: REV 127 is the reverb alone; 'the direct sound' is the hall's early part, -7.3 LU (-8.1 until 2026-12-29: re-measured on the
+    low / mid-register Rhodes and HALL's no-clamp lines, hil_scan.py effects)"""
     r, rep = h.HostRig(1), {}
     ok, msg = h.effects(r, rep)
     row = [q for q in rep["effects"]["rows"] if q["name"] == "reverb 127"][0]
     assert ok, msg
-    assert abs(row["delta_lu"] + 8.1) <= 0.5 and row["lr_corr"] < 0.3, row
+    assert abs(row["delta_lu"] + 7.3) <= 0.5 and row["lr_corr"] < 0.3, row
 
 
 class _GapRig(h.HostRig):
@@ -418,11 +419,12 @@ def test_effects_reverb_rows_fail_a_reverb_3db_quiet():
 
 
 def test_effects_reverb_rows_on_the_chords_mean():
-    """the reverb rows on the host: their mean of CHORDS_13 at the targets (reverb 127 -8.1, INF -14.3, +-1.5), each
+    """the reverb rows on the host: their mean of CHORDS_13 at the targets (reverb 127 -7.3, INF -13.1, +-1.5;
+    -8.1 / -14.3 until 2026-12-29, re-measured: hil_scan.py effects), each
     chord reported"""
     r, rep = h.HostRig(1), {}
     ok, msg = h.effects(r, rep)
     assert ok, msg
     rows = {q["name"]: q for q in rep["effects"]["rows"]}
-    for n, t in (("reverb 127", -8.1), ("reverb INF 127", -14.3)):
+    for n, t in (("reverb 127", -7.3), ("reverb INF 127", -13.1)):
         assert len(rows[n]["chord_lu"]) == 13 and abs(rows[n]["delta_lu"] - t) <= 1.0, rows[n]

@@ -38,7 +38,8 @@ def sweep_zipper(name, binary):
     off = cs.render(cs.script(c, off=True), binary)
     st = [cs.render(cs.script(c, value=v), binary) for v in c.statics]
     sw = cs.render(cs.script(c, sweep=True), binary)
-    return cs.zipper_ratio(sw, st), cs.zipper_ratio(sw - off, [s - off for s in st])
+    sp = cs.varispeed_of(sw - off, [s - off for s in st]) if c.varispeed else None   # (as cs.measure)
+    return cs.zipper_ratio(sw, st, sp), cs.zipper_ratio(sw - off, [s - off for s in st], sp)
 
 
 def test_comp_makeup_glides(binary):
@@ -48,7 +49,9 @@ def test_comp_makeup_glides(binary):
 
 
 def test_tape_time_heads_follow_the_motor(binary):
-    """TAPE TIME swept: the head bump and the high-frequency loss move with the motor's speed (2.53x before)"""
+    """TAPE TIME swept: the head bump and the high-frequency loss move with the motor's speed (2.53x before). Since
+    2026-12-28 against statics pitched with the echoes' read speed (sweep_zipper): the filters stepped at once (0.9.9's
+    law, on this sound) read 2.76 / 2.95, the motor's 1.88 / 1.55"""
     z, zw = sweep_zipper("delay TAPE TIME", binary)
     assert z <= 2.0, z
     assert zw <= 2.3, zw          # (the echoes' own varispeed: 1.63x the pitch at the sweep's end, r^2 ~ 2.6 in d2)

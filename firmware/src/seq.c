@@ -39,10 +39,14 @@ static uint16_t sq_L;                               /* (the loop length seq_poll
                                                      * Start / Continue's first position (only from there on) */
 static struct { uint8_t note; uint16_t off; } sq_act[SQ_MAXACT];
 static uint32_t sq_nact;
-static uint16_t rec_start[128];
-static uint32_t rec_pass[128];                      /* the pass a recorded note started on (sq_pass): its length over
+#ifndef SQ_REC_SEC
+#define SQ_REC_SEC                              /* (the SMK-37's two-core build, frodhes.c: .ramx) */
+#endif
+static uint16_t rec_start[128] SQ_REC_SEC;
+static uint32_t rec_pass[128] SQ_REC_SEC;           /* the pass a recorded note started on (sq_pass): its length over
                                                      * the loop's end and past a whole loop (issue #34) */
-static uint8_t rec_vel[128], live_held[128], rec_sus[128];   /* rec_sus: let go under the sustain, still recording */
+static uint8_t rec_vel[128] SQ_REC_SEC, rec_sus[128] SQ_REC_SEC;   /* rec_sus: let go under the sustain, still recording */
+static uint8_t live_held[128];
 static uint8_t sq_dirty, sq_roll_dirty, sq_btn_down;
 static int32_t sq_cur = -1;                              /* the page's cursor, in 16ths (ui.c moves it) */
 static uint32_t sq_cur_t;

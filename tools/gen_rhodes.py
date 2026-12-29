@@ -12,7 +12,8 @@ tables per gap family from the closed-form flux (pickup). The float spec (rhodes
 
 Inputs: docs/model/data/params.json (priors until the reference fit), docs/model/data/tine_lengths.csv.
 The tine FE results come from docs/model/data/rhodes_pins.json (tools/rhodes_pins.py: the same header on every
-machine); --repin recomputes them here after a model change.
+machine), the pickup drive's bisected excursions from docs/model/data/rhodes_drive_pins.json (pickup_drive);
+--repin recomputes both here after a model change (--repin-drive: the drive's alone).
 """
 import hashlib
 import json
@@ -153,6 +154,9 @@ def strike_m(p, n):
 
 
 PINS = None                 # {midi: FE results} from docs/model/data/rhodes_pins.json (build(); rhodes_pins.py)
+DRIVE_PINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "model", "data",
+                               "rhodes_drive_pins.json")
+REPIN_DRIVE = False         # build(repin=True): pickup_drive writes this machine's bisection into DRIVE_PINS_PATH
 
 
 def fe_key(p, n, L):
@@ -473,6 +477,38 @@ def h1_sat_curve(L, d64, w):
     return T - T[i127]
 
 
+def drive_pins(mdb, step, midis, anchors):
+    """the pickup drive's bisected excursions (dB per key and anchor) as solved on the reference Mac
+    (docs/model/data/rhodes_drive_pins.json). Where a key's target is the physical swing itself (bark_physical with
+    no offset at that key) the answer is 0 dB and the bisection, comparing two measures equal to the last bits, ends
+    on float noise inside its final bracket (-3e-8 or -1.5e-7 dB); the integer rounding downstream turned that noise
+    into different header words on Linux (key 31, 2026-12-29). Each job takes the pinned value when it lies within 4
+    of its final brackets of this machine's own result (the same solution to the solver's accuracy), else this
+    machine's (a model change: --repin). --repin writes this machine's results."""
+    key = ["%d/%d" % (m, a) for m, a in zip(midis, anchors)]
+    if REPIN_DRIVE:
+        txt = "{\n" + ",\n".join(' "%s": %r' % (k, float(v)) for k, v in zip(key, mdb)) + "\n}\n"
+        assert [json.loads(txt)[k] for k in key] == [float(v) for v in mdb]
+        open(DRIVE_PINS_PATH, "w").write(txt)
+        return mdb
+    if not os.path.exists(DRIVE_PINS_PATH):
+        print("rhodes_drive_pins.json is missing (python3 tools/gen_rhodes.py --repin): the drive's bisection is this "
+              "machine's and the tables may differ in the last bits", file=sys.stderr)
+        return mdb
+    pins = json.load(open(DRIVE_PINS_PATH))
+    out, stale = mdb.copy(), 0
+    for j, k in enumerate(key):
+        v = pins.get(k)
+        if v is not None and abs(v - mdb[j]) <= 4 * step[j]:
+            out[j] = v
+        else:
+            stale += 1
+    if stale:
+        print("rhodes_drive_pins.json: %d of %d excursions stale (python3 tools/gen_rhodes.py --repin): this "
+              "machine's used" % (stale, len(key)), file=sys.stderr)
+    return out
+
+
 def pickup_drive(p, spec_keys, fams):
     """S1a, the pickup drive (params.json pickup_drive): the velocity response of a struck tine heard through its
     pickup. The tine's swing against the pickup sets the bark (the flux function folds when the swing passes the
@@ -522,13 +558,63 @@ def pickup_drive(p, spec_keys, fams):
         lo = np.minimum(np.maximum(lo, np.minimum(off, 0.0) * 3.0), -1e-3)   # the offset under it:
         # where the bark no longer falls with the swing (soft notes at the top, the pickup's own floor) it stays there)
         phys = not np.any(off)                             # (an offset: solved as before)
-    for it in range(0 if phys else c.get("iterations", 14)):
+    nit = 0 if phys else c.get("iterations", 14)
+    step = (hi - lo) / 2.0 ** nit                          # (the bisection's final bracket per job)
+    for it in range(nit):
         mid = 0.5 * (lo + hi)
         bk, _ = measure(mid)
         up = bk < tgt
         lo = np.where(up, mid, lo)
         hi = np.where(up, hi, mid)
     mdb = np.zeros(len(jobs)) if phys else 0.5 * (lo + hi)
+    if not phys:
+        mdb = drive_pins(mdb, step, [spec_keys[k]["midi"] for k, a in jobs], [a for k, a in jobs])
+    for kn, sh0, sg in (("tilt", [[64, 0], [127, 1]], -1.0), ("lift", [[64, 1], [104, 0]], 1.0)):
+        pts = c.get(f"swing_vel_{kn}_points")              # 2026-12-28 (the seam): the excursion per key and velocity,
+        if not pts:                                        # [[midi, dB]] interpolated (0 outside the points' keys) x
+            continue                                       # the shape's weight [[velocity, w]] (held past its ends):
+        sh = c.get(f"swing_vel_{kn}_shape", sh0)           # tilt = that many dB less drive on the hard strikes, lift
+        ks = [q[0] for q in pts]                           # that many more on the soft ones. The 1/16" family's H2
+        for j, (k, a) in enumerate(jobs):                  # grows ~13.5 dB from v64 to v104 at the bass swing, the
+            m = spec_keys[k]["midi"]                       # 1/32" one's ~9: the slope eased over the keys either side
+            t = float(np.interp(m, ks, [q[1] for q in pts])) if ks[0] <= m <= ks[-1] else 0.0
+            mdb[j] += sg * t * float(np.interp(V_ANCH[a], [q[0] for q in sh], [q[1] for q in sh]))   # of 32 / 33
+    tc = c.get("top_cap")                                  # the swung bass keys' hardest strikes: less swing (the felt's
+    if tc and p["voicing"].get("swing_db_points"):         # compression; 2026-12-27: their harmonics over a held
+        sp = p["voicing"]["swing_db_points"]               # instrument note's at v110..127), db at v127, none at v0
+        if "v_knee" in tc:                                 # "v_knee": the felt saturates: above the knee anchor the
+            ka = V_ANCH.index(tc["v_knee"])                # tip swings no further than at the knee (V1's peak, the
+            pk = {}                                        # golden model, with the excursion solved above), x the
+            for j, (k, a) in enumerate(jobs):              # key's weight; a harder strike never swings less
+                if a >= ka:
+                    s = dict(spec_keys[k])
+                    s["modes"] = [dict(md, b=md["b"] * 10 ** (mdb[j] / 20)) for md in spec_keys[k]["modes"]]
+                    pk[(k, a)] = gm.v1_peak(s, V_ANCH[a])
+        for j, (k, a) in enumerate(jobs):                  # and below (linear), x the key's swing / full_db (<= 1)
+            sw = float(np.interp(spec_keys[k]["midi"], [q[0] for q in sp], [q[1] for q in sp]))
+            w = min(1.0, max(0.0, sw / tc["full_db"]))
+            v = V_ANCH[a]
+            if "v_knee" in tc:
+                if w > 0 and a > ka:
+                    mdb[j] -= w * max(0.0, 20 * math.log10(pk[(k, a)] / pk[(k, ka)]))
+            elif w > 0 and v > tc["v0"]:
+                mdb[j] -= tc["db"] * w * (v - tc["v0"]) / (127.0 - tc["v0"])
+        if tc.get("mono"):                                 # "mono": a harder strike never swings less: from the
+            am = V_ANCH.index(tc["mono"])                  # anchor "mono" up, each anchor's V1 peak at least the
+            ix = {kv: j for j, kv in enumerate(jobs)}      # one under it's (the swung keys only)
+            for k in range(nk):
+                if float(np.interp(spec_keys[k]["midi"], [q[0] for q in sp], [q[1] for q in sp])) <= 0:
+                    continue
+                prv = None
+                for a in range(am, na):
+                    j = ix[(k, a)]
+                    s = dict(spec_keys[k])
+                    s["modes"] = [dict(md, b=md["b"] * 10 ** (mdb[j] / 20)) for md in spec_keys[k]["modes"]]
+                    q = gm.v1_peak(s, V_ANCH[a])
+                    if prv is not None and q < prv:
+                        mdb[j] += 20 * math.log10(prv / q)
+                        q = prv
+                    prv = q
     bk, H1n = measure(mdb)
     print("pickup drive: bark error worst %.2f dB, median %.2f dB; excursion %.1f .. %.1f dB" % (
         float(np.max(np.abs(bk - tgt))), float(np.median(np.abs(bk - tgt))), float(mdb.min()), float(mdb.max())),
@@ -539,6 +625,8 @@ def pickup_drive(p, spec_keys, fams):
     BK = bk.reshape(nk, na)
     for k, spec in enumerate(spec_keys):
         L = H1o[k] - H1o[k, -1]
+        if "h1_law" in spec:                             # voice_swing: the fundamental's law before the swing grew
+            L = np.array(spec["h1_law"])
         T = L if SAT[k] is None else h1_sat_curve(L, SAT[k], c["h1_corner_db"])
         G = T - (H1n[k] - H1n[k, -1])
         G -= G.max()
@@ -569,9 +657,17 @@ def pickup_drive(p, spec_keys, fams):
     sk = c.get("level_smooth_keys", 0)
     if sk:
         rel = lv - lv[:, -1:]
+        if os.environ.get("GEN_DUMP_REL"):               # the unswung laws, for smooth_rel_ref (study tool)
+            json.dump({str(s["midi"]): [float(x) for x in r] for s, r in zip(spec_keys, rel)},
+                      open(os.environ["GEN_DUMP_REL"], "w"))
+        rin = rel.copy()
+        ref = c.get("smooth_rel_ref") or {}
+        for k, spec in enumerate(spec_keys):             # voice_swing's keys enter their neighbours' smoothing with
+            if "swing_db" in spec and str(spec["midi"]) in ref:   # their unswung law: the keys above stay as they were
+                rin[k] = ref[str(spec["midi"])]
         ks = np.arange(nk)
         wt = np.exp(-0.5 * ((ks[:, None] - ks[None, :]) / sk) ** 2)
-        sm = (wt @ rel) / wt.sum(axis=1, keepdims=True)
+        sm = (wt @ rin) / wt.sum(axis=1, keepdims=True)
         corr = sm - rel
         print("pickup drive: level smoothing worst %.2f dB" % float(np.abs(corr).max()), file=sys.stderr)
         for k, spec in enumerate(spec_keys):
@@ -599,6 +695,144 @@ def pickup_drive(p, spec_keys, fams):
             # note's measure for the noises is 0.9.9's too (the physical force: the noises were set against it; the
             # level law above put a v1 note's felt / thud 3-5 dB over 0.9.9's, test_release_never_louder)
             spec["pulse"]["plev"] = [max(1, min(32767, int(x))) for x in spec["pulse"]["pamp"]]
+
+
+def voice_swing(p, spec_keys, fams):
+    """The low register (2026-12 study): the bass tine's swing and its pickup's rest offset, as a technician voices a
+    bass pickup. voice_pickups' one H2 target at v100 left every bass tine swinging ~0.05 of its gap at v127 (the
+    hammer physics gives it several gaps), so the pickup ran in its small-signal regime: a sine with a little H2 at
+    every velocity, and the partials it makes (H2 ~ swing, H3 ~ swing^2) gone within a second or two. Per key:
+    voicing.swing_db_points raises the swing (all the key's b, dB, interpolated; 0 or absent: unchanged), and
+    pickup.off_gap_points sets the rest offset (in the 1/32" gap like off_gap, interpolated, divided by the family's
+    gap_rel; absent: off_gap). A larger swing through the field is the growl and the slow evolution: the tine stays in
+    the field's nonlinear part for seconds, so H2..H5 fade with it instead of within the strike. The fundamental keeps
+    its velocity law (h1_law: H1 per anchor before, which pickup_drive's gain law restores): only the partials grow.
+    Keys whose swing and offset are unchanged stay byte-identical."""
+    import rhodes_model as gm
+    sp = p["voicing"].get("swing_db_points")
+    op = p["pickup"].get("off_gap_points")
+    if not sp and not op:
+        return
+    ip = lambda pts, n: float(np.interp(n, [q[0] for q in pts], [q[1] for q in pts]))
+    sel = []
+    for k, spec in enumerate(spec_keys):
+        n = spec["midi"]
+        d = ip(sp, n) if sp else 0.0
+        o = ip(op, n) / p["pickup"]["gap_rel"][spec["fam"]] if op else spec["off"]
+        if abs(d) > 1e-9 or abs(o - spec["off"]) > 1e-12:
+            sel.append((k, d, o))
+    if not sel:
+        return
+    c = p.get("pickup_drive", {})
+    sk = [spec_keys[k] for k, _, _ in sel]
+    jobs = [(i, a) for i in range(len(sk)) for a in range(len(V_ANCH))]
+    y = gm.render_batch([sk[i] for i, a in jobs], fams, [V_ANCH[a] for i, a in jobs], c.get("dur_s", 0.16))
+    h1 = np.array([bark_h1(r, sk[i]["f0"])[1] for r, (i, a) in zip(y, jobs)]).reshape(len(sk), len(V_ANCH))
+    for (k, d, o), spec, law in zip(sel, sk, h1):
+        g = 10 ** (d / 20)
+        for m in spec["modes"]:
+            m["b"] *= g
+        assert max(abs(m["b"]) for m in spec["modes"]) * Q30 < 2 ** 31 - 1, spec["midi"]
+        spec["off"] = float(o)
+        if p["voicing"].get("swing_h1_law", 1):          # 0: the level law follows the swung pickup (its H1 compresses)
+            spec["h1_law"] = [float(x) for x in law - law[-1]]
+        spec["swing_db"] = float(d)
+    print("swing: keys %d..%d, %+.1f..%+.1f dB, offsets %.3f..%.3f gap" % (
+        sel[0][0] + KEY_LO, sel[-1][0] + KEY_LO, min(d for _, d, _ in sel), max(d for _, d, _ in sel),
+        min(o for _, _, o in sel), max(o for _, _, o in sel)), file=sys.stderr)
+
+
+TOFF_K0, TOFF_N, TOFF_V = 21, 60, (64, 120)   # rhodes.c RH_TOFF_K: keys 21..80, the scale at v64 and at v120
+
+
+def toff_q7(p, n, t, v=64):
+    """TYPE t's offset step at key n and velocity v over its family's own, Q7 as rhodes.c RH_TOFF_K_T (pickup.
+    type_off_points: per TYPE index [[midi, x]] or [[midi, x at v64, x at v120]], linear in velocity between, 1 outside
+    the points and keys 21..80). The 1/16" family takes half the step in its own gap (S8), so a TYPE played two sounds
+    across keys 32 / 33, and EARLY FELT's step took the 1/32" bass keys through their 2nd harmonic's null (36-43: H2
+    -40 dB at v100 among -15): the seam keys blend the families' steps, EARLY FELT's stays short of the null. Keys
+    53-64 (2026-12-29): the mid register's TYPE steps per key, so one TYPE's 2nd-harmonic null (EARLY FELT's near key
+    55) is smoothed without moving the others; keys 65-80 likewise for EARLY FELT's second null near key 77"""
+    pts = (p["pickup"].get("type_off_points") or {}).get(str(t))
+    if not pts or not pts[0][0] <= n <= pts[-1][0] or not TOFF_K0 <= n < TOFF_K0 + TOFF_N:
+        return 128
+    q = []
+    for c in (1, 2):
+        x = float(np.interp(n, [a[0] for a in pts], [a[c] if len(a) > 2 else a[1] for a in pts]))
+        q.append(max(0, min(255, int(round(128 * x)))))
+    if v <= TOFF_V[0]:
+        return q[0]
+    if v >= TOFF_V[1]:
+        return q[1]
+    return q[0] + (q[1] - q[0]) * (v - TOFF_V[0]) // (TOFF_V[1] - TOFF_V[0])   # (as rhodes.c)
+
+
+TSW_K0, TSW_N = 48, 25                         # rhodes.c RH_TSW: keys 48..72
+
+
+def tsw_q7(p, n, t):
+    """TYPE t's swing scale at key n, Q7 as rhodes.c RH_TSW_T (pickup.type_swing_points: per TYPE index [[midi, dB]],
+    linear between, 0 dB outside the points and keys 48..72): x every mode's force gain at the strike. In the mid
+    register M1's swing makes the harmonics (H3 at key 57: -12 dB re H1 on every TYPE) and the TYPE's offset barely
+    moves them, so the TYPEs drew together (SUITCASE / EARLY FELT); a swing of their own per key parts them"""
+    pts = (p["pickup"].get("type_swing_points") or {}).get(str(t))
+    if not pts or not pts[0][0] <= n <= pts[-1][0] or not TSW_K0 <= n < TSW_K0 + TSW_N:
+        return 128
+    db = float(np.interp(n, [a[0] for a in pts], [a[1] for a in pts]))
+    return max(1, min(255, int(round(128 * 10 ** (db / 20)))))
+
+
+def type_level_keys(p, spec_keys, fams):
+    """voice_swing's rest offsets per key (pickup.off_gap_points): a TYPE's offset step and swing scale (types[*].off,
+    bark) change a key's level by an amount that depends on where its rest offset sits in the field and how far it
+    swings, while RH_TYPE_FG corrects per pickup family at the family's own offset. Per key whose offset moved and per
+    TYPE: the level (RMS 50..300 ms, v = 100, golden model) with the TYPE's offset and swing over STAGE 77's, x the
+    TYPE's 1 / bark, made equal to the reference family's small-signal ratio r1 (what every other key plays) by the
+    factor spec["tfg"][type] (Q14 in RH_TYPE_FGK, x RH_TYPE_FG). Keys at their family's offset: exactly 1."""
+    import rhodes_model as gm
+    if not p["pickup"].get("off_gap_points"):
+        return
+    ty = p["types"]
+    names = ("STAGE77", "SUITCASE", "FELT", "DYNO")
+    gs = lambda u, R: abs(float(pu.g(np.array([u]), R)[0]))
+    cap = p["tone"]["off_max_gap"]
+    R1, o1 = p["pickup"]["R"][1], pickup_off(p, 1)
+    sel = [s for s in spec_keys if abs(s["off"] - pickup_off(p, s["fam"])) > 1e-12]
+    for s in spec_keys:
+        s["tfg"] = [1.0] * 4
+    vt = p.get("pickup_drive", {}).get("type_vel_tilt") or {}
+    for s in spec_keys:                              # (RH_TYPE_VTK's dB per TYPE, kept for the golden model)
+        s["vtk"] = [float(vt.get(str(t), {}).get(str(s["midi"]), 0.0)) for t in range(4)]
+    if not sel:
+        return
+    rms = lambda r: float(np.sqrt(np.mean(r[2205:13230] ** 2))) + 1e-12
+    y0 = gm.render_batch(sel, fams, [100] * len(sel), 0.3)
+    for t, name in enumerate(names):
+        d, bk = ty[name]["off"], ty[name]["bark"]
+        if d == 0 and bk == 1.0 and not (p["pickup"].get("type_swing_points") or {}).get(str(t)):
+            continue
+        r1 = gs(min(o1 + d, cap), R1) / gs(o1, R1)
+        sk = []
+        for s in sel:
+            gr = p["pickup"]["gap_rel"][s["fam"]]
+            q = dict(s, off=min(s["off"] + d * toff_q7(p, s["midi"], t, 100) / 128 / gr, cap / gr))
+            sw = tsw_q7(p, s["midi"], t) / 128      # (RH_TSW: its level change is the factor's to take, all of it)
+            q["modes"] = [dict(m, b=m["b"] * bk * sw) for m in s["modes"]]
+            sk.append(q)
+        yt = gm.render_batch(sk, fams, [100] * len(sk), 0.3)
+        for s, a, b in zip(sel, y0, yt):
+            gr = p["pickup"]["gap_rel"][s["fam"]]
+            Rf, of = p["pickup"]["R"][s["fam"]], pickup_off(p, s["fam"])
+            fv = 1.0 if gr == 1 or d == 0 else r1 / (gs(min(of + d / gr, cap / gr), Rf) / gs(of, Rf))
+            m = rms(b) / rms(a) / bk
+            s["tfg"][t] = float(r1 / (m * fv))
+    tc = p.get("pickup_drive", {}).get("type_loud_corr") or {}   # the host engine's measured per-TYPE residual (dB)
+    for s in sel:
+        for t in range(4):
+            s["tfg"][t] *= 10 ** (tc.get(str(t), {}).get(str(s["midi"]), 0.0) / 20)
+    w = [s["tfg"] for s in sel]
+    print("type levels per key: %d keys, x %.2f .. %.2f dB" % (len(sel), 20 * math.log10(min(min(x) for x in w)),
+                                                              20 * math.log10(max(max(x) for x in w))), file=sys.stderr)
 
 
 def vlayers():
@@ -726,10 +960,11 @@ def rom_window_b(spec_keys):
 
 
 # ---------------------------------------------------------------- main
-def build(repin=False):
-    global PINS
+def build(repin=False, repin_drive=False):
+    global PINS, REPIN_DRIVE
     p = load_params()
     Ls = tine_lengths()
+    REPIN_DRIVE = repin or repin_drive
     if repin:
         rp.save(p, {n: fe_key(p, n, Ls[n]) for n in range(KEY_LO, KEY_HI + 1)})
     PINS = rp.load(p)
@@ -799,6 +1034,16 @@ def build(repin=False):
             pa = spec["pulse"]["pamp"]
             for a in range(len(V_ANCH)):
                 pa[a] = int(min(32767, max(8, round(pa[a] * 10 ** (vt.get("gain", 0.85) * corr[k, a] / 20)))))
+    voice_swing(p, spec_keys, fams)
+    # S4's amplitude -> pitch (rhodes.c RH_KAP, keys < 48) was set for the V1 swing of params voicing.kap_a127_ref (the
+    # v127 peak, gap, right after the voicing): a voicing that moves the swing scales RH_KAP_X by (ref / a127)^2, so the
+    # detune in cents stays (the low-register study: a larger bass swing would detune a hard note x the swing^2)
+    kref = p["voicing"].get("kap_a127_ref")
+    for spec in spec_keys:
+        if spec["midi"] < 48:
+            a = gm.v1_peak(spec, 127)
+            spec["kap_sv"] = 1.0 if not kref else (kref[spec["midi"] - KEY_LO] / a) ** 2
+            spec["a127"] = a
     if "pickup_drive" in p:
         pickup_drive(p, spec_keys, fams)
     # gain: v = 100, RMS of 50..300 ms (what is heard as the note's level) -> target dBFS, per key exactly: the
@@ -817,6 +1062,27 @@ def build(repin=False):
     cap = min(1.0, float(np.percentile(g_cap * 10 ** (3 / 20) / g_raw, 10)))
     print("gain: target %.1f dBFS, global peak cap %.2f dB" % (p["gain_target_dbfs"], 20 * math.log10(cap)), file=sys.stderr)
     g_s = g_raw * cap
+    lref = p.get("gain_loud_ref") or {}                 # voice_swing's keys: today's loudness (cb_loud, 50..300 ms) at
+    if lref or os.environ.get("GEN_DUMP_LOUD"):          # every velocity anchor, matched through the gain law and the
+        import cb_loud                                   # key's gain: a swung pickup's partials carry the level, so
+        ya = [gm.render_batch(spec_keys, fams, [v] * len(spec_keys), 0.3) for v in V_ANCH]   # RMS alone misplays it
+        lo = {}
+        for k, spec in enumerate(spec_keys):
+            bs = [cb_loud.bands(ya[a][k][2205:13230] * g_s[k] / 32768.0) for a in range(len(V_ANCH))]
+            lo[str(spec["midi"])] = [cb_loud.loud(b) for b in bs]
+            t = lref.get(str(spec["midi"])) if "swing_db" in spec else None
+            if t:
+                d = [cb_loud.match_db(bs[a], t[a]) if V_ANCH[a] >= 24 else None for a in range(len(V_ANCH))]
+                d = [x if x is not None else d[V_ANCH.index(24)] for x in d]
+                fc = (p.get("pickup_drive", {}).get("loud_corr") or {}).get(str(spec["midi"]))
+                if fc:                                   # the host engine's measured residual (every tine TYPE's
+                    d = [x + y for x, y in zip(d, fc)]   # mean shape, dB per anchor)
+                dm = max(d)
+                spec["pulse"]["pgf"] = [max(1, min(65535, int(round(q * 10 ** ((x - dm) / 20)))))
+                                        for q, x in zip(spec["pulse"]["pgf"], d)]
+                g_s[k] *= 10 ** (dm / 20)
+        if os.environ.get("GEN_DUMP_LOUD"):
+            json.dump(lo, open(os.environ["GEN_DUMP_LOUD"], "w"))
     g_s = np.minimum(g_s, (2 ** 31 - 1) / Q16)         # Q16 in int32
     if "pickup_drive" in p:
         # the velocity method MAP (rhodes.c rh_vm_level) plays the engine without the drive: the force gains / bsc,
@@ -843,6 +1109,7 @@ def build(repin=False):
         t60 = max(spec["modes"][0]["t60"], spec["modes"][1]["t60"] if "beat_hz" in spec["modes"][1] else 0.0)
         spec["life_blocks"] = int(min(6891, math.ceil((2 * t60 + 1.0) * FS / 256)))
     rom_window_b(spec_keys)
+    type_level_keys(p, spec_keys, fams)
     idx, frac = vpos()
     spec = dict(gen_version=GEN_VERSION, fs=FS, params=p, keys=spec_keys, v_anchors=V_ANCH,
                 vpos_idx=idx, vpos_frac=frac, layer_v=LAYER_V, pickup=fams)
@@ -916,13 +1183,30 @@ def emit(spec, fam_tabs):
           "pickup_drive.noise_ref_dbfs) */" % min(32768, int(round(32768 * nzg))))
         w("static const uint16_t RH_DRV_IB[RH_NKEY] = {   /* 4096 / the force gains' scale (the steal score) */")
         w("  " + ",".join(str(max(1, min(65535, int(round(4096 / k["drive"]["bsc"]))))) for k in spec["keys"]) + "};")
+        w("static const uint16_t RH_SWQ[RH_NKEY] = {   /* Q15: 1 / the key's swing (voicing.swing_db_points): the steal "
+          "score in the notes' heard level (rh_phys_sum) */")
+        w("  " + ",".join(str(max(1, min(32768, int(round(32768 * 10 ** (-k.get("swing_db", 0.0) / 20))))))
+                          for k in spec["keys"]) + "};")
+        w("static const uint8_t RH_DYT[RH_NKEY] = {   /* Q7: BELL DYNO's TONE-under-64 trim fade per key, 1 - the "
+          "swing / 17 dB (rh_init) */")
+        w("  " + ",".join(str(int(round(128 * min(1.0, max(0.0, 1.0 - k.get("swing_db", 0.0) / 17.0)))))
+                          for k in spec["keys"]) + "};")
+        kq = p.get("voicing", {}).get("keyup_knock_swing", 0.0)
+        w("static const uint8_t RH_KNQ[RH_NKEY] = {   /* Q8: the cut of the key-up knock above NOISE 48 per key, 1 - "
+          "10^(-voicing.keyup_knock_swing x the swing / 20) (rhodes.c; 0 = none) */")
+        w("  " + ",".join(str(256 - int(round(256 * 10 ** (-kq * k.get("swing_db", 0.0) / 20))))
+                          for k in spec["keys"]) + "};")
         w("static const uint32_t RH_DRV_SG[RH_NKEY] = {   /* Q16: the velocity method MAP's gain over the drive's (rh_vm_level) */")
         w("  " + ",".join(str(max(1, min(0xFFFFFFFF, int(round(65536 * k["drive"]["sg"]))))) for k in spec["keys"]) + "};")
         w("#ifdef FR_HQ   /* the Move's HQ live contact: the force gains' scale over the physical ones (hq_pulse) */")
-        w("static const float RH_DRV_BSC[RH_NKEY] = {" + ",".join("%.9gf" % k["drive"]["bsc"] for k in spec["keys"]) + "};")
+        # (voice_swing's keys: their b carry the swing over the physics too, so the live contact meets the tine's
+        # physical swing, the modes' state / (bsc x the swing); the swung keys from HQ_LIVE_LO up, 2026-12-27)
+        w("static const float RH_DRV_BSC[RH_NKEY] = {" + ",".join(
+            "%.9gf" % (k["drive"]["bsc"] * 10 ** (k.get("swing_db", 0.0) / 20)) for k in spec["keys"]) + "};")
         w("#endif")
         w("static const uint16_t RH_KAP_X[48 - RH_KEY_LO] = {" + ",".join(
-            str(max(1, min(65535, int(round(65536 / k["drive"]["m127"] ** 2))))) for k in spec["keys"] if k["midi"] < 48) + "};")
+            str(max(1, min(65535, int(round(65536 * k["kap_sv"] / k["drive"]["m127"] ** 2))))) for k in spec["keys"]
+            if k["midi"] < 48) + "};")
     w("static const uint8_t RH_VPOS_I[128] = {" + ",".join(map(str, spec["vpos_idx"])) + "};")
     w("static const uint8_t RH_VPOS_F[128] = {" + ",".join(str(min(255, f)) for f in spec["vpos_frac"]) + "};")
     li, lw = vlayers()
@@ -988,6 +1272,92 @@ def emit(spec, fam_tabs):
             row.append(int(round(Q16 * r1 / rf)))
         w("  {%s}," % ", ".join(map(str, row)))
     w("};")
+    if "tfg" in spec["keys"][0]:                     # type_level_keys: the per-key factor over RH_TYPE_FG (Q14)
+        w("#define RH_TYPE_FGK 1")
+        w("static const uint16_t RH_TYPE_FGK_T[4][RH_NKEY] = {   /* per TYPE x key: level factor over RH_TYPE_FG (Q14) */")
+        for t in range(4):
+            vals = [max(1, min(65535, int(round(16384 * k["tfg"][t])))) for k in spec["keys"]]
+            assert not any(ROM_LO <= v <= ROM_HI for v in vals)
+            w("  {%s}," % ",".join(map(str, vals)))
+        w("};")
+    if p["pickup"].get("type_off_points"):          # rhodes.c RH_TOFF_K: the TYPE's offset step per key (Q7)
+        w("#define RH_TOFF_K 1")
+        w("#define RH_TOFF_K0 %du" % TOFF_K0)
+        w("#define RH_TOFF_N %du" % TOFF_N)
+        w("static const uint8_t RH_TOFF_K_T[4][RH_TOFF_N][2] = {   /* Q7: the TYPE's offset step per TYPE x key "
+          "(RH_TOFF_K0 up) over its family's own at v64 and v120 (pickup.type_off_points; 128 = the family's) */")
+        for t in range(4):
+            w("  {%s}," % ",".join("{%d,%d}" % (toff_q7(p, n, t, 64), toff_q7(p, n, t, 120))
+                                   for n in range(TOFF_K0, TOFF_K0 + TOFF_N)))
+        w("};")
+    if p["pickup"].get("type_swing_points"):        # rhodes.c RH_TSW: the TYPE's swing per key (Q7), at the strike
+        w("#define RH_TSW 1")
+        w("#define RH_TSW_K0 %du" % TSW_K0)
+        w("#define RH_TSW_N %du" % TSW_N)
+        w("static const uint8_t RH_TSW_T[4][RH_TSW_N] = {   /* Q7: the TYPE's swing per TYPE x key (RH_TSW_K0 up): x "
+          "every mode's force gain at the strike (pickup.type_swing_points; 128 = none) */")
+        for t in range(4):
+            w("  {%s}," % ",".join(str(tsw_q7(p, n, t)) for n in range(TSW_K0, TSW_K0 + TSW_N)))
+        w("};")
+    tlo = p["tone"].get("lo_points")
+    if tlo:                                          # rhodes.c RH_TONE_LO: TONE's lower half per TYPE x key (Q7)
+        w("#define RH_TONE_LO 1")
+        w("static const uint8_t RH_TONE_LO_T[4][RH_NKEY] = {   /* Q7: the share of TONE's lower half (to -0.5 gap) "
+          "a key takes, per TYPE (tone.lo_points: to its H2 null at v100; 128 = all) */")
+        for t in range(4):
+            pt = tlo.get(str(t)) or [[21, 1.0], [108, 1.0]]
+            vals = [int(round(128 * min(1.0, max(0.0, float(np.interp(k["midi"], [a for a, _ in pt],
+                                                                       [c for _, c in pt]))))))
+                    for k in spec["keys"]]
+            w("  {%s}," % ",".join(map(str, vals)))
+        w("};")
+    bsw = p["voicing"].get("bark_swung_db")
+    if bsw is not None and p["voicing"].get("swing_db_points"):   # rhodes.c RH_BARK_KW: BARK's rise on the swung keys
+        sp = p["voicing"]["swing_db_points"]
+        full = 2 ** (63 / 64) - 1                    # BARK 127's tip scale rise (KN_P64)
+        kw = []
+        for k in spec["keys"]:
+            s = float(np.interp(k["midi"], [a for a, _ in sp], [b for _, b in sp]))
+            allow = 6.0 if s <= 0 else min(6.0, max(bsw, 6.0 - s))      # dB BARK 127 may add on top of the swing
+            kw.append(256 if s <= 0 else max(0, min(256, int(round(256 * (10 ** (allow / 20) - 1) / full)))))
+        w("#define RH_BARK_KW RH_BARK_KW")
+        w("static const uint16_t RH_BARK_KW[RH_NKEY] = {   /* per key: BARK's rise above 64, of 256 (the swung keys less) */")
+        w("  %s};" % ",".join(map(str, kw)))
+    ss = p["voicing"].get("strike_swing")
+    if ss:                                           # rhodes.c RH_SWX: a hard strike's extra V1 swing, decaying fast
+        assert 0 < ss["db"] < 12 and 0 <= ss["v0"] < 127 and 0.02 <= ss["tau_s"] <= 2.0
+        rx = math.exp(-1.0 / (ss["tau_s"] * 44100.0))              # the extra decay's amplitude factor per sample
+        dx = int(round((1 - rx * rx) * (1 << 30)))
+        nfull = int(round(math.log(10 ** (ss["db"] / 20)) * ss["tau_s"] * 44100.0 / 32))
+        assert 0 < nfull * 64 < 1 << 22 and nfull < 65536
+        tb = [int(round(65536 * 10 ** (ss["db"] * q / 64 / 20))) for q in range(65)]
+        assert not any(ROM_LO <= x <= ROM_HI for x in tb + [dx])
+        w("#define RH_SWX 1\n#define RH_SWX_V0 %du\n#define RH_SWX_D %d\n#define RH_SWX_N %du" % (ss["v0"], dx, nfull))
+        w("static const uint32_t RH_SWX_B[65] = {   /* the strike swing's V1 force factor per Q6 step of its dB (Q16) */")
+        w("  %s};" % ",".join(map(str, tb)))
+    vtk = p.get("pickup_drive", {}).get("type_vel_tilt") or {}
+    if vtk:                                          # rhodes.c RH_TYPE_VTK: per TYPE x key, dB from v24 to v127 -> Q14/step
+        w("#define RH_TYPE_VTK 1")
+        w("static const int16_t RH_TYPE_VTK_T[4][RH_NKEY] = {   /* per TYPE x key: Q14 level slope per velocity step */")
+        for t in range(4):
+            row = []
+            for k in spec["keys"]:
+                db = vtk.get(str(t), {}).get(str(k["midi"]), 0.0)
+                row.append(int(round(16384 * (10 ** (db / 40) - 10 ** (-db / 40)) / 103)))
+            assert all(abs(x) < 200 for x in row)
+            w("  {%s}," % ",".join(map(str, row)))
+        w("};")
+    if p["voicing"].get("hd_bass"):                  # rhodes.c RH_HD_BASS: the low register's offset follows V1 (sustain)
+        w("#define RH_HD_BASS %d" % int(p["voicing"]["hd_bass"]))
+    if p["voicing"].get("hd_keys"):                  # rhodes.c RH_HD_KLO / RH_HD_KFULL: the glide's low-register taper
+        w("#define RH_HD_KLO %du\n#define RH_HD_KFULL %du" % tuple(p["voicing"]["hd_keys"]))
+    tsp = p["voicing"].get("top_scale_points")
+    if tsp:                                          # rhodes.c RH_TOP_K: the clean top's cut (rh_top.h) scaled per key
+        tk = [max(0, min(128, int(round(128 * float(np.interp(k["midi"], [a for a, _ in tsp], [b for _, b in tsp]))))))
+              for k in spec["keys"]]
+        w("#define RH_TOP_K RH_TOP_K")
+        w("static const uint8_t RH_TOP_K[RH_NKEY] = {   /* per key: the clean top's cut and gain back, of 128 */")
+        w("  %s};" % ",".join(map(str, tk)))
     tn = p["tone"]           # the TONE knob's upper half and the offset cap (params.json "tone"; params.c P_TONE)
     w("#define RH_TONE_UP %d   /* Q25 gap per TONE step above 64 */" % int(round(tn["up_gap"] * Q25 / 63)))
     w("#define RH_OFF_MAX (%d) /* Q25 gap: no voice's pickup offset goes nearer the pole axis (out of the ROM window) */" % rom_safe(int(round(tn["off_max_gap"] * Q25))))
@@ -1010,7 +1380,7 @@ def pedal_w():
 
 
 def main():
-    spec, fam_tabs = build(repin="--repin" in sys.argv[1:])
+    spec, fam_tabs = build(repin="--repin" in sys.argv[1:], repin_drive="--repin-drive" in sys.argv[1:])
     hdr = emit(spec, fam_tabs)
     os.makedirs(os.path.join(ROOT, "firmware/gen"), exist_ok=True)
     open(os.path.join(ROOT, "firmware/gen/rhodes_tables.h"), "w").write(hdr)

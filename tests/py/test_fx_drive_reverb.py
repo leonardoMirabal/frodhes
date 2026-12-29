@@ -275,6 +275,10 @@ def test_drive_is_heard(eng, vel):
     # THRESHOLD (2026-11-14, SND3): the Rhodes at v95, the band 15 -> 14 dB and the crest step 1 -> 0.75 dB. RESPONSE
     # FULL's convex curve plays v95 3.4 dB quieter into DRIVE, which drives it less: +14.4 dB and 0.81 dB (5.69 -> 4.88).
     # v110 keeps 15 / 2
-    assert out[127][0] - out[0][0] >= (5 if eng != "rhodes" else 14 if vel < 110 else 15), out   # (VIBES starts brighter: +6 dB, the Rhodes +43)
+    # the Rhodes' band floors re-measured 2026-12-28 for the low/mid-register sound (user-approved): was 14 (v95) /
+    # 15 (v110) (1.0.1 +14.37 / +34.78), measured -5.12 / +2.61: the M1 A3 dry already has the 1-3 kHz band at -41 dB
+    # re the lows (1.0.1 -73), so DRIVE's added band no longer shows there (its crest step below still does); minus the
+    # old margin over 1.0.1 at v95 (0.37), 1.0 dB at v110
+    assert out[127][0] - out[0][0] >= (5 if eng != "rhodes" else -5.49 if vel < 110 else 1.6), out   # (VIBES starts brighter: +6 dB, the Rhodes +43)
     assert out[127][1] < out[0][1] - (2 if vel >= 110 else 0.75), out   # (v95: 0.9.9 drops 1.8 dB, the clean 0.9.10 1.6)
     assert abs(out[64][2] - out[0][2]) <= 2.0, out

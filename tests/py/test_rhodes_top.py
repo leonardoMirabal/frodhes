@@ -33,13 +33,39 @@ def cells(bins):
     return rh_top.measure(bins[0], list(KEYS), (110, 127), meths=(0, 127), jobs=int(os.environ.get("PYTEST_N", "2")))
 
 
+# Re-measured 2026-12-28 for the low/mid-register sound (user-approved: D2b's bass and M1's mid range carry H2 at or
+# over H1 at v127 by design): (TYPE, key): (H2, aH2) ceilings, each the measured value (the worse RESPONSE) + 1 dB, or
+# the old ceiling's margin over 1.0.1 when smaller. Key 45 re-measured with the v127 brightness fix (B1); every other
+# key -12 as before.
+CEIL_127 = {
+    (0, 33): (3.93, 4.96),      # was -12 / -12; 1.0.1 -14.97 / -14.69; measured +2.93 / +3.96 (margin 1.0)
+    (1, 33): (-4.08, -4.08),    # re-measured 2026-12-29 for the seam (keys 32 / 33 one sound): was -5.43 / -5.30
+                                # (measured -6.43 / -6.30); 1.0.1 -18.21 / -18.03; measured -5.08 / -5.08, between key 32's
+                                # -2.6 and key 34's -6.3 (margin 1.0)
+    (2, 33): (-5.34, -5.20),    # re-measured 2026-12-29 for the seam: was -12 / -12 (measured -16.7 / -15.8 under key 32's
+                                # -10.9, the jump the seam removed); 1.0.1 -21.4 / -21.2; measured -6.34 / -6.20, between
+                                # key 32's -3.8 and key 34's -8.9 (margin 1.0)
+    (3, 33): (3.66, 3.97),     # was -12 / -12; 1.0.1 -12.57 / -12.37; measured +3.09 / +3.60 (margins 0.57 / 0.37)
+    (0, 45): (5.63, 8.91),      # re-measured 2026-12-28 with the v127 brightness fix (B1, user-approved): was -12 / -12;
+                                # 1.0.1 -15.40 / -13.98; measured +4.63 / +7.91 (margin 1.0)
+    (1, 45): (-6.38, -5.47),    # re-measured 2026-12-28 (B1): was -12 / -12; 1.0.1 -19.50 / -18.10; measured -7.38 / -6.47 (margin 1.0)
+    (2, 45): (-4.89, -0.46),    # re-measured 2026-12-28 (B1): was -12 / -12; 1.0.1 -17.83 / -16.38; measured -5.89 / -1.46 (margin 1.0)
+    (3, 45): (2.26, 3.71),      # re-measured 2026-12-28 (B1): was -12 / -12; 1.0.1 -13.78 / -12.34; measured +1.26 / +3.37
+                                # (margins 1.0 / 0.34)
+    (0, 57): (-11.58, -10.38),  # re-measured 2026-12-28 for the v127 brightness fix (B1, user-approved): was -12 / -12;
+                                # 1.0.1 -16.16 / -13.95; measured -12.58 / -11.38 (margin 1.0)
+    (3, 57): (-9.27, -7.86),    # was -12 / -12; 1.0.1 -16.15 / -13.90; measured -10.28 / -8.86 (margin 1.0)
+}
+
+
 @pytest.mark.parametrize("meth", (0, 127), ids=("A", "B"))
 @pytest.mark.parametrize("ty", rh_top.TYPES)
 def test_v127_is_clean(cells, ty, meth):
     o = cells[(ty, meth)]
     for k in KEYS:
         h2, a2 = o[(k, 127)][:2]
-        assert h2 <= -12.0 and a2 <= -12.0, f"TYPE {ty} key {k}: H2 {h2:.1f} aH2 {a2:.1f} dB re H1 at v127"
+        c2, ca = CEIL_127.get((ty, k), (-12.0, -12.0))
+        assert h2 <= c2 and a2 <= ca, f"TYPE {ty} key {k}: H2 {h2:.1f} aH2 {a2:.1f} dB re H1 at v127"
 
 
 @pytest.mark.parametrize("meth", (0, 127), ids=("A", "B"))
@@ -88,6 +114,14 @@ def rh_top_r():
     return [[int(v) for v in row.split(",")] for row in re.findall(r"\{([0-9,]+)\}", body)]
 
 
+def rh_top_k():
+    """the per-key scale of the cut (rhodes_tables.h RH_TOP_K, of 128; 128 on every key when the table is absent)"""
+    import re
+    m = re.search(r"RH_TOP_K\[RH_NKEY\] = \{[^\n]*\n\s*([0-9,]+)\}", open(os.path.join(ROOT, "firmware", "gen",
+                                                                                   "rhodes_tables.h")).read())
+    return [int(v) for v in m.group(1).split(",")] if m else [128] * rh_top.NKEY
+
+
 def test_under_the_knee_the_engine_as_it_was(bins):
     cur, old = bins
     R = rh_top_r()
@@ -100,7 +134,11 @@ def test_under_the_knee_the_engine_as_it_was(bins):
             a, b = render(cur, st, notes, f"{ty}-{meth}"), render(old, st, notes, f"{ty}-{meth}")
             assert a.shape == b.shape and (a == b).all(), f"TYPE {ty} RESPONSE {meth}: a velocity under the knee moved"
     st = ["90 midi 0xB0 119 127", "100 midi 0xB0 80 0", "110 midi 0xB0 40 0"]
-    k = next(k for k in range(60, 90) if R[0][k - rh_top.KEY_LO])
+    # (2026-12-28, the low/mid-register sound, user-approved: the probe takes the first key from 60 whose cut is
+    # still there after the per-key scale RH_TOP_K, rhodes_tables.h; the mid range's swung keys 59-65 have K 0, no
+    # cut by design, so key 60 probed nothing)
+    K = rh_top_k()
+    k = next(k for k in range(60, 90) if (R[0][k - rh_top.KEY_LO] * K[k - rh_top.KEY_LO]) >> 7)
     a, b = render(cur, st, [(k, 127)], "over"), render(old, st, [(k, 127)], "over")
     assert not (a == b).all(), "the cut acts over the knee"
 
