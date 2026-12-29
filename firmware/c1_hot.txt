@@ -57,7 +57,8 @@ bar_render
 rh_dyn
 rh_knock_strike
 rh_set_damper_n
-+290  # (2026-12-29: rh_top_x's and rh_q12_of's place (they moved after rev_inf_run): the code after them where it was)
+rh_top_x
+rh_q12_of  # (2026-12-28: moved into the padding's room before rh_drive_g)
 +16  # (2026-12-28: rh_drive_g at 91f661a9's address)
 rh_drive_g
 rh_drv_mkt
@@ -106,7 +107,7 @@ rh_mode_f
 rh_mode_p
 rh_pickup
 rh_pickup_s
-+386  # (2026-12-29: rh_pickup_fx's place (it moved after fx_trem_k): the code after it where it was)
+rh_pickup_fx
 rh_hd_step
 rh_mode_f1_l
 rh_mode_p1_l
@@ -160,8 +161,7 @@ fx_filter
 +72  # (2026-12-28: fx_trem_amp at 91f661a9's address)
 fx_trem_amp
 fx_trem_k
-rh_pickup_fx  # (2026-12-29: the steal fade's pickup loop (core 0, 150 B bigger with the 96-sample fade) on cache sets 54..67,
-+18  # light for core 1, in the room fx_trem_k's cut left (404 - 386): cho_pos and after where they were)
++404  # (2026-12-29: fx_trem_k 404 B smaller (core 1's per-block code cut): the code after it where it was)
 fx_tab_ram  # (2026-12-28: moved into the padding's room before cho_pos)
 +8  # (2026-12-28: cho_pos at 91f661a9's address)
 cho_pos
@@ -236,9 +236,7 @@ fx_eq_blk  # (2026-12-16 c: fx_eq's block start, out of it: fx.c fx_blk_pre; in 
 +72  # (2026-12-28: rq_sqrt15 at 91f661a9's address)
 rq_sqrt15
 rev_inf_run
-rh_top_x  # (2026-12-29: rh_top_x, rh_q12_of (core 0, 98 + 16 B bigger with the low / mid register) on cache sets 91..101,
-rh_q12_of  # where core 1's per-block code is lightest (tools/c1_sets.py, the row-277 profile): in the room the cut left)
-+24  # (2026-12-28: rq_ret at 91f661a9's address; 2026-12-29: 314 - rh_top_x - rh_q12_of, as placed)
++314  # (2026-12-28: rq_ret at 91f661a9's address)
 rq_ret
 rqh_dif
 rqh_end
