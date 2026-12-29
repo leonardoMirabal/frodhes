@@ -1125,7 +1125,9 @@ FXALL = [  # (name, settings, expected: LU re clean within +-tol)
 # 2026-11-08 (fx-level: no effect adds peak, tools/fx_pristine.py): 'phaser 80' -2.5 LU (the peak trim, fx.c PH_T: the
 # comb's in-phase bands had lifted a chord's attack +3.3 dB) by design. ('trem pan 127' -2.0 LU, each side capped at
 # unity, until 2026-11-09: PAN is 0.9.9's equal-power law again, judged at 0 +- 2)
-FXALL_EXPECT = {"drive 127": (-1.3, 1.0), "phaser 80": (-2.5, 1.0)}
+FXALL_EXPECT = {"drive 127": (-1.3, 1.0), "phaser 80": (-2.5, 1.0), "phaser 127 fb127": (-2.1, 1.0)}
+# (phaser 127 fb127 re-measured 2026-12-29: the fx_all chord changed in 6d6bf2bb (v1.0.1 -1.77 on it), PH_T peak trim
+# by design; was 0, measured -2.11)
 # (THRESHOLD 2026-11-14, SND3: drive 127 -2.3 -> -1.3. RESPONSE FULL's convex curve plays fx_all's v108 chord ~2.6 dB
 # quieter into DRIVE, which then drives (and compresses) it less: the host reads -1.29 LU, 0.9.11 -2.3. The DRIVE code
 # is unchanged; the FM-1 must read it again)

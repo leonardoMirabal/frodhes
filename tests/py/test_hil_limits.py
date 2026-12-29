@@ -56,13 +56,13 @@ def test_apart_of_spread(d, spread, ok):
 # ---- the host build, played as the suites play the FM-1
 def test_fx_all_on_the_host_passes():
     """every fx_all setting within its limit; 'drive 127' at its FXALL_EXPECT value, 'phaser 32' at 0 +- 1 (0.9.5 read
-    -2.5: the phaser's level drop, fixed in 0.9.6), 'phaser 127 fb127' at 0 +- 2 (no width target)"""
+    -2.5: the phaser's level drop, fixed in 0.9.6), 'phaser 127 fb127' at its FXALL_EXPECT value (was 0 +- 2; re-measured
+    2026-12-29: the fx_all chord changed in 6d6bf2bb, v1.0.1 -1.77 on it, PH_T peak trim by design)"""
     r, rep = h.HostRig(1), {}
     ok, msg = h.fx_all(r, rep)
     rows = {q["name"]: q["usb_lu"] for q in rep["fx_all"]["rows"]}
     for name, (target, tol) in h.FXALL_EXPECT.items():
         assert abs(rows[name] - target) <= tol, (name, rows[name])
-    assert abs(rows["phaser 127 fb127"]) <= 2.0
     assert abs(rows["phaser 32"]) <= 1.0, rows["phaser 32"]
     assert ok and "out of tolerance: none" in msg, msg
 
