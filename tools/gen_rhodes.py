@@ -702,17 +702,17 @@ def voice_swing(p, spec_keys, fams):
         min(o for _, _, o in sel), max(o for _, _, o in sel)), file=sys.stderr)
 
 
-TOFF_K0, TOFF_N, TOFF_V = 21, 44, (64, 120)   # rhodes.c RH_TOFF_K: keys 21..64, the scale at v64 and at v120
+TOFF_K0, TOFF_N, TOFF_V = 21, 60, (64, 120)   # rhodes.c RH_TOFF_K: keys 21..80, the scale at v64 and at v120
 
 
 def toff_q7(p, n, t, v=64):
     """TYPE t's offset step at key n and velocity v over its family's own, Q7 as rhodes.c RH_TOFF_K_T (pickup.
     type_off_points: per TYPE index [[midi, x]] or [[midi, x at v64, x at v120]], linear in velocity between, 1 outside
-    the points and keys 21..64). The 1/16" family takes half the step in its own gap (S8), so a TYPE played two sounds
+    the points and keys 21..80). The 1/16" family takes half the step in its own gap (S8), so a TYPE played two sounds
     across keys 32 / 33, and EARLY FELT's step took the 1/32" bass keys through their 2nd harmonic's null (36-43: H2
     -40 dB at v100 among -15): the seam keys blend the families' steps, EARLY FELT's stays short of the null. Keys
     53-64 (2026-12-29): the mid register's TYPE steps per key, so one TYPE's 2nd-harmonic null (EARLY FELT's near key
-    55) is smoothed without moving the others"""
+    55) is smoothed without moving the others; keys 65-80 likewise for EARLY FELT's second null near key 77"""
     pts = (p["pickup"].get("type_off_points") or {}).get(str(t))
     if not pts or not pts[0][0] <= n <= pts[-1][0] or not TOFF_K0 <= n < TOFF_K0 + TOFF_N:
         return 128
