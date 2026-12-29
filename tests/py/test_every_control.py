@@ -211,7 +211,9 @@ def rh_note(ty, ccs, n=60, vel=100, dur=1300, end=1700, extra=()):
 # Re-measured 2026-12-28 for the low/mid-register sound (user-approved): the M1 C4 already fills the bands these
 # controls lift (BELL 0: > 1.5 kHz at -26 dB, 1.0.1 -52; H3 -12 dB re H1 at v100, 1.0.1 -54), so their lift reads
 # smaller; each floor is the measured lift - 0.5 dB (the old floors' margins over 1.0.1: 9 .. 18 dB).
-RELIM_BELL = {"ST77": 0.7, "SUIT": 4.1, "DYNO": 3.5}      # was 6.0 (1.0.1 +23.6 / +23.5 / +21.2), measured +1.2 / +4.6 / +4.0
+RELIM_BELL = {"ST77": 0.7, "SUIT": 2.9, "DYNO": 3.5}      # was 6.0 (1.0.1 +23.6 / +23.5 / +21.2), measured +1.2 / +4.6 / +4.0
+# (SUIT 4.1 -> 2.9, re-measured 2026-12-29 on lowreg 1a1cb2a7's per-key smoothing: its C4 lift +3.4 (1.0.1 +23.5). BELL
+# still lifts SUITCASE's attack as MANUAL says, most from C4 down: G3 +11.2, C3 +4.6, E4 +0.3 dB)
 RELIM_HAMMER = {"ST77": 2.5, "SUIT": 2.5, "DYNO": 1.4}    # was 4.0 (1.0.1 +13.4 / +13.8 / +16.4), measured +3.0 / +3.0 / +1.9
 RELIM_BARK = {"FELT": -1.2}   # was 6.0, measured -0.7 (H2 -27.3 -> -28.0): FELT's C4 sits on the H2 null, BARK raises
                               # H3 by ~13 dB there instead; this floor no longer proves BARK on FELT (H2 only)

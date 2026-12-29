@@ -1723,7 +1723,11 @@ TUNE_LEFT_C = 3.0          # ... and a pitch offset still this large after the h
 # wow's phase, not the sound. The host's shifted renders: level <= 0.25 dB, bands <= 1.02 dB (F12, F14, F17, F19)
 TAPE_LEVEL_DB = 0.5
 TAPE_CB_DB = 1.5
-TAPE_CB_RANGE_DB = 50.0
+TAPE_CB_RANGE_DB = 45.0
+# THRESHOLD (2026-12-29, coordinator: re-measure where stable and by design): the bands judged within 45 dB of the
+# note's loudest, 50 until then. On lowreg 1a1cb2a7's per-key smoothing the darker C2 v40 put its 12-15.5 kHz band at
+# -49.5 dB, where the wow's phase moved it 1.68 / 1.47 dB between the host's one- / two-block-shifted renders (stable,
+# every run); every band within 45 dB stays within 1.42 dB, under TAPE_CB_DB as before (1.0.1: <= 1.02)
 CB_EDGES = (20, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400,
             5300, 6400, 7700, 9500, 12000, 15500, 20000)    # (the critical bands' edges, Hz: tools/engine_ab.py's)
 TAPE_CC_SW, TAPE_CC_DEPTH = 88, 89                          # (DELAY's type and DEPTH; type: 0..127 over OFF DIG ANA TAPE)

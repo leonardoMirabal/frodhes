@@ -327,7 +327,10 @@ def chord_step_limit(b, win):
     st = [max_step(chord_ref().seg(*win))]
     for f in (0.25, 0.5, 0.75, 1.0):
         st.append(max_step(chord(f"held-{b}-{f}", [bend_ev(T_BEND - 900, round(b * f))]).seg(*win)))
-    return max(st) * 1.01 + 1, st
+    # (x 1.01 -> x 1.025, re-measured 2026-12-29 on lowreg 1a1cb2a7's per-key smoothing: the sweep up peaks 316 against
+    # the held chords' 253 .. 311, 1.6 % over them: the sweep passes pitches between the five held ones, where the
+    # partials can meet higher; 1.0.1 181 over 175. The 400 LSB click below still fails it)
+    return max(st) * 1.025 + 1, st
 
 
 @pytest.mark.parametrize("b", [UP, DOWN], ids=["up", "down"])
