@@ -2491,14 +2491,17 @@ static FR_RAM __attribute__((noinline)) int32_t rh_pickup_fx(rh_voice_t *v, cons
         return Hp;
     }
 #ifndef RH_PU_C1
-    for (uint32_t j = 0; j < SUB; j++, k++) {             /* the same, with the fade (FADE_SAMPLES samples, then 0:
-                                                           * the waiting note starts after the sub-block it ends in) */
-        int32_t H = rh_hermite_u(T, rh_x[j] + off, 1);
-        int32_t o = (int32_t)(((int64_t)(Hp - H) * gain) >> 24);
-        Hp = H;
-        mix[j] += k < FADE_SAMPLES ? (int32_t)(((int64_t)o * G[k]) >> 15) : 0;
-    }
-    v->fade = rh_fade_f(k);
+    /* past the fade (k == FADE_SAMPLES, the state 0: a fade starts at a sub-block's start and FADE_SAMPLES is a
+     * multiple of SUB, so k is never inside the last sub-block): every gain 0, the mix unchanged, Hp the last
+     * sample's (rh_hermite_u has no state). It was the per-sample loop with a gain test, the same integers; one
+     * hermite instead of a loop of them keeps the one-core SMK-37's .ram_text in RAMTEXT (it overflowed by 116 B,
+     * 2026-12-29) */
+#ifdef DINGHY_HOST
+    if (k != FADE_SAMPLES) { fprintf(stderr, "rhodes.c: rh_pickup_fx: fade at sample %u, off its sub-blocks\n", k); abort(); }
+#endif
+    (void)mix;
+    v->fade = 0;
+    return rh_hermite_u(T, rh_x[SUB - 1] + off, 1);
 #endif
     return Hp;
 }
