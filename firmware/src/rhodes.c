@@ -1551,6 +1551,9 @@ static int32_t rh_vm_b(const rh_mode_t *km, uint32_t m, const rh_type_t *ty, uin
 {
     int64_t b = ((int64_t)km->b * RH_DRV_IB[key]) >> 12;
     b = (((b * rh_bark_key(key)) >> 16) * ty->bark) >> 16;
+#ifdef RH_TSW
+    if (key + RH_KEY_LO - RH_TSW_K0 < RH_TSW_N) b = (b * RH_TSW_T[rh_type & 3u][key + RH_KEY_LO - RH_TSW_K0]) >> 7;
+#endif
     if (m == RH_O1 || m == RH_O2) b = (((b * rh_ty_bell(ty->bell)) >> 16) * rh_bell_at(key + RH_KEY_LO)) >> 16;
     b = (b * x) >> RH_VM_Q;
     return b > 0x7FFFFFFF ? 0x7FFFFFFF : b < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)b;
@@ -1809,6 +1812,11 @@ static void rh_init(rh_voice_t *v, uint32_t note, uint32_t vel)
 #endif
         {   /* force gain: BARK scales the tip (the pickup then barks), BELL the overtones; saturating */
             int64_t b = ((((int64_t)km->b * rh_bark_key(n - RH_KEY_LO)) >> 16) * ty->bark) >> 16;
+#ifdef RH_TSW                                          /* the TYPE's own swing per key (gen_rhodes tsw_q7, Q7, keys
+                                                        * 48..72; 128 = none): M1's swing makes the mid register's
+                                                        * harmonics, which the TYPE's offset barely moves */
+            if (n - RH_TSW_K0 < RH_TSW_N) b = (b * RH_TSW_T[rh_type & 3u][n - RH_TSW_K0]) >> 7;
+#endif
             if (m == RH_O1 || m == RH_O2) b = (((b * rh_ty_bell(ty->bell)) >> 16) * bell) >> 16;
             if (m == RH_V2 && rh_type == 2u && n > 50u && n < 68u) {   /* EARLY FELT's beat partner (whirl) on
                                                         * 51-67 x0.9 (x1 at 50 and 68): its pickup deepens the heard

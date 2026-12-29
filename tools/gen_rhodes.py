@@ -727,6 +727,21 @@ def toff_q7(p, n, t, v=64):
     return q[0] + (q[1] - q[0]) * (v - TOFF_V[0]) // (TOFF_V[1] - TOFF_V[0])   # (as rhodes.c)
 
 
+TSW_K0, TSW_N = 48, 25                         # rhodes.c RH_TSW: keys 48..72
+
+
+def tsw_q7(p, n, t):
+    """TYPE t's swing scale at key n, Q7 as rhodes.c RH_TSW_T (pickup.type_swing_points: per TYPE index [[midi, dB]],
+    linear between, 0 dB outside the points and keys 48..72): x every mode's force gain at the strike. In the mid
+    register M1's swing makes the harmonics (H3 at key 57: -12 dB re H1 on every TYPE) and the TYPE's offset barely
+    moves them, so the TYPEs drew together (SUITCASE / EARLY FELT); a swing of their own per key parts them"""
+    pts = (p["pickup"].get("type_swing_points") or {}).get(str(t))
+    if not pts or not pts[0][0] <= n <= pts[-1][0] or not TSW_K0 <= n < TSW_K0 + TSW_N:
+        return 128
+    db = float(np.interp(n, [a[0] for a in pts], [a[1] for a in pts]))
+    return max(1, min(255, int(round(128 * 10 ** (db / 20)))))
+
+
 def type_level_keys(p, spec_keys, fams):
     """voice_swing's rest offsets per key (pickup.off_gap_points): a TYPE's offset step and swing scale (types[*].off,
     bark) change a key's level by an amount that depends on where its rest offset sits in the field and how far it
@@ -754,14 +769,15 @@ def type_level_keys(p, spec_keys, fams):
     y0 = gm.render_batch(sel, fams, [100] * len(sel), 0.3)
     for t, name in enumerate(names):
         d, bk = ty[name]["off"], ty[name]["bark"]
-        if d == 0 and bk == 1.0:
+        if d == 0 and bk == 1.0 and not (p["pickup"].get("type_swing_points") or {}).get(str(t)):
             continue
         r1 = gs(min(o1 + d, cap), R1) / gs(o1, R1)
         sk = []
         for s in sel:
             gr = p["pickup"]["gap_rel"][s["fam"]]
             q = dict(s, off=min(s["off"] + d * toff_q7(p, s["midi"], t, 100) / 128 / gr, cap / gr))
-            q["modes"] = [dict(m, b=m["b"] * bk) for m in s["modes"]]
+            sw = tsw_q7(p, s["midi"], t) / 128      # (RH_TSW: its level change is the factor's to take, all of it)
+            q["modes"] = [dict(m, b=m["b"] * bk * sw) for m in s["modes"]]
             sk.append(q)
         yt = gm.render_batch(sk, fams, [100] * len(sk), 0.3)
         for s, a, b in zip(sel, y0, yt):
@@ -1232,6 +1248,15 @@ def emit(spec, fam_tabs):
         for t in range(4):
             w("  {%s}," % ",".join("{%d,%d}" % (toff_q7(p, n, t, 64), toff_q7(p, n, t, 120))
                                    for n in range(TOFF_K0, TOFF_K0 + TOFF_N)))
+        w("};")
+    if p["pickup"].get("type_swing_points"):        # rhodes.c RH_TSW: the TYPE's swing per key (Q7), at the strike
+        w("#define RH_TSW 1")
+        w("#define RH_TSW_K0 %du" % TSW_K0)
+        w("#define RH_TSW_N %du" % TSW_N)
+        w("static const uint8_t RH_TSW_T[4][RH_TSW_N] = {   /* Q7: the TYPE's swing per TYPE x key (RH_TSW_K0 up): x "
+          "every mode's force gain at the strike (pickup.type_swing_points; 128 = none) */")
+        for t in range(4):
+            w("  {%s}," % ",".join(str(tsw_q7(p, n, t)) for n in range(TSW_K0, TSW_K0 + TSW_N)))
         w("};")
     tlo = p["tone"].get("lo_points")
     if tlo:                                          # rhodes.c RH_TONE_LO: TONE's lower half per TYPE x key (Q7)
