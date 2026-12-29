@@ -261,6 +261,19 @@ static __attribute__((noinline)) void rqh_row_sh(int16_t *o, const int32_t *w, u
         o[k] = (int16_t)hl_c16((w[k] + (1 << (n - 1u)) - (w[k] < 0)) >> n);
     *sh = (uint8_t)n;
 }
+/* a row past int16 (rqh_mix8, 2026-12-29: out of its loop, whose two copies carried it, 438 B a pass): the step x 2
+ * (half away from zero), past that too rqh_row_sh; the same integers as inline */
+static __attribute__((noinline)) void rqh_row_h2(int16_t *o, const int32_t *w, uint8_t *sh)
+{
+    uint32_t k, ov = 0;
+    for (k = 0; k < RQH_NL; k++) {
+        int32_t v = (w[k] + 1 - (w[k] < 0)) >> 1;
+        o[k] = (int16_t)v;
+        ov |= (uint32_t)(v + 32768);
+    }
+    *sh = 1;
+    if (ov > 0xFFFFu) rqh_row_sh(o, w, sh);
+}
 /* the mix: the 8-point Hadamard of the line ends, its row / 16 (lo: truncated toward zero; loud: rounded) +- the
  * input, into the ring's rows o (8 plain stores a row; a row past int16: rqh_row_sh, its step in sh); row 0 the mid,
  * row 1 the side. Returns 1 when a row of the block took a coarser step */
@@ -269,7 +282,6 @@ static __attribute__((noinline)) void rqh_row_sh(int16_t *o, const int32_t *w, u
  * hq F11 B k45v40 H6 1.5 dB, residual 51.7 against v0.9.9's 46.4; symmetric: 44.3) */
 #define RQH_TAP(h) ((int32_t)(((int64_t)(h) * RQH_OUT + 4096 + ((int64_t)(h) * RQH_OUT >> 63)) >> 13))
 #define RQH_BF(a, b) { int32_t t_ = a; a = t_ + b; b = t_ - b; }
-#define RQH_H2(k, h) { int32_t v_ = (h + 1 - (h < 0)) >> 1; o[k] = (int16_t)v_; ov |= (uint32_t)(v_ + 32768); }
 #define RQH_W8(SH, k, h) h = SH(h, 4) + (((RQH_SGN >> k) & 1u) ? -x : x); o[k] = (int16_t)h; ov |= (uint32_t)(h + 32768);
 #define RQH_MIX8(SH)                                                                                            \
     for (i = 0; i < RQ_NC; i++, y += RQH_NL, o += RQH_NL) {                                                     \
@@ -282,16 +294,10 @@ static __attribute__((noinline)) void rqh_row_sh(int16_t *o, const int32_t *w, u
         side[i] = h1;                                                                                           \
         RQH_W8(SH, 0, h0) RQH_W8(SH, 1, h1) RQH_W8(SH, 2, h2) RQH_W8(SH, 3, h3)                                 \
         RQH_W8(SH, 4, h4) RQH_W8(SH, 5, h5) RQH_W8(SH, 6, h6) RQH_W8(SH, 7, h7)                                 \
-        if (ov > 0xFFFFu) {                     /* (past int16: the step x 2; past that too, rqh_row_sh) */      \
-            ov = 0;                                                                                             \
-            RQH_H2(0, h0) RQH_H2(1, h1) RQH_H2(2, h2) RQH_H2(3, h3)                                             \
-            RQH_H2(4, h4) RQH_H2(5, h5) RQH_H2(6, h6) RQH_H2(7, h7)                                             \
-            sh[i] = 1;                                                                                          \
+        if (ov > 0xFFFFu) {                     /* (past int16: rqh_row_h2, out of the loop's lines) */          \
+            int32_t w_[RQH_NL] = {h0, h1, h2, h3, h4, h5, h6, h7};                                              \
+            rqh_row_h2(o, w_, sh + i);                                                                          \
             hot = 1;                                                                                            \
-            if (ov > 0xFFFFu) {                                                                                 \
-                int32_t w_[RQH_NL] = {h0, h1, h2, h3, h4, h5, h6, h7};                                          \
-                rqh_row_sh(o, w_, sh + i);                                                                      \
-            }                                                                                                   \
         }                                                                                                       \
     }
 static FX_RAM __attribute__((noinline)) int rqh_mix8(int16_t *o, const int32_t *y, const int32_t *xs, int32_t *mid,
@@ -308,6 +314,21 @@ static FX_RAM __attribute__((noinline)) int rqh_mix8(int16_t *o, const int32_t *
     return hot;
 }
 
+/* the ring's end inside a line's read, or its warm-up (rev_hqh_run, 2026-12-29: out of the per-block loop): a
+ * contiguous copy, the rows older than the start read as 0: z of them, then the ring from row r + z on */
+static __attribute__((noinline)) const int16_t *rqh_tcopy(rev_hqh_t *s, uint32_t k, uint32_t r, uint32_t D)
+{
+    uint32_t i, j, z = s->e >= D + 1u ? 0u : D + 1u - s->e;
+    int16_t *t = s->t + k;
+    if (z > RQ_NC + 1u) z = RQ_NC + 1u;
+    for (i = 0; i < z; i++) t[i * RQH_NL] = 0, s->tsh[i] = 0;
+    for (j = r + z >= RQH_R ? r + z - RQH_R : r + z; i < RQ_NC + 1u; i++) {
+        t[i * RQH_NL] = s->ring[j * RQH_NL + k];
+        s->tsh[i] = s->sh[j];
+        j = j + 1u == RQH_R ? 0u : j + 1u;
+    }
+    return s->t + RQH_NL + k;
+}
 static __attribute__((noinline)) void rev_hqh_run(rev_hqh_t *s, const int32_t *in, int32_t *mid, int32_t *side,
                                                   const rev_ctl_t *c)
 {
@@ -336,18 +357,8 @@ static __attribute__((noinline)) void rev_hqh_run(rev_hqh_t *s, const int32_t *i
         if (s->bh[b] | s->bh[b + 1u == RQH_NB ? 0u : b + 1u]) qs = s->sh + r + 1u;
         if (r + RQ_NC + 1u <= RQH_R && s->e >= D + 1u) q = s->ring + (r + 1u) * RQH_NL + k;   /* (every row read
                                                          * written since the start: this line's warm-up is over) */
-        else {                                          /* (the ring's end inside, or the warm-up: a contiguous */
-            uint32_t j, z = s->e >= D + 1u ? 0u : D + 1u - s->e;   /*  copy, the rows older than the start read
-                                                         * as 0: z of them, then the ring from row r + z on) */
-            int16_t *t = s->t + k;
-            if (z > RQ_NC + 1u) z = RQ_NC + 1u;
-            for (i = 0; i < z; i++) t[i * RQH_NL] = 0, s->tsh[i] = 0;
-            for (j = r + z >= RQH_R ? r + z - RQH_R : r + z; i < RQ_NC + 1u; i++) {
-                t[i * RQH_NL] = s->ring[j * RQH_NL + k];
-                s->tsh[i] = s->sh[j];
-                j = j + 1u == RQH_R ? 0u : j + 1u;
-            }
-            q = s->t + RQH_NL + k;
+        else {                                          /* (the ring's end inside, or the warm-up: rqh_tcopy) */
+            q = rqh_tcopy(s, k, r, D);
             if (qs) qs = s->tsh + 1u;
         }
         if (qs) am |= FR_FAR(rqh_end_h)(q, qs, (int32_t)f, &s->y[0][k], &s->lp[k], s->p, s->g[k], lo, &act);

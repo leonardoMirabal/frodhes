@@ -215,6 +215,7 @@ cho_side
 tp_mod_c
 rq_in
 rev_hqh_run
++84  # (2026-12-29: rev_hqh_run 84 B smaller, its ring-end copy out of line (rqh_tcopy): dly_rd_c on where it was)
 dly_rd_c     # (2026-12-03: the delay's reads ahead (DLY_PRE) and its block settings, out of dly_loop_ca / cd and fx_delay:
 dly_setup_c  # in the padding's room, so the code after it stays where it was)
 eq_df1g
@@ -249,6 +250,8 @@ ri_mix
 fx_width
 > rqh_mix8  # (2026-12-28: 438 B bigger (4204e65b): at the end of the rest of .text, which stays where 91f661a9 had it)
 > cmp_lvl0  # (2026-12-28: the compressor's switch-on level (efb59800), rare: out of the effects' code in the rest of .text)
+> rqh_tcopy  # (2026-12-29: the HALL's ring-end copy and its rows past int16 (rqh_row_h2), rare: out of
+> rqh_row_h2  # rev_hqh_run and rqh_mix8, after the rest of .text)
 .rodata @0x2029390  # (2026-11-27: pinned at 0.9.14's address: the screen's SEQUENCER fix grew the rest of .text 278 B, the
                     # tables one step on (KH_G 0x20369d4 -> 0x2036ae4) and row 277's worst +200 .. 470 us (app / whole
                     # ISR); with padding, every main-loop change moved them. Before: +4016, after the a14 merge)
