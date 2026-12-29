@@ -22,14 +22,9 @@ static int32_t bar_sat(int32_t v)
 /* ---- log2 in Q8 (a linear mantissa: within 0.09, 0.5 dB) and back; 32-bit shifts only */
 static int32_t bar_log2_32(uint32_t v)
 {
-    int32_t p = 0;
-    uint32_t t = v;
+    int32_t p;
     if (!v) return BAR_LZERO;
-    if (t >> 16) { t >>= 16; p += 16; }
-    if (t >> 8) { t >>= 8; p += 8; }
-    if (t >> 4) { t >>= 4; p += 4; }
-    if (t >> 2) { t >>= 2; p += 2; }
-    if (t >> 1) p += 1;
+    p = 31 - __builtin_clz(v);                      /* (the highest set bit: one instruction on the pi32v2, 1.0.3) */
     return p * 256 + (int32_t)((p >= 8 ? v >> (p - 8) : v << (8 - p)) & 255u);
 }
 static int32_t bar_log2_64(uint64_t q)
@@ -164,6 +159,7 @@ static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
  * pulse is |u(theta)| / cos(theta / 2), u the pulse's spectrum at the mode (u = F b >> 20 a sample). The table's 66
  * points are played Delta = 2^16 / prate samples apart, so |u| = |b| / 2^20 x pamp / 2^15 x Delta x |P(theta Delta)|,
  * P the table's spectrum (Goertzel, 66 MACs). A mode over half the table's point rate gets nothing. */
+_Static_assert(!((BAR_PLEN + 2u) & 1u), "bar_predict: an even pulse length (two points a turn)");
 static void bar_predict(bar_voice_t *v)
 {
     uint32_t m, dq = 0xFFFFFFFFu / v->prate;        /* Delta, Q16 */
@@ -184,9 +180,9 @@ static void bar_predict(bar_voice_t *v)
         ph = (uint32_t)tpe;
         i = ph >> 22;                               /* 2 pi ph in 512 steps over [0, pi) */
         c = i < 256u ? BAR_MOT_COS[i] : -BAR_MOT_COS[512u - i];   /* cos, Q15 = 2 cos in Q14 */
-        for (k = 0; k < BAR_PLEN + 2u; k++) {
-            int32_t s0 = v->pbuf[k] + (int32_t)(((int64_t)c * s1) >> 14) - s2;
-            s2 = s1; s1 = s0;
+        for (k = 0; k < BAR_PLEN + 2u; k += 2u) {   /* (two points a turn, s1 and s2 trading roles: no moves) */
+            s2 = v->pbuf[k] + (int32_t)(((int64_t)c * s1) >> 14) - s2;
+            s1 = v->pbuf[k + 1u] + (int32_t)(((int64_t)c * s2) >> 14) - s1;
         }
         q = (int64_t)s1 * s1 + (int64_t)s2 * s2 - (((int64_t)c * s1) >> 14) * s2;
         if (q <= 0) continue;
@@ -876,6 +872,18 @@ static bar_lv_t bar_lv[BAR_NV * BAR_NM];
 static int16_t bar_top[BAR_NBIN][2];
 static uint8_t bar_topi[BAR_NBIN][2];
 
+#define BAR_NB_NONE (-0x7FFFFFFF)                   /* a band with no masker in reach */
+_Static_assert(BAR_NV * BAR_NM <= 255u, "bar_budget_run: a candidate's index in 8 bits");
+__attribute__((noinline)) static void bar_heap_down(uint32_t *h, uint32_t n, uint32_t i)   /* the min-heap h[0, n): h[i] sifted down */
+{
+    uint32_t x = h[i], c;
+    while ((c = 2u * i + 1u) < n) {
+        if (c + 1u < n && h[c + 1u] < h[c]) c++;
+        if (h[c] >= x) break;
+        h[i] = h[c]; i = c;
+    }
+    h[i] = x;
+}
 static uint32_t bar_budget_run(void);
 static void bar_budget(void)
 {
@@ -886,9 +894,8 @@ static uint32_t bar_budget_run(void)                /* returns the ranking's own
 {
     uint32_t i, m, n = 0, nc = 0, used = bar_upper_units(), unit, cap, rank = 0;
     uint32_t fixed = bar_cost_fixed(&unit);
-    int32_t lref = BAR_LZERO;
-    uint8_t cand[BAR_NV * BAR_NUP];
-    int16_t aud[BAR_NV * BAR_NUP];
+    int32_t lref = BAR_LZERO, nb[BAR_NBIN];
+    uint32_t key[BAR_NV * BAR_NUP];                 /* the candidates: audibility + 32768 << 8 | index into bar_lv */
     for (;;) {                                      /* the cap, in units: (gate - margin - the rest) / unit */
         uint32_t lim = BAR_NS_GATE - BAR_NS_MARGIN, cost = fixed + rank;
         cap = cost < lim ? (lim - cost) / unit : 0u;
@@ -947,19 +954,26 @@ static uint32_t bar_budget_run(void)                /* returns the ranking's own
         if (l > bar_top[b][0]) { bar_top[b][1] = bar_top[b][0]; bar_topi[b][1] = bar_topi[b][0]; bar_top[b][0] = l; bar_topi[b][0] = (uint8_t)i; }
         else if (l > bar_top[b][1]) { bar_top[b][1] = l; bar_topi[b][1] = (uint8_t)i; }
     }
+    for (i = 0; i < BAR_NBIN; i++) {                /* each band's masking from the bands around it (d != 0): the
+                                                     * loudest partial there less the spread (never the candidate
+                                                     * itself, which is in its own band); BAR_NB_NONE: none in reach */
+        int32_t d, best = BAR_NB_NONE;
+        for (d = -3; d <= 3; d++) {
+            int32_t bb = (int32_t)i + d, mk;
+            if (!d || bb < 0 || bb >= (int32_t)BAR_NBIN || bar_topi[bb][0] == 0xFF) continue;
+            mk = bar_top[bb][0] - BAR_DB(BAR_MOFF_DB) - (d < 0 ? BAR_DB(BAR_MUP_DB) * -d : BAR_DB(BAR_MDN_DB) * d);
+            if (mk > best) best = mk;
+        }
+        nb[i] = best;
+    }
     for (i = 0; i < n; i++) {                       /* the candidates' audibility: level - max(floor, masking) */
         const bar_voice_t *v = &bv[bar_lv[i].v];
-        int32_t b = v->m[bar_lv[i].m].bin, t = lref - BAR_DB(BAR_FLOOR_DB), d, a;
+        int32_t b = v->m[bar_lv[i].m].bin, t = lref - BAR_DB(BAR_FLOOR_DB), a;
         uint32_t j;
         if (bar_lv[i].m < BAR_UP0) continue;
-        for (d = -3; d <= 3; d++) {
-            int32_t bb = b + d, mk;
-            if (bb < 0 || bb >= (int32_t)BAR_NBIN) continue;
-            j = bar_topi[bb][0] == i ? 1u : 0u;     /* not masked by itself */
-            if (bar_topi[bb][j] == 0xFF) continue;
-            mk = bar_top[bb][j] - BAR_DB(BAR_MOFF_DB) - (d < 0 ? BAR_DB(BAR_MUP_DB) * -d : BAR_DB(BAR_MDN_DB) * d);
-            if (mk > t) t = mk;
-        }
+        if (nb[b] > t) t = nb[b];                   /* (BAR_NB_NONE is under every t: a level is >= -32767 - 32768) */
+        j = bar_topi[b][0] == i ? 1u : 0u;          /* its own band: not masked by itself */
+        if (bar_topi[b][j] != 0xFF && bar_top[b][j] - BAR_DB(BAR_MOFF_DB) > t) t = bar_top[b][j] - BAR_DB(BAR_MOFF_DB);
         {   /* masking only breaks near ties: its credit is capped */
             int32_t fl = lref - BAR_DB(BAR_FLOOR_DB), cr = t - fl;
             if (cr > BAR_DB(BAR_MCAP_DB)) cr = BAR_DB(BAR_MCAP_DB);
@@ -968,20 +982,17 @@ static uint32_t bar_budget_run(void)                /* returns the ranking's own
         a -= (bar_log2_32((uint32_t)v->m[bar_lv[i].m].eps) - 16 * 256) >> 1;   /* short-lived partials count less:
                                                      * energy ~ A^2 tau, tau ~ 1 / eps (half a log2 per octave of eps) */
         if (v->fade != 32768) a -= BAR_DB(200);     /* a stolen voice's partials go first: it fades out anyway */
-        aud[nc] = (int16_t)(a < -32767 ? -32767 : a > 32767 ? 32767 : a);
-        cand[nc++] = (uint8_t)i;
+        key[nc++] = (uint32_t)((a < -32767 ? -32767 : a > 32767 ? 32767 : a) + 32768) << 8 | i;
     }
-    for (i = 1; i < nc; i++) {                      /* least audible first (insertion sort, <= 48) */
-        int16_t a = aud[i];
-        uint8_t c = cand[i];
-        uint32_t j = i;
-        while (j && aud[j - 1u] > a) { aud[j] = aud[j - 1u]; cand[j] = cand[j - 1u]; j--; }
-        aud[j] = a; cand[j] = c;
-    }
-    for (i = 0; i < nc && used > cap; i++) {
-        bar_ms_t *s = &bv[bar_lv[cand[i]].v].m[bar_lv[cand[i]].m];
+    /* least audible first, ties in candidate order (the keys are distinct: the index breaks them): a min-heap, popped
+     * only while over the cap (the insertion sort before 1.0.3 sorted every candidate; the same order) */
+    for (i = nc / 2u; i-- > 0;) bar_heap_down(key, nc, i);
+    while (nc && used > cap) {
+        bar_ms_t *s = &bv[bar_lv[key[0] & 0xFFu].v].m[bar_lv[key[0] & 0xFFu].m];
         if (s->amp) { s->live = 2; used -= BAR_NSUB - 1u; }                       /* faded over its next sub-block */
         else { s->live = 0; s->x1 = s->x2 = s->err = 0; used -= BAR_NSUB; }      /* never sounded: nothing to fade */
+        key[0] = key[--nc];
+        bar_heap_down(key, nc, 0);
     }
     if (used > cap) {                               /* still over (should not happen): every unranked upper slot goes */
         for (i = 0; i < BAR_NV; i++)

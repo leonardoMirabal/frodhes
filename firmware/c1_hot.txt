@@ -38,6 +38,8 @@ bar_note_off
 bar_all_off
 bar_cost_fixed
 bar_begin
+bar_heap_down  # (1.0.3: the budget's ranking: a heap, bar_log2_32 by clz; the room they left:)
++30  # (bar_run on at 1.0.2's addresses)
 bar_run
 bar_run_fade
 bar_out_rad_w
