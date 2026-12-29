@@ -624,8 +624,9 @@ static void rh_pu_boot(void)
     for (f = 0; f < 2u; f++) for (i = 0; i < 2u * (RH_PU_N + 1); i++) rh_pu_phim[f][i] = RH_PHIM[f][i];
 }
 #define RH_PU_PHIM(f) ((const int32_t *)rh_pu_phim[f])
-#elif FR_C1
-/* The two-core FM-1: both pickup families' tables are always in RAM. The swung pickups read them at spread points
+#elif FR_C1 && !BOARD_SMK37
+/* The two-core FM-1: both pickup families' tables are always in RAM (the SMK-37's two-core build keeps them and the
+ * steal fade's gains in flash, as 1.0.1: its larger main loop leaves no room in .ramx, 2026-12-29). The swung pickups read them at spread points
  * every sub-block, and from flash those reads thrash the cache both cores share (core 1's effects and core 0's
  * audio code missed: the row-277 soak lost ~200 us of core-1 work, hil_cpu ~300 us). rh_pu_boot copies them
  * (app_main, before any note); the same values, so the same sound. Room: app.ld (the user stack) and frodhes.c */
