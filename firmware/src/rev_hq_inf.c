@@ -419,6 +419,35 @@ __attribute__((noinline)) static uint32_t ri_young(rev_inf_t *s, uint32_t k, uin
     for (i = 0; i < f; i++) s->y[i][k] = 0;
     return f;
 }
+/* SIZE moved, DAMP moved (ri_tank, 2026-12-29: out of rev_inf_run's per-block code, the lines core 1 reads every pass;
+ * the same integers): the lengths' target, the new lengths (at once, or a cross-fade of the reads), the half rate's k */
+__attribute__((noinline)) static void ri_tlen(rev_inf_t *s, int32_t size)
+{
+    uint32_t k;
+    for (k = 0; k < RI_NL; k++) s->tlen[k] = (uint16_t)((RI_LEN[k] * (uint32_t)(127 + size)) / 254u);
+    s->gsz = size;
+}
+__attribute__((noinline)) static void ri_len(rev_inf_t *s)
+{
+    uint32_t k;
+    if (!s->len[0] || !s->full || !rev_inf_active(s))   /* (a start, a tank silent: at once) */
+        for (k = 0; k < RI_NL; k++) s->len[k] = s->tlen[k];
+    else {                                      /* the reads cross-fade from the old lengths to the new */
+        for (k = 0; k < RI_NL; k++) {
+            s->lo[k] = s->len[k];
+            s->mI[k] = (uint16_t)(s->mI[k] + s->tlen[k] - s->len[k]);   /* (the latched read moves with it) */
+            s->len[k] = s->tlen[k];
+        }
+        s->xf = 1, s->xw = (int32_t)(16384u % (RI_NB * RI_XS));   /* (the last row's weight exactly 1) */
+    }
+}
+__attribute__((noinline)) static void ri_ikd(rev_inf_t *s, int32_t damp)
+{
+    int32_t k = (int32_t)(FR_FAR(exp2_neg)((uint32_t)damp * RI_KI) >> 1);
+    k = k < 12288 ? k : 12288;
+    s->ik = damp ? 16384 - (rq_sqrt15((16384 - k) << 1) >> 1) : 16384;
+    s->ikd = damp;
+}
 /* one tank block: RI_NB samples of s->x in, the taps into mo / so */
 static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t *mo, int32_t *so, const rev_ctl_t *c, int32_t xi)
 {
@@ -436,35 +465,16 @@ static inline __attribute__((always_inline)) void ri_tank(rev_inf_t *s, int32_t 
         dec = c->decay > 119 ? 119 : c->decay;
         s->rd = 119;
     }
-    if (FX_UNL(s->gsz != c->size)) {
-        for (k = 0; k < RI_NL; k++) s->tlen[k] = (uint16_t)((RI_LEN[k] * (uint32_t)(127 + c->size)) / 254u);
-        s->gsz = c->size;
-    }
+    if (FX_UNL(s->gsz != c->size)) FR_FAR(ri_tlen)(s, c->size);
     if (s->xf) ch = 1;                                  /* (a SIZE fade: the gains follow the lengths between) */
     else {                                              /* one fade at a time: a new SIZE waits for its end */
         for (k = 0; k < RI_NL; k++) ch |= s->len[k] != s->tlen[k];
-        if (FX_UNL(ch)) {
-            if (!s->len[0] || !s->full || !rev_inf_active(s))   /* (a start, a tank silent: at once) */
-                for (k = 0; k < RI_NL; k++) s->len[k] = s->tlen[k];
-            else {                                      /* the reads cross-fade from the old lengths to the new */
-                for (k = 0; k < RI_NL; k++) {
-                    s->lo[k] = s->len[k];
-                    s->mI[k] = (uint16_t)(s->mI[k] + s->tlen[k] - s->len[k]);   /* (the latched read moves with it) */
-                    s->len[k] = s->tlen[k];
-                }
-                s->xf = 1, s->xw = (int32_t)(16384u % (RI_NB * RI_XS));   /* (the last row's weight exactly 1) */
-            }
-        }
+        if (FX_UNL(ch)) FR_FAR(ri_len)(s);
     }
     if (ch || s->gdec != dec) { FR_FAR(ri_gains)(s, dec); s->gdec = dec; }
     ct = c->freeze ? 0 : c->damp * RI_KD;
     s->c = s->c < ct ? (ct - s->c > 64 ? s->c + 64 : ct) : (s->c - ct > 64 ? s->c - 64 : ct);
-    if (FX_UNL(c->damp != s->ikd)) {                    /* (the half rate's k, its pole's square root: the same time constant) */
-        int32_t k = (int32_t)(FR_FAR(exp2_neg)((uint32_t)c->damp * RI_KI) >> 1);
-        k = k < 12288 ? k : 12288;
-        s->ik = c->damp ? 16384 - (rq_sqrt15((16384 - k) << 1) >> 1) : 16384;
-        s->ikd = c->damp;
-    }
+    if (FX_UNL(c->damp != s->ikd)) FR_FAR(ri_ikd)(s, c->damp);   /* (the half rate's k, its pole's square root) */
     ct = c->freeze || c->damp <= 60 ? 0 : (c->damp - 60) * RI_KA;
     s->ca = s->ca < ct ? (ct - s->ca > 64 ? s->ca + 64 : ct) : (s->ca - ct > 64 ? s->ca - 64 : ct);
     ct = closed ? 0 : 32768;

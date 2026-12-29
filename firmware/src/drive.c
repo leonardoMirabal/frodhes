@@ -591,7 +591,7 @@ static struct { int32_t sw, w0, w1, d4, g0, g1, g4, ek, eg; uint8_t rest, all; d
 /* fx_drive_types' block start (fx_drive_blk: before the block's first chunk, or at it): the switch's and the TYPE's
  * settings, the blend's ramp, the TYPE's own rows (the knobs and the drive's own state only; the engine's level,
  * which eng_begin decides, at the first chunk: fx_drive_types) */
-static __attribute__((noinline)) void drv_types_blk(uint32_t n, int32_t sw)
+FX_C1_SZ static __attribute__((noinline)) void drv_types_blk(uint32_t n, int32_t sw)
 {
     int32_t d = fx_p[FXP_DRIVE], mv = fx_p[FXP_DRV_MIX], wt = !sw ? 0 : DR_WET(mv), dt = !sw ? 32768 : DR_DRY(mv);
     if (drv_rst_req) { uint32_t t; drv_rst_req = 0; for (t = 2u; t < DRV_N; t++) drv_reset(t); }

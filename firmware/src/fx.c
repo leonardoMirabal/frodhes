@@ -967,10 +967,48 @@ __attribute__((noinline)) static void fx_trem_amp(const int32_t *m, int32_t *L, 
  * wah silent (off, its blend at 0) or the output quiet for 2 blocks: RATE's own (the wah from off starts there) */
 static int32_t wah_xw;                                   /* (below: the wah's blend) */
 static int32_t wah_q RH_SP_SEC(".data.fx_wahq") = -1;
+/* fx_trem_k's tremolo paths (2026-12-29: out of its per-block code, which core 1 reads on every pass with the wah or
+ * the effects off; a call a sub-block with the tremolo on; the same integers): the LFO this sub-block, and the gain
+ * loop (the wah's band-pass first when it runs under a gliding tremolo gain) */
+static __attribute__((noinline)) void tw_lfo(int32_t depth, int32_t *ptl, int32_t *ptr)
+{
+    int32_t tl, tr;
+    int32_t lfo = osc_sine(tw_ph), shp = TWP(FXP_TW_SHAPE);
+    lfo = clampi((int32_t)(((int64_t)lfo * (32768 + 7 * 258 * shp)) >> 15), -32767, 32767);
+    /* sine -> rounded square (x up to 8: 64-bit, 0.9.3: in 32 bits it overflowed above SHAPE 18) */
+    if (TWP(FXP_TW_MODE) == 0) {                /* autopan: equal power around the centre */
+        uint32_t th = (1u << 29) + (uint32_t)((depth * lfo) * 129);
+        tl = (osc_sine(th + (1u << 30)) * 46341) >> 15;   /* sqrt2 cos(theta): unity at the centre */
+        tr = (osc_sine(th) * 46341) >> 15;
+        /* (2026-11-09: 0.9.9's equal-power law again. 2eba440e had capped each side at unity for a v127
+         * chord's +2.6 dB peak at DEPTH 127; with 0.9.10's output level the law's chord peak is +2.0 dB, the
+         * limiter idle (tools/fx_pristine.py pan 127), and the cap's corner at the centre had put the LFO's
+         * sidebands on every note: F05's off-harmonic energy +8 dB over 0.9.9's, tools/release_diff.py inh) */
+    } else {                                     /* amplitude: down from full by depth */
+        int32_t g = 32768 - (((depth * 258) * ((32767 - lfo) >> 1)) >> 15);
+        tl = tr = (g * (254 + depth)) / 254;     /* the average dip, given back (0.6) */
+    }
+    *ptl = tl, *ptr = tr;
+}
+static __attribute__((noinline)) void tw_gain_sub(const int32_t *m, int32_t *L, int32_t *R, uint32_t sb, uint32_t n, int32_t sw,
+                                                  int32_t wgq, int32_t wgs, int32_t depth, int32_t wq, int32_t gl, int32_t gr,
+                                                  int32_t dl, int32_t dr)
+{
+    int32_t wt[32];
+    uint32_t j;
+    if (sw == 2) FR_FAR(wah_sub)(m + sb, (sb + 32u < n ? sb + 32u : n) - sb, wt, wgq, wgs, depth, wq);
+    for (j = sb; j < sb + 32u && j < n; j++) {
+        int32_t x = m[j];
+        if (sw == 2) x = wt[j - sb];                 /* touch wah: envelope -> cutoff, RATE = resonance */
+        gl += dl; gr += dr;
+        L[j] += (int32_t)(((int64_t)x * gl) >> 15);
+        R[j] += (int32_t)(((int64_t)x * gr) >> 15);
+    }
+}
 FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_t *L, int32_t *R, uint32_t n, int32_t sw)
 {
-    int32_t depth = TWP(FXP_TW_DEPTH), rate = TWP(FXP_TW_RATE), qt = 9830 - rate * 58, wt[32];
-    uint32_t inc = TW_SYNC ? TW_SYNC : FX_LFO_INC[rate], sb, j;
+    int32_t depth = TWP(FXP_TW_DEPTH), rate = TWP(FXP_TW_RATE), qt = 9830 - rate * 58;
+    uint32_t inc = TW_SYNC ? TW_SYNC : FX_LFO_INC[rate], sb;
 #if FR_CHUNK
     if (FXC_1 && sw == 2 && (wah_q < 0 || !wah_xw || fx_quiet_blocks >= 2u)) wah_q = qt;
     if (sw == 1 && TWP(FXP_TW_SHAPE) > 64) { FR_FAR2(fx_trem_amp)(m, L, R, n, inc); return; }
@@ -981,23 +1019,7 @@ FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_
     for (sb = 0; sb < n; sb += 32u) {
 #endif
         int32_t tl = 32768, tr = 32768, dl, dr, gl = tw_gl, gr = tw_gr, wgq = wah_g << 5, wgs = 0, wq = wah_q;
-        if (FX_UNL(sw == 1)) {                          /* tremolo: the LFO this sub-block */
-            int32_t lfo = osc_sine(tw_ph), shp = TWP(FXP_TW_SHAPE);
-            lfo = clampi((int32_t)(((int64_t)lfo * (32768 + 7 * 258 * shp)) >> 15), -32767, 32767);
-            /* sine -> rounded square (x up to 8: 64-bit, 0.9.3: in 32 bits it overflowed above SHAPE 18) */
-            if (TWP(FXP_TW_MODE) == 0) {                /* autopan: equal power around the centre */
-                uint32_t th = (1u << 29) + (uint32_t)((depth * lfo) * 129);
-                tl = (osc_sine(th + (1u << 30)) * 46341) >> 15;   /* sqrt2 cos(theta): unity at the centre */
-                tr = (osc_sine(th) * 46341) >> 15;
-                /* (2026-11-09: 0.9.9's equal-power law again. 2eba440e had capped each side at unity for a v127
-                 * chord's +2.6 dB peak at DEPTH 127; with 0.9.10's output level the law's chord peak is +2.0 dB, the
-                 * limiter idle (tools/fx_pristine.py pan 127), and the cap's corner at the centre had put the LFO's
-                 * sidebands on every note: F05's off-harmonic energy +8 dB over 0.9.9's, tools/release_diff.py inh) */
-            } else {                                     /* amplitude: down from full by depth */
-                int32_t g = 32768 - (((depth * 258) * ((32767 - lfo) >> 1)) >> 15);
-                tl = tr = (g * (254 + depth)) / 254;     /* the average dip, given back (0.6) */
-            }
-        }
+        if (FX_UNL(sw == 1)) tw_lfo(depth, &tl, &tr);   /* tremolo: the LFO this sub-block (tw_lfo) */
         tw_ph += inc * 32u;
         if (sw == 2) {                                  /* the wah's make-up gain (0.9.3): the band-pass kept its peak,
                                                          * but where the chord sat against the band moved the level
@@ -1034,14 +1056,7 @@ FR_RAM2 static __attribute__((noinline)) void fx_trem_k(const int32_t *m, int32_
             while (mp < me) { int32_t x = *mp++; *lo++ += x; *ro++ += x; }
             continue;
         }
-        if (sw == 2) FR_FAR(wah_sub)(m + sb, (sb + 32u < n ? sb + 32u : n) - sb, wt, wgq, wgs, depth, wq);
-        for (j = sb; j < sb + 32u && j < n; j++) {
-            int32_t x = m[j];
-            if (sw == 2) x = wt[j - sb];                 /* touch wah: envelope -> cutoff, RATE = resonance */
-            gl += dl; gr += dr;
-            L[j] += (int32_t)(((int64_t)x * gl) >> 15);
-            R[j] += (int32_t)(((int64_t)x * gr) >> 15);
-        }
+        tw_gain_sub(m, L, R, sb, n, sw, wgq, wgs, depth, wq, gl, gr, dl, dr);
         tw_gl = tl; tw_gr = tr;
     }
 }
@@ -2174,7 +2189,7 @@ static uint8_t dly_rf;                          /* the rest's fade runs: 1 DIG /
  * what is left of the difference is the old tail's own residue, -79 dBFS.) Sound in the send during
  * the fade: it fades back in (the switches' fade-in). Not during a crossfade (DIG <-> ANA, a DIG time change, the
  * fades around TAPE); a change of the line's owner (TAPE <-> DIG / ANA) drops the fade and the count starts again */
-__attribute__((noinline)) static void dly_rest_chk(uint32_t n, int32_t target, int32_t sw, int snd)
+FX_C1_SZ __attribute__((noinline)) static void dly_rest_chk(uint32_t n, int32_t target, int32_t sw, int snd)
 {
     if (snd) { dly_ring = 1; dly_qz = 0; dly_rf = 0; return; }
     if (!dly_ring) return;
@@ -2917,6 +2932,21 @@ FX_RAM __attribute__((noinline)) static int32_t fx_lv_ramp(int32_t lvl, int stil
 /* the output stage: the bypass, the DC blocker, LEVEL, the look-ahead limiter, the gate (fx_process's end). Its own
  * function (0.9.6): inlined after the effects, their code moved its loops' registers (the limiter's copy 32 -> 36
  * instructions a sample, the DC blocker's a stack load more: cpu_check +36 us on VIBES with every effect) */
+/* the silence gate's fade (fx_out, 2026-12-29: out of its per-block code; it runs only while the gate opens or
+ * closes; the same integers): frames j0 .. j1 - 1 toward t (rounded while it falls; opening, truncated) */
+static __attribute__((noinline)) void gate_run(int32_t *out, uint32_t j0, uint32_t j1, int32_t t)
+{
+    const int32_t rnd = t ? 0 : GATE_RND;
+    uint32_t j;
+    for (j = j0; j < j1; j++) {
+        if (gate_g < t) gate_g = gate_g + 512 > t ? t : gate_g + 512;
+        else if (gate_g > t) gate_g = gate_g - GATE_FALL(gate_g) < t ? t : gate_g - GATE_FALL(gate_g);
+        if (gate_g != 32768) {
+            out[2u * j] = (out[2u * j] * gate_g + rnd) >> 15;
+            out[2u * j + 1u] = (out[2u * j + 1u] * gate_g + rnd) >> 15;
+        }
+    }
+}
 FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t *out, uint32_t n)   /* (RAM: 0.9.6) */
 {
 #if FR_CHUNK
@@ -3044,30 +3074,11 @@ FX_RAM __attribute__((noinline)) static void fx_out(const int32_t *mono, int32_t
              * interrupt's, under the threshold: they kept the gate as it was at their own run) keep its old course;
              * opened from them instead, a note from silence had its first frames unramped, by chance of its start */
             const uint32_t m = fxg_mid;
-            const int32_t rnd0 = t0 ? 0 : GATE_RND;
-            if (gate_g != 32768 || t0 != 32768)
-                for (j = gate_done; j < m; j++) {
-                    if (gate_g < t0) gate_g = gate_g + 512 > t0 ? t0 : gate_g + 512;
-                    else if (gate_g > t0) gate_g = gate_g - GATE_FALL(gate_g) < t0 ? t0 : gate_g - GATE_FALL(gate_g);
-                    if (gate_g != 32768) {
-                        out[2u * j] = (out[2u * j] * gate_g + rnd0) >> 15;
-                        out[2u * j + 1u] = (out[2u * j + 1u] * gate_g + rnd0) >> 15;
-                    }
-                }
+            if (gate_g != 32768 || t0 != 32768) gate_run(out, gate_done, m, t0);
             js = m;
         }
 #endif
-        if (FX_UNL(gate_g != 32768 || gate_tgt != 32768)) {
-            const int32_t rnd = gate_tgt ? 0 : GATE_RND;
-            for (j = js; j < fxc_e; j++) {
-                if (gate_g < gate_tgt) gate_g = gate_g + 512 > gate_tgt ? gate_tgt : gate_g + 512;
-                else if (gate_g > gate_tgt) gate_g = gate_g - GATE_FALL(gate_g) < gate_tgt ? gate_tgt : gate_g - GATE_FALL(gate_g);
-                if (gate_g != 32768) {
-                    out[2u * j] = (out[2u * j] * gate_g + rnd) >> 15;
-                    out[2u * j + 1u] = (out[2u * j + 1u] * gate_g + rnd) >> 15;
-                }
-            }
-        }
+        if (FX_UNL(gate_g != 32768 || gate_tgt != 32768)) gate_run(out, js, fxc_e, gate_tgt);
         gate_done = FXC_Z ? 0u : fxc_e;
     }
     if (!FXC_Z) return;

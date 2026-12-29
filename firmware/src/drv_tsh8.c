@@ -453,7 +453,7 @@ static void ts_first(int32_t a)
 static const int32_t *ts_g0;                       /* (the block's: the swap's old table, its crossfade's) */
 /* the block's start (drive.c drv_types_blk: before the block's first chunk, or at it): the rows, the table's build
  * and swap (the knobs and the TYPE's own state only) */
-static __attribute__((noinline)) void drv_tsh8_blk(uint32_t n, const drv_ctl_t *c)
+FX_C1_SZ static __attribute__((noinline)) void drv_tsh8_blk(uint32_t n, const drv_ctl_t *c)
 {
     int32_t a = c->amount, t = c->tone;
     ts_g0 = 0;

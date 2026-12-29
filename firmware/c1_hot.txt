@@ -148,6 +148,7 @@ log2_q12
 exp2_q16
 drv_run
 drv_types_blk  # (2026-12-16 c: fx_drive_types' and fx_drive's block start, out of them: fx.c fx_blk_pre)
++30  # (2026-12-29: drv_types_blk 30 B smaller (core 1's per-block code cut): the code after it where it was)
 fx_drive_blk
 rh_settle  # (2026-12-28: moved into the padding's room before drv_blend)
 +114  # (2026-12-28: drv_blend at 91f661a9's address)
@@ -160,6 +161,7 @@ fx_filter
 +72  # (2026-12-28: fx_trem_amp at 91f661a9's address)
 fx_trem_amp
 fx_trem_k
++404  # (2026-12-29: fx_trem_k 404 B smaller (core 1's per-block code cut): the code after it where it was)
 fx_tab_ram  # (2026-12-28: moved into the padding's room before cho_pos)
 +8  # (2026-12-28: cho_pos at 91f661a9's address)
 cho_pos
@@ -188,6 +190,7 @@ fx_reverb_blk  # (2026-12-16 c: fx_reverb's block start, out of fx_process (inli
 fx_pd_slow    # (2026-12-16 b: the pre-delay's fill / tap fade, noinline: out of fx_process's hot path, in its room)
 fx_blk_pre    # (2026-12-16 c: the effects' block start, core 1 at its job's start, before chunk 0's voices are in:
 drv_tsh8_blk  # fx.c fxb; in the padding's room, as the other parts, each after the function it came out of or
++30  # (2026-12-29: drv_tsh8_blk 30 B smaller (core 1's per-block code cut): the code after it where it was)
 fx_trem_blk   # in a padding's room)
 lat_start     # (2026-12-16 e: lat_early out with LAT_EARLY 0; the code after it moved up by its size, the layout
               # the FM-1 measured best: 0 reads over 2400 on row 277 with the PC storm)
@@ -201,6 +204,7 @@ fx_lv_ramp
 fx_spread_dry
 fx_xf_side
 fx_out
++192  # (2026-12-29: fx_out 192 B smaller (core 1's per-block code cut): the code after it where it was)
 ts_in2q
 ts_br2qa
 ts_aa1
@@ -229,10 +233,10 @@ ri_young
 fx_eq_blk  # (2026-12-16 c: fx_eq's block start, out of it: fx.c fx_blk_pre; in the padding's room)
        # line of it maps to the same set as on 0.9.12's storm passes; 4 KB of flash. 2026-12-03: less dly_rd_c and
        # dly_setup_c: rq_sqrt15 on where the FX_C1_SZ build measured it)
-+58  # (2026-12-28: rq_sqrt15 at 91f661a9's address)
++72  # (2026-12-28: rq_sqrt15 at 91f661a9's address)
 rq_sqrt15
 rev_inf_run
-+112  # (2026-12-28: rq_ret at 91f661a9's address)
++314  # (2026-12-28: rq_ret at 91f661a9's address)
 rq_ret
 rqh_dif
 rqh_end
@@ -252,6 +256,12 @@ fx_width
 > cmp_lvl0  # (2026-12-28: the compressor's switch-on level (efb59800), rare: out of the effects' code in the rest of .text)
 > rqh_tcopy  # (2026-12-29: the HALL's ring-end copy and its rows past int16 (rqh_row_h2), rare: out of
 > rqh_row_h2  # rev_hqh_run and rqh_mix8, after the rest of .text)
+> tw_lfo  # (2026-12-29: core 1's rare paths out of its per-block code: the tremolo's LFO and gain loop (fx_trem_k),
+> tw_gain_sub  # the silence gate's fade (fx_out), INFINITE's SIZE and DAMP moves (rev_inf_run): after the rest of .text)
+> gate_run
+> ri_tlen
+> ri_len
+> ri_ikd
 .rodata @0x2029390  # (2026-11-27: pinned at 0.9.14's address: the screen's SEQUENCER fix grew the rest of .text 278 B, the
                     # tables one step on (KH_G 0x20369d4 -> 0x2036ae4) and row 277's worst +200 .. 470 us (app / whole
                     # ISR); with padding, every main-loop change moved them. Before: +4016, after the a14 merge)

@@ -161,7 +161,7 @@ static int16_t eq_btg[EQ_NB], eq_btf;   /* (the block's: fx_eq_blk) */
 static uint32_t eq_bmv, eq_brest;
 /* fx_eq's block start: the targets, which bands run and glide (the parameters and the EQ's own state only: fx.c
  * fx_blk_pre runs it before the block's first chunk, or the first chunk does) */
-static __attribute__((noinline)) void fx_eq_blk(void)
+FX_C1_SZ static __attribute__((noinline)) void fx_eq_blk(void)
 {
     int16_t *tg = eq_btg, tf;
     uint32_t b, mv = 0;
