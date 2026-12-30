@@ -723,7 +723,7 @@ def test_runner_retry_with_the_run_conclusion(jobs, concl, wf, rerun, tmp_path):
 def test_runner_retry_wiring():
     rr = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", "runner-retry.yml")))
     cond = " ".join(rr["jobs"]["retry"]["if"].split())
-    assert "conclusion == 'failure'" in cond and "conclusion == 'cancelled'" in cond and "run_attempt < 3" in cond
+    assert "conclusion == 'failure'" in cond and "conclusion == 'cancelled'" in cond and "run_attempt < 8" in cond
     steps = rr["jobs"]["retry"]["steps"]
     assert steps[0]["uses"].startswith("actions/checkout")
     body = steps[-1]["run"]
