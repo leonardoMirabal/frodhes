@@ -970,6 +970,20 @@ static void lat_gate_pub(void)                  /* core 0: the gate's engine and
 #ifndef LAT_TAKE
 #define LAT_TAKE 1                              /* (app_audio: chunk 1's front on core 0 when core 1 is behind) */
 #endif
+/* LAT_TAKE2 (the FM-1, 1.0.3): LAT_TAKE's chunk 1 front on core 0, tried again after chunk 2's voices. Right after
+ * chunk 1's voices core 1 is often still on chunk 0's front (a strike block: chunk 0 late, its pass on a cold cache),
+ * so the front could not be taken and core 1 ran chunk 1 whole after chunk 0: the block's first interrupt waited for
+ * that path (hil_cpu --worst's attack blocks). Now chunk 1 is held back from core 1 (c1_rdy stays at chunk 0's end)
+ * while core 1 is still on chunk 0 and its front is not done; after chunk 2's voices core 0 runs chunk 1's front when
+ * chunk 0's is done (in order, fxf_done), then hands chunk 1 over: core 1 runs only its back. Core 1 cannot reach chunk
+ * 1 before c1_rdy rises, so the front runs on one core: the same integers on any placement (fx.c C1_PRE_C0) */
+#ifndef LAT_TAKE2
+#if LAT_TAKE && !defined(DINGHY_HOST)
+#define LAT_TAKE2 1
+#else
+#define LAT_TAKE2 0
+#endif
+#endif
 #ifndef LAT_EARLY
 #define LAT_EARLY 0                             /* (app_audio: the block's job handed over at its first interrupt's
                                                  * start, before chunk 0's voices, when the last tail is over. Off:
@@ -1030,6 +1044,27 @@ static void lat_help_host(uint32_t e)           /* the host twin: core 0's front
     c1_rdy = e;
 }
 #endif
+#endif
+#if LAT_TAKE2
+static uint8_t lat_hold;                        /* (this block: chunk 1 held back from core 1) */
+static __attribute__((noinline)) uint32_t lat_take2(uint32_t j, uint32_t k)   /* the block's first interrupt, after
+                                                 * chunk j's voices (j = k, 2k): 0 = chunk j not handed over yet */
+{
+    uint32_t x, y;
+    if (j == k) {
+        lat_hold = 0;
+        fr_c1_sync(); x = c1_fxd; fr_c1_sync(); y = c1_fxd;
+        if (x != y || x >= k) return 1;         /* (core 1 done with chunk 0: it takes chunk 1 now) */
+        if (fxf_rd() == k) { fxf_chunk(c1_mono, k, 2u * k, LAT_LB); return 1; }   /* (LAT_TAKE's) */
+        lat_hold = 1;                           /* (chunk 0's front not done yet: chunk 1 waits) */
+        return 0;
+    }
+    if (lat_hold) {
+        lat_hold = 0;
+        if (fxf_rd() == k) fxf_chunk(c1_mono, k, 2u * k, LAT_LB);   /* (else core 1 runs it whole, as before) */
+    }
+    return 1;
+}
 #endif
 static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_t e, uint32_t t0)
 {
@@ -1199,12 +1234,16 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
                  * itself when core 1 is still on the chunk before (c1_front_take): core 1's path there (the last
                  * block's tail, the block-start work, then these frames) is the interrupt's longer one when the
                  * effects run heavy; core 0's has the room */
+#if LAT_TAKE2
+                if (!o && j && j <= 2u * k && !lat_take2(j, k)) continue;   /* (chunk 1 held for its front on core 0) */
+#else
                 if (!o && j && j + k <= e - FR_LAT_TAIL && c1_front_take(j / k, k)) {
                     fxf_chunk(c1_mono, j, j + k, LAT_LB);
 #if defined(C1PF_ON)
                     lat_pf_tk = 24u;
 #endif
                 }
+#endif
 #endif
                 fr_c1_sync();
 #if FR_LAT_TAIL && C1_PRE_C0
