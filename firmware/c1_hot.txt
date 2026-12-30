@@ -23,6 +23,7 @@ eng_switch
 rh_pz
 rh_pz_mix
 bar_load_pulse
+bar_pulse_mk  # (1.0.3: bar_load_pulse's body, shared with bar_cc_fill)
 bar_lt_pulse
 bar_nz_strike
 bar_coefs
@@ -30,6 +31,7 @@ bar_log2_32
 bar_log2_64
 bar_card_gain
 bar_init
+bar_vsig  # (1.0.3: bar_init's, shared)
 bar_strike
 bar_left
 bar_pulse_at
@@ -37,8 +39,9 @@ bar_exp2
 bar_note_off
 bar_all_off
 bar_begin
+bar_pred_g  # (1.0.3: bar_predict's pass, shared with bar_cc_fill)
 bar_heap_down  # (1.0.3: the budget's ranking: a heap, bar_log2_32 by clz; the room they left:)
-+30  # (bar_run on at 1.0.2's addresses)
++106  # (bar_run on at 1.0.2's addresses; 1.0.3: +76, the strike code before it 76 B smaller)
 bar_run
 bar_run_fade
 bar_out_rad
@@ -200,7 +203,7 @@ fx_lv_ramp
 fx_spread_dry
 fx_xf_side
 fx_out
-+192  # (2026-12-29: fx_out 192 B smaller (core 1's per-block code cut): the code after it where it was)
++190  # (2026-12-29: fx_out 192 B smaller (core 1's per-block code cut): the code after it where it was; 1.0.3: 2 B larger, +190)
 ts_in2q
 ts_br2qa
 ts_aa1
@@ -258,6 +261,7 @@ fx_width
 > ri_tlen
 > ri_len
 > ri_ikd
+< draw_meter  # (1.0.3: the compressor page's meter, main loop: after the tables, the room before their pin full)
 .rodata @0x2029390  # (2026-11-27: pinned at 0.9.14's address: the screen's SEQUENCER fix grew the rest of .text 278 B, the
                     # tables one step on (KH_G 0x20369d4 -> 0x2036ae4) and row 277's worst +200 .. 470 us (app / whole
                     # ISR); with padding, every main-loop change moved them. Before: +4016, after the a14 merge)

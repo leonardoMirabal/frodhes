@@ -139,6 +139,8 @@ typedef struct {
     int32_t tn, tb, tb0;                        /* TUNE (rh_tune_t) at the strike: the pitch bend retunes from it
                                                  * (bar_retune, as rhodes.c v->tn); the bend its sounding slots are
                                                  * tuned to, the bend at the strike (the slots not sounding) */
+    int32_t knr;                                /* the key-up knock's reach for this strike (bar_knock_reach; -1: not
+                                                 * known yet, computed at the key-up) */
 } bar_voice_t;
 
 static bar_voice_t bv[BAR_NV];
@@ -171,7 +173,7 @@ static volatile int32_t bar_k_decay = 65536, bar_k_rel = 65536;   /* DECAY_K[RIN
 #endif
 #endif
 #if BAR_CC
-static void bar_cc_fill(uint32_t slot, uint32_t note);
+static void bar_cc_fill(uint32_t slot, uint32_t note, uint32_t vel);
 #endif
 static volatile int32_t bar_ring = 64;              /* RING raw 0..127 (BAR_RINGG: the keys with flag bit4) */
 static volatile int32_t bar_thump, bar_felt;        /* KN_KEYUP_B / KN_FELT[NOISE]: the damper's knock and felt noise */

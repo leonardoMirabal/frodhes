@@ -118,24 +118,25 @@ static int32_t bar_lsin(const bar_ms_t *s)
  * (bar_render), so the tone and the floor stay */
 #define BAR_MIX(x) ((int32_t)(((int64_t)(x) * BAR_MIX_G + 16384) >> 15))
 #define BAR_PZI(pb, f, l) (((pb) * BAR_NFAM + (f)) * BAR_NLAYER + (l))
-static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
+/* the strike's force pulse for key `key` of TYPE ty at this velocity, MALLET and WEIGHT: the shape into pbuf, its
+ * rate and amplitude (bar_load_pulse; BAR_CC: bar_cc_fill, the same integers in the main loop) */
+static void bar_pulse_mk(uint32_t ty, uint32_t key, uint32_t vel, int16_t *pbuf, uint32_t *prate, int32_t *pamp)
 {
-    uint32_t ty = bar_sub < BAR_NTYPE ? bar_sub : 0u;   /* constant while the voice lives (engine.c C1) */
-    uint32_t key = (uint32_t)(v->k - BAR_KP[ty]), fam = (uint32_t)bar_fam, f = fam >> 8, f2, l, l2, i;
-    uint32_t pb = BAR_PBAND[v->k->band];               /* the key's pulse band (shared bank) */
+    uint32_t fam = (uint32_t)bar_fam, f = fam >> 8, f2, l, l2, i;
+    uint32_t pb = BAR_PBAND[BAR_KP[ty][key].band];     /* the key's pulse band (shared bank) */
     int32_t a = (int32_t)(fam & 255u), w, pa, pa2, pr, pr2;
     uint32_t vi = RH_VPOS_I[vel], vf = RH_VPOS_F[vel];
     if (f > BAR_NFAM - 1u) { f = BAR_NFAM - 1u; a = 0; }
     f2 = f + 1u < BAR_NFAM ? f + 1u : f;
     l = RH_VLAY_I[vel]; l2 = l + 1u < BAR_NLAYER ? l + 1u : l; w = RH_VLAY_W[vel];
-    FR_FAR2(rh_pz)(v->pbuf, &BAR_PZB, BAR_PZI(pb, f, l));             /* hardness x velocity: one shape, once (the packed bank, rhodes.c
+    FR_FAR2(rh_pz)(pbuf, &BAR_PZB, BAR_PZI(pb, f, l));             /* hardness x velocity: one shape, once (the packed bank, rhodes.c
                                                      * rh_pz: the table's integers, so the same shape as before) */
-    if (w) FR_FAR2(rh_pz_mix)(v->pbuf, &BAR_PZB, BAR_PZI(pb, f, l2), w);   /* A = p11 + ((p12 - p11) w >> 15): an int16 */
+    if (w) FR_FAR2(rh_pz_mix)(pbuf, &BAR_PZB, BAR_PZI(pb, f, l2), w);   /* A = p11 + ((p12 - p11) w >> 15): an int16 */
     if (a) {                                        /* B likewise, then A + ((B - A) a >> 8) (a 0: A) */
         int16_t b[BAR_PLEN + 2];
         FR_FAR2(rh_pz)(b, &BAR_PZB, BAR_PZI(pb, f2, l));
         if (w) FR_FAR2(rh_pz_mix)(b, &BAR_PZB, BAR_PZI(pb, f2, l2), w);
-        for (i = 0; i < BAR_PLEN + 2u; i++) v->pbuf[i] = (int16_t)(v->pbuf[i] + (((b[i] - v->pbuf[i]) * a) >> 8));
+        for (i = 0; i < BAR_PLEN + 2u; i++) pbuf[i] = (int16_t)(pbuf[i] + (((b[i] - pbuf[i]) * a) >> 8));
     }
     {
         const uint16_t (*PA)[RH_NANCH] = BAR_PAMP[ty][key];
@@ -147,10 +148,16 @@ static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
     }
     pa += ((pa2 - pa) * a) >> 8;
     pr += (int32_t)(((int64_t)(pr2 - pr) * a) >> 8);
-    v->prate = (uint32_t)(((uint64_t)((uint32_t)pr << 4) * (uint32_t)bar_mass) >> 12);   /* Q12 -> Q16, x mass */
-    if (!v->prate) v->prate = 1u;
+    *prate = (uint32_t)(((uint64_t)((uint32_t)pr << 4) * (uint32_t)bar_mass) >> 12);   /* Q12 -> Q16, x mass */
+    if (!*prate) *prate = 1u;
     pa = (int32_t)(((int64_t)pa * bar_massi) >> 12);
-    v->pamp = pa > 32767 ? 32767 : pa < 0 ? 0 : pa;
+    *pamp = pa > 32767 ? 32767 : pa < 0 ? 0 : pa;
+}
+static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
+{
+    uint32_t ty = bar_sub < BAR_NTYPE ? bar_sub : 0u;   /* constant while the voice lives (engine.c C1) */
+    bar_pulse_mk(ty, (uint32_t)(v->k - BAR_KP[ty]), vel, v->pbuf, &v->prate, &v->pamp);
+    v->knr = -1;                                    /* (the knock's reach: bar_knock_reach) */
     v->ptab = v->pbuf;
     v->ppos = 0;
     v->pred = 0;                                    /* the slots' strike levels: predicted only if the budget asks */
@@ -176,43 +183,64 @@ __attribute__((noinline)) static void bar_gz2(const int16_t *pb, int32_t ca, int
     }
     r[0] = a1; r[1] = a2; r[2] = b1; r[3] = b2;
 }
-static void bar_predict(bar_voice_t *v)
+/* the pulse's part of the predicted levels (bar_predict): for the slots in `want` (a bit per slot) of key k, the
+ * Goertzel's |P| at the slot's frequency x the point spacing, log2 Q8 less 51 (bar_predict adds the rest), into g
+ * (BAR_LZERO: none: over half the point rate, or nothing there) */
+static void bar_pred_g(const bar_key_t *k, const int16_t *pbuf, uint32_t prate, uint32_t want, int16_t *g)
 {
-    uint32_t m, n = 0, j, dq = 0xFFFFFFFFu / v->prate;   /* Delta, Q16 */
-    int32_t lp = bar_log2_32((uint32_t)v->pamp) + bar_log2_32(dq) - (16 + 35) * 256;
+    uint32_t m, n = 0, j, dq = 0xFFFFFFFFu / prate;   /* Delta, Q16 */
+    int32_t ld = bar_log2_32(dq) - (16 + 35) * 256;
     int32_t cs[BAR_NM], gs[BAR_NM + 1u][2];
-    uint8_t ms[BAR_NM];
-    v->pred = 1;
+    uint8_t mi[BAR_NM];
     for (m = 0; m < BAR_NM; m++) {                  /* the slots to predict and their cos */
-        bar_ms_t *s = &v->m[m];
-        const rh_mode_t *km = BAR_KM(v->k, m);
+        const rh_mode_t *km = BAR_KM(k, m);
         uint64_t tpe;
         uint32_t ph, i;
-        s->lpred = BAR_LZERO;
-        if (!s->live || !s->b || m == 1u) continue;
+        g[m] = BAR_LZERO;
+        if (!(want >> m & 1u)) continue;
         /* turns per sample (Q32) = theta / 2 pi = th 4 / pi (th = theta / 2, Q30), then per table point */
         tpe = ((((uint64_t)(uint32_t)km->th * 1367130551u) >> 30) * dq) >> 16;
         if (tpe >= 0x80000000u) continue;           /* over half the point rate: nothing to speak of */
         ph = (uint32_t)tpe;
         i = ph >> 22;                               /* 2 pi ph in 512 steps over [0, pi) */
         cs[n] = i < 256u ? BAR_MOT_COS[i] : -BAR_MOT_COS[512u - i];   /* cos, Q15 = 2 cos in Q14 */
-        ms[n++] = (uint8_t)m;
+        mi[n++] = (uint8_t)m;
     }
     for (j = 0; j < n; j += 2u) {                   /* two slots a pass (an odd last one with a copy of itself) */
         int32_t r[4];
-        FR_FAR(bar_gz2)(v->pbuf, cs[j], cs[j + 1u < n ? j + 1u : j], r);
+        FR_FAR(bar_gz2)(pbuf, cs[j], cs[j + 1u < n ? j + 1u : j], r);
         gs[j][0] = r[0]; gs[j][1] = r[1]; gs[j + 1u][0] = r[2]; gs[j + 1u][1] = r[3];
     }
     for (j = 0; j < n; j++) {
-        bar_ms_t *s = &v->m[ms[j]];
-        const rh_mode_t *km = BAR_KM(v->k, ms[j]);
-        int32_t c = cs[j], s1 = gs[j][0], s2 = gs[j][1], l;
+        int32_t c = cs[j], s1 = gs[j][0], s2 = gs[j][1];
         int64_t q = (int64_t)s1 * s1 + (int64_t)s2 * s2 - (((int64_t)c * s1) >> 14) * s2;
-        if (q <= 0) continue;
-        l = (bar_log2_64((uint64_t)q) >> 1) + bar_log2_32((uint32_t)(s->b < 0 ? -s->b : s->b)) + lp
-          - (bar_log2_32((uint32_t)km->ch) - 30 * 256);
+        if (q > 0) g[mi[j]] = (int16_t)((bar_log2_64((uint64_t)q) >> 1) + ld);   /* (-13056 .. 3328) */
+    }
+}
+/* the strike's predicted level in each slot, before it sounds (for the mode budget): bar_pred_g's part + the slot's
+ * force b and the pulse's amplitude, less the mode's gain ch; the slots not live, without a force, or V1's tube: none.
+ * v->pred: 0 = not predicted, 1 = predicted, 2 = the slots' lpred hold bar_pred_g's part for every slot but the tube
+ * (BAR_CC: bar_cc_fill computed it in the main loop at the note-on, bar_cc_pred copied it at the strike); the budget's
+ * cost model counts 2 as 0. The same integers either way */
+static void bar_predict(bar_voice_t *v)
+{
+    uint32_t m, want = 0;
+    int32_t la = bar_log2_32((uint32_t)v->pamp);
+    for (m = 0; m < BAR_NM; m++) if (v->m[m].live && v->m[m].b && m != 1u) want |= 1u << m;
+    if (v->pred != 2u) {
+        int16_t g[BAR_NM];
+        bar_pred_g(v->k, v->pbuf, v->prate, want, g);
+        for (m = 0; m < BAR_NM; m++) v->m[m].lpred = g[m];
+    }
+    for (m = 0; m < BAR_NM; m++) {
+        bar_ms_t *s = &v->m[m];
+        int32_t l;
+        if (!(want >> m & 1u) || s->lpred == BAR_LZERO) { s->lpred = BAR_LZERO; continue; }
+        l = s->lpred + bar_log2_32((uint32_t)(s->b < 0 ? -s->b : s->b)) + la
+          - (bar_log2_32((uint32_t)BAR_KM(v->k, m)->ch) - 30 * 256);
         s->lpred = (int16_t)(l < -32767 ? -32767 : l > 32767 ? 32767 : l);
     }
+    v->pred = 1;
 #ifdef DINGHY_HOST
     if (bar_h_pred) for (m = 0; m < BAR_NM; m++) v->m[m].fresh |= 2u;   /* report it after the first block */
 #endif
@@ -289,8 +317,12 @@ static int32_t bar_nz_strike(uint32_t vel)          /* the contact noise a strik
  * its stamp is this strike's inputs, else rh_coef as before: the same integers either way (a knob moved between the
  * queueing and the strike, or a steal's start later: rh_coef in the ISR). The slot index is the queue's: a slot is
  * rewritten only after its event was taken; the ISR preempts the main loop, never the reverse (ok 0 while it writes).
- * 32 x 144 B: the pool (FR_C1: .ramx). Off on the desktop plugin and the HQ builds (their own threads): bars.h */
+ * 1.0.3: the fill also makes the strike's pulse there, for its part of the slots' predicted levels (bar_predict) and the
+ * key-up knock's reach (bar_knock_reach), stamped with bar_vsig and the velocity (bar_cc_pred).
+ * 32 x 176 B: the pool (FR_C1: .ramx). Off on the desktop plugin and the HQ builds (their own threads): bars.h */
 #if BAR_CC
+static uint32_t bar_vsig(void);
+static int32_t bar_knr_mk(const int16_t *pb, uint32_t pr, const int16_t *pt, uint32_t prt, uint32_t th);
 #ifndef BAR_CC_SEC
 #define BAR_CC_SEC ".pool.bar_cc"                       /* (FR_C1 builds, frodhes.c: .ramx) */
 #endif
@@ -299,16 +331,21 @@ typedef struct {
     uint8_t n, ty;                                      /* the key (n - BAR_KEY_LO, clamped as bar_init does), the type */
     int32_t t, kd, kr, b;                               /* rh_tune_t, bar_k_decay, bar_k_rel; the bend the pairs are at */
     int32_t c[BAR_NM][4];                               /* each mode's e0, eps0, e1, eps1 (modes without th: unused) */
+    uint32_t sig;                                       /* (1.0.3) the prediction's stamp: bar_vsig(), the velocity; */
+    uint8_t vel, pv;                                    /* pv 1: lp and knr hold it */
+    int16_t lp[BAR_NM];                                 /* bar_pred_g's part for this strike (bar_cc_pred) */
+    int32_t knr;                                        /* the key-up knock's reach (bar_knock_reach; -1: none) */
 } bar_cc_t;
 static bar_cc_t bar_cc[32] RH_OWN_SECTION(BAR_CC_SEC);
 #if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
-static uint32_t bar_cc_hit, bar_cc_miss;                /* (host: the fallback's test, FRODHES_BARCC_STAT) */
+static uint32_t bar_cc_hit, bar_cc_miss, bar_cc_phit, bar_cc_pmiss;   /* (host: the fallback's test, FRODHES_BARCC_STAT) */
 __attribute__((destructor)) static void bar_cc_stat(void)
 {
-    if (getenv("FRODHES_BARCC_STAT")) fprintf(stderr, "bar_cc hit %u miss %u\n", bar_cc_hit, bar_cc_miss);
+    if (getenv("FRODHES_BARCC_STAT"))
+        fprintf(stderr, "bar_cc hit %u miss %u pred hit %u miss %u\n", bar_cc_hit, bar_cc_miss, bar_cc_phit, bar_cc_pmiss);
 }
 #endif
-static void bar_cc_fill(uint32_t slot, uint32_t note)  /* main loop (eng_post): before the event is published */
+static void bar_cc_fill(uint32_t slot, uint32_t note, uint32_t vel)  /* main loop (eng_post): before the event is published */
 {
     bar_cc_t *c = &bar_cc[slot & 31u];
     uint32_t tyi = eng_want_sub < BAR_NTYPE ? eng_want_sub : 0u, m;
@@ -326,8 +363,36 @@ static void bar_cc_fill(uint32_t slot, uint32_t note)  /* main loop (eng_post): 
         rh_coef(km, km->drel, tb, m == 1u || !(ty->flags & 2u) ? 65536 : kr, &c->c[m][2], &c->c[m][3]);
     }
     c->n = (uint8_t)(n - BAR_KEY_LO); c->ty = (uint8_t)tyi; c->t = t; c->kd = kd; c->kr = kr; c->b = b;
+    {   /* (1.0.3) the strike's pulse as bar_init makes it, from the voicing now (stamped: bar_vsig, the velocity): its
+         * part of the slots' predicted levels (bar_predict, for the mode budget) and the key-up knock's reach (bar_note_off),
+         * off the ISR (a 14-note chord's predictions were ~150 us of the block's first interrupt) */
+        int16_t pb[BAR_PLEN + 2];
+        int32_t pa;
+        uint32_t pr;
+        bar_pulse_mk(tyi, n - BAR_KEY_LO, vel, pb, &pr, &pa);
+        bar_pred_g(k, pb, pr, 0xFDu, c->lp);           /* (every slot but the tube's: bar_predict keeps the live ones) */
+        c->knr = ty->flags & 2u ? bar_knr_mk(pb, pr, BAR_THUMP[BAR_PBAND[k->band]],
+                                             (uint32_t)BAR_PRU[BAR_PRATE_I[tyi][n - BAR_KEY_LO][0]][1] << 4,
+                                             (uint32_t)k->m[0].th) : -1;   /* (a type with a damper: the knock) */
+        c->sig = bar_vsig(); c->vel = (uint8_t)vel; c->pv = 1;
+    }
     RING_PUBLISH();
     c->ok = 1;
+}
+/* ISR (bar_init, a re-strike): the main loop's prediction for this strike, when the slot bar_cc_find gave holds it for
+ * these inputs (its stamp: the voicing, the velocity): the slots' lpred from it, v->pred 2 (bar_predict),
+ * the knock's reach; else as before (bar_predict computes it if the budget asks, bar_knock_reach at the key-up) */
+static void bar_cc_pred(bar_voice_t *v, uint32_t vel, const bar_cc_t *cc)
+{
+    uint32_t m;
+    if (cc && !(cc->pv && cc->vel == vel && cc->sig == v->sig)) cc = 0;
+#if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
+    if (cc) bar_cc_phit++; else bar_cc_pmiss++;
+#endif
+    if (!cc) return;
+    for (m = 0; m < BAR_NM; m++) v->m[m].lpred = cc->lp[m];
+    v->pred = 2;
+    v->knr = cc->knr;
 }
 static const bar_cc_t *bar_cc_find(uint32_t n, uint32_t tyi)   /* ISR: a slot stamped with this strike's inputs */
 {
@@ -352,7 +417,7 @@ static const bar_cc_t *bar_cc_find(uint32_t n, uint32_t tyi)   /* ISR: a slot st
  * Move) as one signature, as rhodes.c rh_vsig: a re-strike with it changed fades the voice as a steal's and starts the
  * note fresh (bar_strike, issue #53); unchanged, it superposes as always. (bar_sub never changes under a live voice:
  * engine.c eng_switch) */
-static inline uint32_t bar_vsig(void)
+__attribute__((noinline)) static uint32_t bar_vsig(void)   /* (one copy: bar_init, bar_strike, bar_cc_fill) */
 {
     uint32_t h = 0x811C9DC5u;
 #define BAR_VSIG_W(x) h = (h ^ (uint32_t)(x)) * 0x01000193u
@@ -466,6 +531,9 @@ static void bar_init(bar_voice_t *v, uint32_t note, uint32_t vel)
     hqb_pulse(v, vel, 0);                           /* HQ: MARIMBA's top keys from the live contact */
 #endif
     bar_lt_pulse(v, vel);                           /* RESPONSE (B: the light touch's soft end) */
+#if BAR_CC
+    bar_cc_pred(v, vel, cc);                        /* (the slots' predicted levels, from the main loop) */
+#endif
 #ifdef DINGHY_PLUGIN
     fr_ofs_apply(&v->ppos, &v->pdly, v->prate, bar_ofs_in);   /* the plugin: from the note's own sample (engine.c) */
 #endif
@@ -560,6 +628,12 @@ static int bar_strike(uint32_t note, uint32_t vel)  /* 0: every voice already wa
             hqb_pulse(v, vel, 1);                   /* HQ: the mallet meets the ringing bar (the live contact) */
 #endif
             bar_lt_pulse(v, vel);                   /* RESPONSE (B: the light touch's soft end) */
+#if BAR_CC
+            {
+                uint32_t tyi = bar_sub < BAR_NTYPE ? bar_sub : 0u;
+                bar_cc_pred(v, vel, bar_cc_find((uint32_t)(v->k - BAR_KP[tyi]), tyi));
+            }
+#endif
 #ifdef DINGHY_PLUGIN
             fr_ofs_apply(&v->ppos, &v->pdly, v->prate, bar_ofs_in);   /* the plugin: from the note's own sample */
 #endif
@@ -638,13 +712,17 @@ static int32_t bar_pulse_at(const int16_t *t, uint32_t prate, uint32_t th, int32
     *l = (bar_log2_64((uint64_t)q) >> 1) + bar_log2_32(dq);
     return 1;
 }
-static int32_t bar_knock_reach(const bar_voice_t *v)
+static int32_t bar_knr_mk(const int16_t *pb, uint32_t pr, const int16_t *pt, uint32_t prt, uint32_t th)
 {
-    uint32_t th = (uint32_t)v->k->m[0].th;
     int32_t ls, lt, l;
-    if (!bar_pulse_at(v->pbuf, v->prate, th, &ls) || !bar_pulse_at(v->pthump, v->prate_thump, th, &lt)) return 32768;
+    if (!bar_pulse_at(pb, pr, th, &ls) || !bar_pulse_at(pt, prt, th, &lt)) return 32768;
     l = ls - lt;
     return l >= 0 ? 32768 : bar_exp2(15 * 256 + l);
+}
+static int32_t bar_knock_reach(const bar_voice_t *v)   /* (BAR_CC: the main loop's, from the strike: v->knr) */
+{
+    if (v->knr >= 0) return v->knr;
+    return bar_knr_mk(v->pbuf, v->prate, v->pthump, v->prate_thump, (uint32_t)v->k->m[0].th);
 }
 
 static void bar_note_off(uint32_t note)
@@ -932,12 +1010,12 @@ static uint32_t bar_budget_run(uint32_t *pu)        /* returns the ranking's own
         if (used <= cap || rank) break;
         rank = BAR_NS_RANK;                         /* over: the ranking itself costs, take it from the cap */
         for (i = 0; i < BAR_NV; i++)
-            if (bv[i].alive && !bv[i].pred && bv[i].ptab == bv[i].pbuf)
+            if (bv[i].alive && bv[i].pred != 1u && bv[i].ptab == bv[i].pbuf)
                 for (m = 0; m < BAR_NM; m++) rank += bv[i].m[m].fresh & 1u ? BAR_NS_PRED : 0u;
     }
 #ifdef DINGHY_HOST
     if (bar_h_pred)
-        for (i = 0; i < BAR_NV; i++) if (bv[i].alive && bv[i].ptab == bv[i].pbuf && !bv[i].pred) bar_predict(&bv[i]);
+        for (i = 0; i < BAR_NV; i++) if (bv[i].alive && bv[i].ptab == bv[i].pbuf && bv[i].pred != 1u) bar_predict(&bv[i]);
 #endif
     {   /* the type's own cap (BAR_TYPE.budget, upper modes; 48 = all) can only lower it */
         uint32_t tcap = (uint32_t)BAR_TYPE[bar_sub < BAR_NTYPE ? bar_sub : 0u].budget * BAR_NSUB;
@@ -961,7 +1039,7 @@ static uint32_t bar_budget_run(uint32_t *pu)        /* returns the ranking's own
         bar_voice_t *v = &bv[i];
         int32_t lg;
         if (!v->alive) continue;
-        if (v->ptab == v->pbuf && !v->pred) bar_predict(v);
+        if (v->ptab == v->pbuf && v->pred != 1u) bar_predict(v);
         lg = bar_log2_32((uint32_t)v->gain) - 29 * 256;
         for (m = 0; m < BAR_NM; m++) {
             const bar_ms_t *s = &v->m[m];
