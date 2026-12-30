@@ -119,8 +119,9 @@ static int32_t bar_lsin(const bar_ms_t *s)
 #define BAR_MIX(x) ((int32_t)(((int64_t)(x) * BAR_MIX_G + 16384) >> 15))
 #define BAR_PZI(pb, f, l) (((pb) * BAR_NFAM + (f)) * BAR_NLAYER + (l))
 /* the strike's force pulse for key `key` of TYPE ty at this velocity, MALLET and WEIGHT: the shape into pbuf, its
- * rate and amplitude (bar_load_pulse; BAR_CC: bar_cc_fill, the same integers in the main loop) */
-static void bar_pulse_mk(uint32_t ty, uint32_t key, uint32_t vel, int16_t *pbuf, uint32_t *prate, int32_t *pamp)
+ * rate and amplitude (bar_load_pulse; BAR_CC_PRED: bar_cc_fill, the same integers in the main loop; noinline: one
+ * place in the hot block, firmware/c1_hot.txt) */
+__attribute__((noinline)) static void bar_pulse_mk(uint32_t ty, uint32_t key, uint32_t vel, int16_t *pbuf, uint32_t *prate, int32_t *pamp)
 {
     uint32_t fam = (uint32_t)bar_fam, f = fam >> 8, f2, l, l2, i;
     uint32_t pb = BAR_PBAND[BAR_KP[ty][key].band];     /* the key's pulse band (shared bank) */
@@ -157,7 +158,7 @@ static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
 {
     uint32_t ty = bar_sub < BAR_NTYPE ? bar_sub : 0u;   /* constant while the voice lives (engine.c C1) */
     bar_pulse_mk(ty, (uint32_t)(v->k - BAR_KP[ty]), vel, v->pbuf, &v->prate, &v->pamp);
-    v->knr = -1;                                    /* (the knock's reach: bar_knock_reach) */
+    v->knr = 0xFFFFu;                               /* (the knock's reach: bar_knock_reach) */
     v->ptab = v->pbuf;
     v->ppos = 0;
     v->pred = 0;                                    /* the slots' strike levels: predicted only if the budget asks */
@@ -186,7 +187,7 @@ __attribute__((noinline)) static void bar_gz2(const int16_t *pb, int32_t ca, int
 /* the pulse's part of the predicted levels (bar_predict): for the slots in `want` (a bit per slot) of key k, the
  * Goertzel's |P| at the slot's frequency x the point spacing, log2 Q8 less 51 (bar_predict adds the rest), into g
  * (BAR_LZERO: none: over half the point rate, or nothing there) */
-static void bar_pred_g(const bar_key_t *k, const int16_t *pbuf, uint32_t prate, uint32_t want, int16_t *g)
+__attribute__((noinline)) static void bar_pred_g(const bar_key_t *k, const int16_t *pbuf, uint32_t prate, uint32_t want, int16_t *g)
 {
     uint32_t m, n = 0, j, dq = 0xFFFFFFFFu / prate;   /* Delta, Q16 */
     int32_t ld = bar_log2_32(dq) - (16 + 35) * 256;
@@ -319,10 +320,12 @@ static int32_t bar_nz_strike(uint32_t vel)          /* the contact noise a strik
  * rewritten only after its event was taken; the ISR preempts the main loop, never the reverse (ok 0 while it writes).
  * 1.0.3: the fill also makes the strike's pulse there, for its part of the slots' predicted levels (bar_predict) and the
  * key-up knock's reach (bar_knock_reach), stamped with bar_vsig and the velocity (bar_cc_pred).
- * 32 x 176 B: the pool (FR_C1: .ramx). Off on the desktop plugin and the HQ builds (their own threads): bars.h */
+ * 32 x 172 B (148 B without BAR_CC_PRED): the pool (FR_C1: .ramx). Off on the desktop plugin and the HQ builds (their own threads): bars.h */
 #if BAR_CC
+#if BAR_CC_PRED
 static uint32_t bar_vsig(void);
 static int32_t bar_knr_mk(const int16_t *pb, uint32_t pr, const int16_t *pt, uint32_t prt, uint32_t th);
+#endif
 #ifndef BAR_CC_SEC
 #define BAR_CC_SEC ".pool.bar_cc"                       /* (FR_C1 builds, frodhes.c: .ramx) */
 #endif
@@ -331,10 +334,12 @@ typedef struct {
     uint8_t n, ty;                                      /* the key (n - BAR_KEY_LO, clamped as bar_init does), the type */
     int32_t t, kd, kr, b;                               /* rh_tune_t, bar_k_decay, bar_k_rel; the bend the pairs are at */
     int32_t c[BAR_NM][4];                               /* each mode's e0, eps0, e1, eps1 (modes without th: unused) */
+#if BAR_CC_PRED
     uint32_t sig;                                       /* (1.0.3) the prediction's stamp: bar_vsig(), the velocity; */
     uint8_t vel, pv;                                    /* pv 1: lp and knr hold it */
     int16_t lp[BAR_NM];                                 /* bar_pred_g's part for this strike (bar_cc_pred) */
-    int32_t knr;                                        /* the key-up knock's reach (bar_knock_reach; -1: none) */
+    uint16_t knr;                                       /* the key-up knock's reach (bar_knock_reach; 0xFFFF: none) */
+#endif
 } bar_cc_t;
 static bar_cc_t bar_cc[32] RH_OWN_SECTION(BAR_CC_SEC);
 #if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
@@ -363,6 +368,7 @@ static void bar_cc_fill(uint32_t slot, uint32_t note, uint32_t vel)  /* main loo
         rh_coef(km, km->drel, tb, m == 1u || !(ty->flags & 2u) ? 65536 : kr, &c->c[m][2], &c->c[m][3]);
     }
     c->n = (uint8_t)(n - BAR_KEY_LO); c->ty = (uint8_t)tyi; c->t = t; c->kd = kd; c->kr = kr; c->b = b;
+#if BAR_CC_PRED
     {   /* (1.0.3) the strike's pulse as bar_init makes it, from the voicing now (stamped: bar_vsig, the velocity): its
          * part of the slots' predicted levels (bar_predict, for the mode budget) and the key-up knock's reach (bar_note_off),
          * off the ISR (a 14-note chord's predictions were ~150 us of the block's first interrupt) */
@@ -371,17 +377,21 @@ static void bar_cc_fill(uint32_t slot, uint32_t note, uint32_t vel)  /* main loo
         uint32_t pr;
         bar_pulse_mk(tyi, n - BAR_KEY_LO, vel, pb, &pr, &pa);
         bar_pred_g(k, pb, pr, 0xFDu, c->lp);           /* (every slot but the tube's: bar_predict keeps the live ones) */
-        c->knr = ty->flags & 2u ? bar_knr_mk(pb, pr, BAR_THUMP[BAR_PBAND[k->band]],
+        c->knr = (uint16_t)(ty->flags & 2u ? bar_knr_mk(pb, pr, BAR_THUMP[BAR_PBAND[k->band]],
                                              (uint32_t)BAR_PRU[BAR_PRATE_I[tyi][n - BAR_KEY_LO][0]][1] << 4,
-                                             (uint32_t)k->m[0].th) : -1;   /* (a type with a damper: the knock) */
+                                             (uint32_t)k->m[0].th) : 0xFFFF);   /* (a type with a damper: the knock) */
         c->sig = bar_vsig(); c->vel = (uint8_t)vel; c->pv = 1;
     }
+#else
+    (void)vel;
+#endif
     RING_PUBLISH();
     c->ok = 1;
 }
 /* ISR (bar_init, a re-strike): the main loop's prediction for this strike, when the slot bar_cc_find gave holds it for
  * these inputs (its stamp: the voicing, the velocity): the slots' lpred from it, v->pred 2 (bar_predict),
  * the knock's reach; else as before (bar_predict computes it if the budget asks, bar_knock_reach at the key-up) */
+#if BAR_CC_PRED
 static void bar_cc_pred(bar_voice_t *v, uint32_t vel, const bar_cc_t *cc)
 {
     uint32_t m;
@@ -394,6 +404,7 @@ static void bar_cc_pred(bar_voice_t *v, uint32_t vel, const bar_cc_t *cc)
     v->pred = 2;
     v->knr = cc->knr;
 }
+#endif
 static const bar_cc_t *bar_cc_find(uint32_t n, uint32_t tyi)   /* ISR: a slot stamped with this strike's inputs */
 {
     uint32_t i;
@@ -531,7 +542,7 @@ static void bar_init(bar_voice_t *v, uint32_t note, uint32_t vel)
     hqb_pulse(v, vel, 0);                           /* HQ: MARIMBA's top keys from the live contact */
 #endif
     bar_lt_pulse(v, vel);                           /* RESPONSE (B: the light touch's soft end) */
-#if BAR_CC
+#if BAR_CC_PRED
     bar_cc_pred(v, vel, cc);                        /* (the slots' predicted levels, from the main loop) */
 #endif
 #ifdef DINGHY_PLUGIN
@@ -628,7 +639,7 @@ static int bar_strike(uint32_t note, uint32_t vel)  /* 0: every voice already wa
             hqb_pulse(v, vel, 1);                   /* HQ: the mallet meets the ringing bar (the live contact) */
 #endif
             bar_lt_pulse(v, vel);                   /* RESPONSE (B: the light touch's soft end) */
-#if BAR_CC
+#if BAR_CC_PRED
             {
                 uint32_t tyi = bar_sub < BAR_NTYPE ? bar_sub : 0u;
                 bar_cc_pred(v, vel, bar_cc_find((uint32_t)(v->k - BAR_KP[tyi]), tyi));
@@ -721,7 +732,7 @@ static int32_t bar_knr_mk(const int16_t *pb, uint32_t pr, const int16_t *pt, uin
 }
 static int32_t bar_knock_reach(const bar_voice_t *v)   /* (BAR_CC: the main loop's, from the strike: v->knr) */
 {
-    if (v->knr >= 0) return v->knr;
+    if (v->knr != 0xFFFFu) return v->knr;
     return bar_knr_mk(v->pbuf, v->prate, v->pthump, v->prate_thump, (uint32_t)v->k->m[0].th);
 }
 

@@ -41,7 +41,7 @@ bar_all_off
 bar_begin
 bar_pred_g  # (1.0.3: bar_predict's pass, shared with bar_cc_fill)
 bar_heap_down  # (1.0.3: the budget's ranking: a heap, bar_log2_32 by clz; the room they left:)
-+106  # (bar_run on at 1.0.2's addresses; 1.0.3: +76, the strike code before it 76 B smaller)
++122  # (bar_run on at 1.0.2's addresses; 1.0.3: +92, the strike code before it 92 B smaller)
 bar_run
 bar_run_fade
 bar_out_rad

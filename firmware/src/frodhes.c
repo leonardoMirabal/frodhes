@@ -105,7 +105,7 @@ static uint8_t c1_off_shown;                    /* (main loop: the footer told c
  * the audio (as .bss would be). Core 0's data only: rhodes.c rh_cc (14 KB, the note-on cache: the main loop fills it,
  * the ISR reads it) and seq.c sq_ev (3.5 KB, the pattern); no core 1 job touches .ramx */
 #define RH_CC_SEC ".ramx.rh_cc"
-#define BAR_CC_SEC ".ramx.bar_cc"                  /* (bars.c: the strike coefficient cache, 5.6 KB) */
+#define BAR_CC_SEC ".ramx.bar_cc"                  /* (bars.c: the strike coefficient cache, 5.5 KB) */
 #define SQ_EV_SEC __attribute__((section(".ramx.sq_ev")))
 /* the main loop's cold buffers to .ramx too, so the pool has room for both pickup tables in RAM (rhodes.c): the user
  * presets (presets.c, 1.5 KB), the store's record buffer (set_store.c, 1.8 KB) and the text's Huffman tables
