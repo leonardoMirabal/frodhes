@@ -3,8 +3,10 @@ name: runner-retry
 # attempts" (macOS arm64 capacity, 2026-11-12, twice on one release). The job then fails with no step run and the
 # whole run is red though no test ran. When a ci, plugin or release run fails (or is cancelled: since 2026-11-15 a
 # real failure cancels the whole ci run), tools/runner_retry.py decides: rerun the failed jobs (gh run rerun --failed,
-# up to attempt 3) only when at least one job failed and no failed or cancelled job ran a step. A job that ran and
-# failed, or a sibling cancelled after it started, is a real failure and is left alone.
+# up to attempt 8) only when at least one job failed and no failed or cancelled job ran a step. A job that ran and
+# failed, or a sibling cancelled after it started, is a real failure and is left alone. Each rerun waits 5 min times
+# the attempt first (5, 10 .. 35 min, about 2.3 h in all): on 2026-12-29 macOS capacity was gone for 45 min and three
+# quick attempts left main red.
 on:
   workflow_run:
     workflows: [ci, plugin, release]
@@ -15,8 +17,9 @@ permissions:
 jobs:
   retry:
     if: ${{ (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
-      && github.event.workflow_run.run_attempt < 3 }}
+      && github.event.workflow_run.run_attempt < 8 }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (tools/runner_retry.py, the default branch's)
       - name: rerun the jobs GitHub never started
@@ -31,6 +34,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" > jobs.json
           python3 tools/runner_retry.py jobs.json --run-conclusion "$CONCLUSION" --workflow "$WORKFLOW" | tee decision.txt
           if grep -q '^rerun:' decision.txt; then
-            echo "rerun attempt $((ATTEMPT + 1)) of 3"
+            echo "rerun attempt $((ATTEMPT + 1)) of 8 after $((ATTEMPT * 5)) min"
+            sleep $((ATTEMPT * 300))
             gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
           fi
