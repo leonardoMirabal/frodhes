@@ -36,5 +36,9 @@ jobs:
           if grep -q '^rerun:' decision.txt; then
             echo "rerun attempt $((ATTEMPT + 1)) of 8 after $((ATTEMPT * 5)) min"
             sleep $((ATTEMPT * 300))
-            gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+            # a rerun started meanwhile (by hand, or a second retry) is not a failure: that rerun goes on
+            if ! gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY" 2> err.txt; then
+              cat err.txt
+              grep -q "already running" err.txt
+            fi
           fi
