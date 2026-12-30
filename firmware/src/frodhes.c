@@ -985,9 +985,14 @@ static void lat_gate_pub(void)                  /* core 0: the gate's engine and
 #endif
 #endif
 #ifndef LAT_EARLY
-#define LAT_EARLY 0                             /* (app_audio: the block's job handed over at its first interrupt's
-                                                 * start, before chunk 0's voices, when the last tail is over. Off:
-                                                 * it slowed core 0 on the FM-1, 2026-12-16) */
+#if LAT_TAKE2 && !BOARD_SMK37
+#define LAT_EARLY 1                             /* (app_audio: the block's job handed over at its first interrupt's
+                                                 * start, before chunk 0's voices, when the last tail is over; 1.0.3:
+                                                 * the bar engine's blocks only, lat_early. It slowed the Rhodes' core 0
+                                                 * on the FM-1, 2026-12-16; off on the host and the SMK-37) */
+#else
+#define LAT_EARLY 0
+#endif
 #endif
 #ifndef DINGHY_HOST
 static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent done (1), or not in time (0) */
@@ -1131,9 +1136,12 @@ static __attribute__((noinline)) uint32_t lat_start(int32_t *out, uint32_t o, ui
  * anyway: ~600 us at the block's start; the first chunk's pass was the block's longest). The tail over, lat_head waits
  * for nothing; neither it nor the job touches what the voices do (as in the order after chunk 0, where the tail may
  * still run meanwhile). 0: not now (lat_start after chunk 0), 2: done, 3: done, the effects on core 0 */
+/* 1.0.3: the bar engine only. Its strike blocks wait on core 1 (VIBES' program change to MARIMBA + 26-note burst row:
+ * chunk 0 ready at ~700 us, core 1 on it only at ~880, after the block's start work; core 0 then waited 400-700 us),
+ * where the Rhodes' wait on core 0 (the hand-over first cost it 60-100 us: the two cores' passes share the cache) */
 static __attribute__((noinline)) uint32_t lat_early(int32_t *out, uint32_t e, uint32_t t0)
 {
-    if (!fr_c1_live() || (lat_pend && fr_c1_busy())) return 0;
+    if (eng_cur != ENG_BARS || !fr_c1_live() || (lat_pend && fr_c1_busy())) return 0;
     return 2u | lat_start(out, 0, e, t0);
 }
 #endif

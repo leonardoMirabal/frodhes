@@ -235,7 +235,7 @@ fx_eq_blk  # (2026-12-16 c: fx_eq's block start, out of it: fx.c fx_blk_pre; in 
 +72  # (2026-12-28: rq_sqrt15 at 91f661a9's address)
 rq_sqrt15
 rev_inf_run
-+154  # (2026-12-30: 314 less 160, the room the bar engine's speed-up took (bar_gz2, bar_run_up) under the tables' pin)
++98  # (2026-12-30: 314 less 160, the room the bar engine's speed-up took (bar_gz2, bar_run_up) under the tables' pin; 1.0.3: less 56, LAT_EARLY's room: the HALL's code from rq_ret on 56 B earlier)
 rq_ret
 rqh_dif
 rqh_end
