@@ -121,7 +121,9 @@ jobs:
   mpc:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-26
+    # Linux: zig cross-compiles both MPC targets on any host, and GitHub's macOS runners were unavailable for hours on
+    # 2026-12-29 / 30 (the job never started, main stayed red). release.yml still builds the shipped zip on macOS.
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
