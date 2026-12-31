@@ -1468,7 +1468,9 @@ in the higher-quality version, with 24 voices. Everything in this manual applies
 DRIVE's first type is **WARM**, the plugin's own drive, in place of FDRV ([DRIVE](#drive)). Its own window shows the pages as cards
 with knobs, with the presets, MIDI learn, the effects' bypass, the sustain latch and five octaves of keys (E1 to E6;
 OCT − and OCT + move them by an octave); a click on an effect's lamp, on
-its tab, switches that effect on or off. Your host saves everything with the project. The host's tempo drives the
+its tab, switches that effect on or off. Keys, tabs and the two switches look pressed while you hold the mouse button
+on them. With the effects bypassed, the effects' knobs, OFF | ON switches and menus dim (they still answer); in
+SETTINGS the BPM row is disabled while the tempo comes from your host or a MIDI clock. Your host saves everything with the project. The host's tempo drives the
 synced effects; the FM-1's sequencer, arpeggiator and chord mode are not in
 the plugin. When a newer Frodhes is out, the plugin downloads its package into Downloads and shows an INSTALL key on
 the window that opens it; close your music software, then install (it asks GitHub at most once a day; SETTINGS >
@@ -1476,7 +1478,7 @@ UPDATES OFF turns it off:
 [PLUGIN.md](PLUGIN.md#check-for-updates)). The downloads, the install and the first-open steps for a plugin that is
 not signed yet: [the README](../README.md#on-your-computer-the-desktop-plugin).
 
-![The desktop plugin's window: the VOICE knobs, two effect sections and a keyboard](manual/img/plugin/plugin-main.png?v=aa00b75a)
+![The desktop plugin's window: the VOICE knobs, two effect sections and a keyboard](manual/img/plugin/plugin-main.png?v=ef26fd84)
 
 ## 18. Appendix: the Akai MPC
 
