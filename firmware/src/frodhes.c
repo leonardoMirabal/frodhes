@@ -105,7 +105,7 @@ static uint8_t c1_off_shown;                    /* (main loop: the footer told c
  * the audio (as .bss would be). Core 0's data only: rhodes.c rh_cc (14 KB, the note-on cache: the main loop fills it,
  * the ISR reads it) and seq.c sq_ev (3.5 KB, the pattern); no core 1 job touches .ramx */
 #define RH_CC_SEC ".ramx.rh_cc"
-#define BAR_CC_SEC ".ramx.bar_cc"                  /* (bars.c: the strike coefficient cache, 4.6 KB) */
+#define BAR_CC_SEC ".ramx.bar_cc"                  /* (bars.c: the strike coefficient cache, 5.5 KB) */
 #define SQ_EV_SEC __attribute__((section(".ramx.sq_ev")))
 /* the main loop's cold buffers to .ramx too, so the pool has room for both pickup tables in RAM (rhodes.c): the user
  * presets (presets.c, 1.5 KB), the store's record buffer (set_store.c, 1.8 KB) and the text's Huffman tables
@@ -970,10 +970,29 @@ static void lat_gate_pub(void)                  /* core 0: the gate's engine and
 #ifndef LAT_TAKE
 #define LAT_TAKE 1                              /* (app_audio: chunk 1's front on core 0 when core 1 is behind) */
 #endif
+/* LAT_TAKE2 (the FM-1, 1.0.3): LAT_TAKE's chunk 1 front on core 0, tried again after chunk 2's voices. Right after
+ * chunk 1's voices core 1 is often still on chunk 0's front (a strike block: chunk 0 late, its pass on a cold cache),
+ * so the front could not be taken and core 1 ran chunk 1 whole after chunk 0: the block's first interrupt waited for
+ * that path (hil_cpu --worst's attack blocks). Now chunk 1 is held back from core 1 (c1_rdy stays at chunk 0's end)
+ * while core 1 is still on chunk 0 and its front is not done; after chunk 2's voices core 0 runs chunk 1's front when
+ * chunk 0's is done (in order, fxf_done), then hands chunk 1 over: core 1 runs only its back. Core 1 cannot reach chunk
+ * 1 before c1_rdy rises, so the front runs on one core: the same integers on any placement (fx.c C1_PRE_C0) */
+#ifndef LAT_TAKE2
+#if LAT_TAKE && !defined(DINGHY_HOST)
+#define LAT_TAKE2 1
+#else
+#define LAT_TAKE2 0
+#endif
+#endif
 #ifndef LAT_EARLY
-#define LAT_EARLY 0                             /* (app_audio: the block's job handed over at its first interrupt's
-                                                 * start, before chunk 0's voices, when the last tail is over. Off:
-                                                 * it slowed core 0 on the FM-1, 2026-12-16) */
+#if LAT_TAKE2 && !BOARD_SMK37
+#define LAT_EARLY 1                             /* (app_audio: the block's job handed over at its first interrupt's
+                                                 * start, before chunk 0's voices, when the last tail is over; 1.0.3:
+                                                 * the bar engine's blocks only, lat_early. It slowed the Rhodes' core 0
+                                                 * on the FM-1, 2026-12-16; off on the host and the SMK-37) */
+#else
+#define LAT_EARLY 0
+#endif
 #endif
 #ifndef DINGHY_HOST
 static int lat_wait_help(uint32_t e, uint32_t us)   /* core 0: the frames sent done (1), or not in time (0) */
@@ -1030,6 +1049,27 @@ static void lat_help_host(uint32_t e)           /* the host twin: core 0's front
     c1_rdy = e;
 }
 #endif
+#endif
+#if LAT_TAKE2
+static uint8_t lat_hold;                        /* (this block: chunk 1 held back from core 1) */
+static __attribute__((noinline)) uint32_t lat_take2(uint32_t j, uint32_t k)   /* the block's first interrupt, after
+                                                 * chunk j's voices (j = k, 2k): 0 = chunk j not handed over yet */
+{
+    uint32_t x, y;
+    if (j == k) {
+        lat_hold = 0;
+        fr_c1_sync(); x = c1_fxd; fr_c1_sync(); y = c1_fxd;
+        if (x != y || x >= k) return 1;         /* (core 1 done with chunk 0: it takes chunk 1 now) */
+        if (fxf_rd() == k) { fxf_chunk(c1_mono, k, 2u * k, LAT_LB); return 1; }   /* (LAT_TAKE's) */
+        lat_hold = 1;                           /* (chunk 0's front not done yet: chunk 1 waits) */
+        return 0;
+    }
+    if (lat_hold) {
+        lat_hold = 0;
+        if (fxf_rd() == k) fxf_chunk(c1_mono, k, 2u * k, LAT_LB);   /* (else core 1 runs it whole, as before) */
+    }
+    return 1;
+}
 #endif
 static __attribute__((noinline)) void lat_head(int32_t *out, uint32_t o, uint32_t e, uint32_t t0)
 {
@@ -1096,9 +1136,12 @@ static __attribute__((noinline)) uint32_t lat_start(int32_t *out, uint32_t o, ui
  * anyway: ~600 us at the block's start; the first chunk's pass was the block's longest). The tail over, lat_head waits
  * for nothing; neither it nor the job touches what the voices do (as in the order after chunk 0, where the tail may
  * still run meanwhile). 0: not now (lat_start after chunk 0), 2: done, 3: done, the effects on core 0 */
+/* 1.0.3: the bar engine only. Its strike blocks wait on core 1 (VIBES' program change to MARIMBA + 26-note burst row:
+ * chunk 0 ready at ~700 us, core 1 on it only at ~880, after the block's start work; core 0 then waited 400-700 us),
+ * where the Rhodes' wait on core 0 (the hand-over first cost it 60-100 us: the two cores' passes share the cache) */
 static __attribute__((noinline)) uint32_t lat_early(int32_t *out, uint32_t e, uint32_t t0)
 {
-    if (!fr_c1_live() || (lat_pend && fr_c1_busy())) return 0;
+    if (eng_cur != ENG_BARS || !fr_c1_live() || (lat_pend && fr_c1_busy())) return 0;
     return 2u | lat_start(out, 0, e, t0);
 }
 #endif
@@ -1199,12 +1242,16 @@ static __attribute__((noinline)) void app_audio(int32_t *out, uint32_t n)
                  * itself when core 1 is still on the chunk before (c1_front_take): core 1's path there (the last
                  * block's tail, the block-start work, then these frames) is the interrupt's longer one when the
                  * effects run heavy; core 0's has the room */
+#if LAT_TAKE2
+                if (!o && j && j <= 2u * k && !lat_take2(j, k)) continue;   /* (chunk 1 held for its front on core 0) */
+#else
                 if (!o && j && j + k <= e - FR_LAT_TAIL && c1_front_take(j / k, k)) {
                     fxf_chunk(c1_mono, j, j + k, LAT_LB);
 #if defined(C1PF_ON)
                     lat_pf_tk = 24u;
 #endif
                 }
+#endif
 #endif
                 fr_c1_sync();
 #if FR_LAT_TAIL && C1_PRE_C0

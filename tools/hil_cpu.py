@@ -31,6 +31,10 @@ PROF_STAMP: 1 the engine, 2..14 fx_process's stages when it is stamped, 15 the r
 --tick: a developer build (APP_DEFS=-DFM1_PROF_TICK ./build.sh) also answers the timer tick's time (platform.c
 tick_prof_reply, CC 100 items 13..16: the longest tick, the most tick time inside one audio block, the mean per block,
 the mean tick): printed per scenario (maxima over its queries; the means as the highest of its queries).
+--phases: splits each scenario's 'held' into its parts, printed as one more line per scenario: held (the chord
+ringing; with a Program Change, up to a query just before it), pc+burst (the Program Change and its burst), release
+(0.4 s after the note-offs), pedal-up (0.4 s after the pedal), with the attack: app_audio / whole ISR maxima each.
+The default output is unchanged (without --phases no query is added).
 --tail: prints the ISR tail per scenario (CC 110/109 = the longest tail after app_audio, CC 108/107 = the longest
 whole ISR, us / 4: every build since the USB ring fix answers them; before, only a developer build).
 --keyadc off|idle|stress: the key converter's developer mode (firmware/src/keyvel.h, CC 41: OFF = no key
@@ -423,6 +427,7 @@ def run_cpu(argv):  # noqa: C901
                           max(query.tail[1], (got[108] << 7 | got[107]) * 4))
         if {107, 108} <= got.keys():
             query.whole = max(query.whole, (got[108] << 7 | got[107]) * 4)   # (the run's, never cleared)
+        query.last = ((got[116] << 7 | got[117]) * 4, (got[108] << 7 | got[107]) * 4 if {107, 108} <= got.keys() else 0)
         return (got[116] << 7 | got[117]) * 4, got[118] * 32, got[115]
 
     def lock_query():
@@ -485,13 +490,23 @@ def run_cpu(argv):  # noqa: C901
         while the chord rings, the chord struck again in the same breath (a TYPE change's fade block under the
         strikes), 0.25 s apart, before the held part's query; pc: (program, burst): that Program Change while the
         chord rings, then 26 ms later the burst's (note, velocity) all at once (monkey seed 3037: a preset of
-        another engine, then a sequencer step of more notes than voices), 0.25 s before the held part's query"""
+        another engine, then a sequencer step of more notes than voices), 0.25 s before the held part's query.
+        --phases: each query's (app_audio, whole ISR) also kept per phase in play.ph (attack, held, pc+burst (a query
+        just before the Program Change: the held part splits there), release, pedal-up)"""
+        ph = play.ph
+
+        def mark(k):
+            if phases:
+                a, w = query.last
+                pa, pw = ph.get(k, (0, 0))
+                ph[k] = (max(pa, a), max(pw, w))
         if pedal:
             cc(64, 127)
         for n in notes:
             out.send(mido.Message("note_on", note=n, velocity=vel))
         wait(0.3)
         attack = query()[0]
+        mark("attack")
         if bypass:
             cc(111, 127)
             wait(0.1)
@@ -501,6 +516,9 @@ def run_cpu(argv):  # noqa: C901
             for n in notes:
                 out.send(mido.Message("note_on", note=n, velocity=vel))
             wait(0.25)
+        if pc is not None and phases:
+            query()                                        # (--phases: the held part before the Program Change)
+            mark("held")
         if pc is not None:
             out.send(mido.Message("program_change", program=pc[0]))
             time.sleep(0.026)
@@ -509,6 +527,7 @@ def run_cpu(argv):  # noqa: C901
             wait(0.25)
         wait(max(0.0, hold - 0.3 - (0.1 if bypass else 0.0) - 0.25 * len(types) - (0.276 if pc else 0.0)))
         held = query()[0]
+        mark("pc+burst" if pc is not None and phases else "held")
         for n in list(notes) + ([n for n, _ in pc[1]] if pc else []):
             out.send(mido.Message("note_off", note=n))
         if bend_on:
@@ -517,13 +536,18 @@ def run_cpu(argv):  # noqa: C901
             return attack, held
         time.sleep(0.4)
         held = max(held, query()[0])                       # the release blocks (before any reset)
+        mark("release")
         if pedal:
             cc(64, 0)
             time.sleep(0.4)
             held = max(held, query()[0])                   # the pedal's release: a damper on every voice at once
+            mark("pedal-up")
         return attack, held
 
     query.bars = (None, None)
+    query.last = (0, 0)
+    phases = "--phases" in sys.argv               # (the held part split: held / pc+burst / release / pedal-up)
+    play.ph = {}
     query.st, query.tail, query.usb, query.whole, query.tick = {}, (0, 0), {}, 0, {}
     usb_bad = []                                      # this run's scenarios with a USB fault (also USB_BAD_RUNS)
     if "--no-usb-stream" not in sys.argv:             # a DAW-like USB audio stream for the whole run (the default)
@@ -602,6 +626,7 @@ def run_cpu(argv):  # noqa: C901
         if scen and not any(k in name for k in scen):
             return                                    # (--scenario: only the scenarios whose name has one of these)
         att = held = 0
+        play.ph = {}
         shed0 = query()[2]
         query.st, query.tail, query.usb, query.tick = {}, (0, 0), {}, {}
         for _ in range(rep):
@@ -622,6 +647,9 @@ def run_cpu(argv):  # noqa: C901
         extra = f"   modes cap/live {query.bars[0]}/{query.bars[1]}" if vibes and query.bars[0] is not None else ""
         print(f"{name:44s} attack {att:5d} us ({100 * att / BLOCK_US:4.1f} %)   held {held:5d} us "
               f"({100 * held / BLOCK_US:4.1f} %)   voices shed {shed}{extra}")
+        if phases and play.ph:
+            print(f"{'':44s} phases (app / whole ISR, us): " + ", ".join(
+                f"{k} {a}/{w}" for k, (a, w) in play.ph.items()))
         if "--tail" in sys.argv or query.tail[1]:
             print(f"{'':44s} ISR tail after app_audio {query.tail[0]:4d} us, whole ISR {query.tail[1]:5d} us")
         print(f"{'':44s} {usb_line(query.usb)}")

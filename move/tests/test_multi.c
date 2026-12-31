@@ -44,9 +44,7 @@ static void *create(const char *dir)          /* a slot picks Frodhes: its init,
         char r[8] = "";
         api->get_param(in, "dev_ready", r, sizeof r);
         if (r[0] == '1') break;
-        int16_t z[256];
-        api->render_block(in, z, 128);
-        usleep(1000);
+        usleep(1000);               /* (no render while the worker boots: one racing its end steps the app) */
     }
     for (int i = 0; i < 8; i++) if (!live[i]) { live[i] = in; break; }
     return in;

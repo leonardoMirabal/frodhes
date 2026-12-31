@@ -22,14 +22,9 @@ static int32_t bar_sat(int32_t v)
 /* ---- log2 in Q8 (a linear mantissa: within 0.09, 0.5 dB) and back; 32-bit shifts only */
 static int32_t bar_log2_32(uint32_t v)
 {
-    int32_t p = 0;
-    uint32_t t = v;
+    int32_t p;
     if (!v) return BAR_LZERO;
-    if (t >> 16) { t >>= 16; p += 16; }
-    if (t >> 8) { t >>= 8; p += 8; }
-    if (t >> 4) { t >>= 4; p += 4; }
-    if (t >> 2) { t >>= 2; p += 2; }
-    if (t >> 1) p += 1;
+    p = 31 - __builtin_clz(v);                      /* (the highest set bit: one instruction on the pi32v2, 1.0.3) */
     return p * 256 + (int32_t)((p >= 8 ? v >> (p - 8) : v << (8 - p)) & 255u);
 }
 static int32_t bar_log2_64(uint64_t q)
@@ -54,9 +49,9 @@ static int32_t bar_exp2(int32_t l)                  /* 2^(l / 256); 0 under 1 */
  * products stay under 2^63) */
 static int64_t bar_q32mul(int32_t k, int64_t p)
 {
-    int64_t a = p < 0 ? -p : p;
-    if (a < (1ll << 31)) return ((int64_t)k * p) >> 32;
-    if (a < (1ll << 47)) return ((int64_t)k * (p >> 16)) >> 16;
+    int64_t a = p < 0 ? -p : p;                     /* (p, p >> 16: 32-bit there, so one 32 x 32 multiply) */
+    if (a < (1ll << 31)) return ((int64_t)k * (int32_t)p) >> 32;
+    if (a < (1ll << 47)) return ((int64_t)k * (int32_t)(p >> 16)) >> 16;
     return ((int64_t)k * (p >> 24)) >> 8;
 }
 
@@ -78,13 +73,14 @@ static int32_t bar_lamp(const bar_ms_t *s)
     return (bar_log2_64((uint64_t)q) >> 1) - s->lsin;
 }
 
-static int32_t bar_sat31(int64_t v)
+static inline __attribute__((always_inline)) int32_t bar_sat31i(int64_t v)   /* (inlined where it runs every chunk) */
 {
 #ifdef DINGHY_HOST
     if (v > 0x7FFFFFFF || v < -0x7FFFFFFF) bar_h_sat++;
 #endif
     return v > 0x7FFFFFFF ? 0x7FFFFFFF : v < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)v;
 }
+static int32_t bar_sat31(int64_t v) { return bar_sat31i(v); }
 
 /* (e, eps) -> the two-multiply form's coefficients and the force gain. A mode under ~4.9 kHz (c1 < 1/2) runs in Q32:
  * x' = 2x - xp + hi(err - c1 x + c2 xp), err = lo (the pole 4x finer than Q30, no shifts); above, in Q30:
@@ -122,24 +118,26 @@ static int32_t bar_lsin(const bar_ms_t *s)
  * (bar_render), so the tone and the floor stay */
 #define BAR_MIX(x) ((int32_t)(((int64_t)(x) * BAR_MIX_G + 16384) >> 15))
 #define BAR_PZI(pb, f, l) (((pb) * BAR_NFAM + (f)) * BAR_NLAYER + (l))
-static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
+/* the strike's force pulse for key `key` of TYPE ty at this velocity, MALLET and WEIGHT: the shape into pbuf, its
+ * rate and amplitude (bar_load_pulse; BAR_CC_PRED: bar_cc_fill, the same integers in the main loop; noinline: one
+ * place in the hot block, firmware/c1_hot.txt) */
+__attribute__((noinline)) static void bar_pulse_mk(uint32_t ty, uint32_t key, uint32_t vel, int16_t *pbuf, uint32_t *prate, int32_t *pamp)
 {
-    uint32_t ty = bar_sub < BAR_NTYPE ? bar_sub : 0u;   /* constant while the voice lives (engine.c C1) */
-    uint32_t key = (uint32_t)(v->k - BAR_KP[ty]), fam = (uint32_t)bar_fam, f = fam >> 8, f2, l, l2, i;
-    uint32_t pb = BAR_PBAND[v->k->band];               /* the key's pulse band (shared bank) */
+    uint32_t fam = (uint32_t)bar_fam, f = fam >> 8, f2, l, l2, i;
+    uint32_t pb = BAR_PBAND[BAR_KP[ty][key].band];     /* the key's pulse band (shared bank) */
     int32_t a = (int32_t)(fam & 255u), w, pa, pa2, pr, pr2;
     uint32_t vi = RH_VPOS_I[vel], vf = RH_VPOS_F[vel];
     if (f > BAR_NFAM - 1u) { f = BAR_NFAM - 1u; a = 0; }
     f2 = f + 1u < BAR_NFAM ? f + 1u : f;
     l = RH_VLAY_I[vel]; l2 = l + 1u < BAR_NLAYER ? l + 1u : l; w = RH_VLAY_W[vel];
-    FR_FAR2(rh_pz)(v->pbuf, &BAR_PZB, BAR_PZI(pb, f, l));             /* hardness x velocity: one shape, once (the packed bank, rhodes.c
+    FR_FAR2(rh_pz)(pbuf, &BAR_PZB, BAR_PZI(pb, f, l));             /* hardness x velocity: one shape, once (the packed bank, rhodes.c
                                                      * rh_pz: the table's integers, so the same shape as before) */
-    if (w) FR_FAR2(rh_pz_mix)(v->pbuf, &BAR_PZB, BAR_PZI(pb, f, l2), w);   /* A = p11 + ((p12 - p11) w >> 15): an int16 */
+    if (w) FR_FAR2(rh_pz_mix)(pbuf, &BAR_PZB, BAR_PZI(pb, f, l2), w);   /* A = p11 + ((p12 - p11) w >> 15): an int16 */
     if (a) {                                        /* B likewise, then A + ((B - A) a >> 8) (a 0: A) */
         int16_t b[BAR_PLEN + 2];
         FR_FAR2(rh_pz)(b, &BAR_PZB, BAR_PZI(pb, f2, l));
         if (w) FR_FAR2(rh_pz_mix)(b, &BAR_PZB, BAR_PZI(pb, f2, l2), w);
-        for (i = 0; i < BAR_PLEN + 2u; i++) v->pbuf[i] = (int16_t)(v->pbuf[i] + (((b[i] - v->pbuf[i]) * a) >> 8));
+        for (i = 0; i < BAR_PLEN + 2u; i++) pbuf[i] = (int16_t)(pbuf[i] + (((b[i] - pbuf[i]) * a) >> 8));
     }
     {
         const uint16_t (*PA)[RH_NANCH] = BAR_PAMP[ty][key];
@@ -151,10 +149,16 @@ static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
     }
     pa += ((pa2 - pa) * a) >> 8;
     pr += (int32_t)(((int64_t)(pr2 - pr) * a) >> 8);
-    v->prate = (uint32_t)(((uint64_t)((uint32_t)pr << 4) * (uint32_t)bar_mass) >> 12);   /* Q12 -> Q16, x mass */
-    if (!v->prate) v->prate = 1u;
+    *prate = (uint32_t)(((uint64_t)((uint32_t)pr << 4) * (uint32_t)bar_mass) >> 12);   /* Q12 -> Q16, x mass */
+    if (!*prate) *prate = 1u;
     pa = (int32_t)(((int64_t)pa * bar_massi) >> 12);
-    v->pamp = pa > 32767 ? 32767 : pa < 0 ? 0 : pa;
+    *pamp = pa > 32767 ? 32767 : pa < 0 ? 0 : pa;
+}
+static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
+{
+    uint32_t ty = bar_sub < BAR_NTYPE ? bar_sub : 0u;   /* constant while the voice lives (engine.c C1) */
+    bar_pulse_mk(ty, (uint32_t)(v->k - BAR_KP[ty]), vel, v->pbuf, &v->prate, &v->pamp);
+    v->knr = 0xFFFFu;                               /* (the knock's reach: bar_knock_reach) */
     v->ptab = v->pbuf;
     v->ppos = 0;
     v->pred = 0;                                    /* the slots' strike levels: predicted only if the budget asks */
@@ -164,36 +168,80 @@ static void bar_load_pulse(bar_voice_t *v, uint32_t vel)
  * pulse is |u(theta)| / cos(theta / 2), u the pulse's spectrum at the mode (u = F b >> 20 a sample). The table's 66
  * points are played Delta = 2^16 / prate samples apart, so |u| = |b| / 2^20 x pamp / 2^15 x Delta x |P(theta Delta)|,
  * P the table's spectrum (Goertzel, 66 MACs). A mode over half the table's point rate gets nothing. */
-static void bar_predict(bar_voice_t *v)
+_Static_assert(!((BAR_PLEN + 2u) & 1u), "bar_predict: an even pulse length (two points a turn)");
+/* the Goertzel of two slots over the pulse (bar_predict), the points read once for both: each slot's s1, s2 the same
+ * integers as its own pass (r[0], r[1] = a's s1, s2; r[2], r[3] = b's) */
+__attribute__((noinline)) static void bar_gz2(const int16_t *pb, int32_t ca, int32_t cb, int32_t *r)
 {
-    uint32_t m, dq = 0xFFFFFFFFu / v->prate;        /* Delta, Q16 */
-    int32_t lp = bar_log2_32((uint32_t)v->pamp) + bar_log2_32(dq) - (16 + 35) * 256;
-    v->pred = 1;
-    for (m = 0; m < BAR_NM; m++) {
-        bar_ms_t *s = &v->m[m];
-        const rh_mode_t *km = BAR_KM(v->k, m);
+    int32_t a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+    const int16_t *pe = pb + BAR_PLEN + 2u;
+    for (; pb < pe; pb += 2) {                      /* (two points a turn, s1 and s2 trading roles: no moves) */
+        int32_t p0 = pb[0], p1 = pb[1];
+        a2 = p0 + (int32_t)(((int64_t)ca * a1) >> 14) - a2;
+        b2 = p0 + (int32_t)(((int64_t)cb * b1) >> 14) - b2;
+        a1 = p1 + (int32_t)(((int64_t)ca * a2) >> 14) - a1;
+        b1 = p1 + (int32_t)(((int64_t)cb * b2) >> 14) - b1;
+    }
+    r[0] = a1; r[1] = a2; r[2] = b1; r[3] = b2;
+}
+/* the pulse's part of the predicted levels (bar_predict): for the slots in `want` (a bit per slot) of key k, the
+ * Goertzel's |P| at the slot's frequency x the point spacing, log2 Q8 less 51 (bar_predict adds the rest), into g
+ * (BAR_LZERO: none: over half the point rate, or nothing there) */
+__attribute__((noinline)) static void bar_pred_g(const bar_key_t *k, const int16_t *pbuf, uint32_t prate, uint32_t want, int16_t *g)
+{
+    uint32_t m, n = 0, j, dq = 0xFFFFFFFFu / prate;   /* Delta, Q16 */
+    int32_t ld = bar_log2_32(dq) - (16 + 35) * 256;
+    int32_t cs[BAR_NM], gs[BAR_NM + 1u][2];
+    uint8_t mi[BAR_NM];
+    for (m = 0; m < BAR_NM; m++) {                  /* the slots to predict and their cos */
+        const rh_mode_t *km = BAR_KM(k, m);
         uint64_t tpe;
-        uint32_t ph, i, k;
-        int32_t c, s1 = 0, s2 = 0, l;
-        int64_t q;
-        s->lpred = BAR_LZERO;
-        if (!s->live || !s->b || m == 1u) continue;
+        uint32_t ph, i;
+        g[m] = BAR_LZERO;
+        if (!(want >> m & 1u)) continue;
         /* turns per sample (Q32) = theta / 2 pi = th 4 / pi (th = theta / 2, Q30), then per table point */
         tpe = ((((uint64_t)(uint32_t)km->th * 1367130551u) >> 30) * dq) >> 16;
         if (tpe >= 0x80000000u) continue;           /* over half the point rate: nothing to speak of */
         ph = (uint32_t)tpe;
         i = ph >> 22;                               /* 2 pi ph in 512 steps over [0, pi) */
-        c = i < 256u ? BAR_MOT_COS[i] : -BAR_MOT_COS[512u - i];   /* cos, Q15 = 2 cos in Q14 */
-        for (k = 0; k < BAR_PLEN + 2u; k++) {
-            int32_t s0 = v->pbuf[k] + (int32_t)(((int64_t)c * s1) >> 14) - s2;
-            s2 = s1; s1 = s0;
-        }
-        q = (int64_t)s1 * s1 + (int64_t)s2 * s2 - (((int64_t)c * s1) >> 14) * s2;
-        if (q <= 0) continue;
-        l = (bar_log2_64((uint64_t)q) >> 1) + bar_log2_32((uint32_t)(s->b < 0 ? -s->b : s->b)) + lp
-          - (bar_log2_32((uint32_t)km->ch) - 30 * 256);
+        cs[n] = i < 256u ? BAR_MOT_COS[i] : -BAR_MOT_COS[512u - i];   /* cos, Q15 = 2 cos in Q14 */
+        mi[n++] = (uint8_t)m;
+    }
+    for (j = 0; j < n; j += 2u) {                   /* two slots a pass (an odd last one with a copy of itself) */
+        int32_t r[4];
+        FR_FAR(bar_gz2)(pbuf, cs[j], cs[j + 1u < n ? j + 1u : j], r);
+        gs[j][0] = r[0]; gs[j][1] = r[1]; gs[j + 1u][0] = r[2]; gs[j + 1u][1] = r[3];
+    }
+    for (j = 0; j < n; j++) {
+        int32_t c = cs[j], s1 = gs[j][0], s2 = gs[j][1];
+        int64_t q = (int64_t)s1 * s1 + (int64_t)s2 * s2 - (((int64_t)c * s1) >> 14) * s2;
+        if (q > 0) g[mi[j]] = (int16_t)((bar_log2_64((uint64_t)q) >> 1) + ld);   /* (-13056 .. 3328) */
+    }
+}
+/* the strike's predicted level in each slot, before it sounds (for the mode budget): bar_pred_g's part + the slot's
+ * force b and the pulse's amplitude, less the mode's gain ch; the slots not live, without a force, or V1's tube: none.
+ * v->pred: 0 = not predicted, 1 = predicted, 2 = the slots' lpred hold bar_pred_g's part for every slot but the tube
+ * (BAR_CC: bar_cc_fill computed it in the main loop at the note-on, bar_cc_pred copied it at the strike); the budget's
+ * cost model counts 2 as 0. The same integers either way */
+static void bar_predict(bar_voice_t *v)
+{
+    uint32_t m, want = 0;
+    int32_t la = bar_log2_32((uint32_t)v->pamp);
+    for (m = 0; m < BAR_NM; m++) if (v->m[m].live && v->m[m].b && m != 1u) want |= 1u << m;
+    if (v->pred != 2u) {
+        int16_t g[BAR_NM];
+        bar_pred_g(v->k, v->pbuf, v->prate, want, g);
+        for (m = 0; m < BAR_NM; m++) v->m[m].lpred = g[m];
+    }
+    for (m = 0; m < BAR_NM; m++) {
+        bar_ms_t *s = &v->m[m];
+        int32_t l;
+        if (!(want >> m & 1u) || s->lpred == BAR_LZERO) { s->lpred = BAR_LZERO; continue; }
+        l = s->lpred + bar_log2_32((uint32_t)(s->b < 0 ? -s->b : s->b)) + la
+          - (bar_log2_32((uint32_t)BAR_KM(v->k, m)->ch) - 30 * 256);
         s->lpred = (int16_t)(l < -32767 ? -32767 : l > 32767 ? 32767 : l);
     }
+    v->pred = 1;
 #ifdef DINGHY_HOST
     if (bar_h_pred) for (m = 0; m < BAR_NM; m++) v->m[m].fresh |= 2u;   /* report it after the first block */
 #endif
@@ -270,8 +318,14 @@ static int32_t bar_nz_strike(uint32_t vel)          /* the contact noise a strik
  * its stamp is this strike's inputs, else rh_coef as before: the same integers either way (a knob moved between the
  * queueing and the strike, or a steal's start later: rh_coef in the ISR). The slot index is the queue's: a slot is
  * rewritten only after its event was taken; the ISR preempts the main loop, never the reverse (ok 0 while it writes).
- * 32 x 144 B: the pool (FR_C1: .ramx). Off on the desktop plugin and the HQ builds (their own threads): bars.h */
+ * 1.0.3: the fill also makes the strike's pulse there, for its part of the slots' predicted levels (bar_predict) and the
+ * key-up knock's reach (bar_knock_reach), stamped with bar_vsig and the velocity (bar_cc_pred).
+ * 32 x 172 B (148 B without BAR_CC_PRED): the pool (FR_C1: .ramx). Off on the desktop plugin and the HQ builds (their own threads): bars.h */
 #if BAR_CC
+#if BAR_CC_PRED
+static uint32_t bar_vsig(void);
+static int32_t bar_knr_mk(const int16_t *pb, uint32_t pr, const int16_t *pt, uint32_t prt, uint32_t th);
+#endif
 #ifndef BAR_CC_SEC
 #define BAR_CC_SEC ".pool.bar_cc"                       /* (FR_C1 builds, frodhes.c: .ramx) */
 #endif
@@ -280,16 +334,23 @@ typedef struct {
     uint8_t n, ty;                                      /* the key (n - BAR_KEY_LO, clamped as bar_init does), the type */
     int32_t t, kd, kr, b;                               /* rh_tune_t, bar_k_decay, bar_k_rel; the bend the pairs are at */
     int32_t c[BAR_NM][4];                               /* each mode's e0, eps0, e1, eps1 (modes without th: unused) */
+#if BAR_CC_PRED
+    uint32_t sig;                                       /* (1.0.3) the prediction's stamp: bar_vsig(), the velocity; */
+    uint8_t vel, pv;                                    /* pv 1: lp and knr hold it */
+    int16_t lp[BAR_NM];                                 /* bar_pred_g's part for this strike (bar_cc_pred) */
+    uint16_t knr;                                       /* the key-up knock's reach (bar_knock_reach; 0xFFFF: none) */
+#endif
 } bar_cc_t;
 static bar_cc_t bar_cc[32] RH_OWN_SECTION(BAR_CC_SEC);
 #if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
-static uint32_t bar_cc_hit, bar_cc_miss;                /* (host: the fallback's test, FRODHES_BARCC_STAT) */
+static uint32_t bar_cc_hit, bar_cc_miss, bar_cc_phit, bar_cc_pmiss;   /* (host: the fallback's test, FRODHES_BARCC_STAT) */
 __attribute__((destructor)) static void bar_cc_stat(void)
 {
-    if (getenv("FRODHES_BARCC_STAT")) fprintf(stderr, "bar_cc hit %u miss %u\n", bar_cc_hit, bar_cc_miss);
+    if (getenv("FRODHES_BARCC_STAT"))
+        fprintf(stderr, "bar_cc hit %u miss %u pred hit %u miss %u\n", bar_cc_hit, bar_cc_miss, bar_cc_phit, bar_cc_pmiss);
 }
 #endif
-static void bar_cc_fill(uint32_t slot, uint32_t note)  /* main loop (eng_post): before the event is published */
+static void bar_cc_fill(uint32_t slot, uint32_t note, uint32_t vel)  /* main loop (eng_post): before the event is published */
 {
     bar_cc_t *c = &bar_cc[slot & 31u];
     uint32_t tyi = eng_want_sub < BAR_NTYPE ? eng_want_sub : 0u, m;
@@ -307,9 +368,43 @@ static void bar_cc_fill(uint32_t slot, uint32_t note)  /* main loop (eng_post): 
         rh_coef(km, km->drel, tb, m == 1u || !(ty->flags & 2u) ? 65536 : kr, &c->c[m][2], &c->c[m][3]);
     }
     c->n = (uint8_t)(n - BAR_KEY_LO); c->ty = (uint8_t)tyi; c->t = t; c->kd = kd; c->kr = kr; c->b = b;
+#if BAR_CC_PRED
+    {   /* (1.0.3) the strike's pulse as bar_init makes it, from the voicing now (stamped: bar_vsig, the velocity): its
+         * part of the slots' predicted levels (bar_predict, for the mode budget) and the key-up knock's reach (bar_note_off),
+         * off the ISR (a 14-note chord's predictions were ~150 us of the block's first interrupt) */
+        int16_t pb[BAR_PLEN + 2];
+        int32_t pa;
+        uint32_t pr;
+        bar_pulse_mk(tyi, n - BAR_KEY_LO, vel, pb, &pr, &pa);
+        bar_pred_g(k, pb, pr, 0xFDu, c->lp);           /* (every slot but the tube's: bar_predict keeps the live ones) */
+        c->knr = (uint16_t)(ty->flags & 2u ? bar_knr_mk(pb, pr, BAR_THUMP[BAR_PBAND[k->band]],
+                                             (uint32_t)BAR_PRU[BAR_PRATE_I[tyi][n - BAR_KEY_LO][0]][1] << 4,
+                                             (uint32_t)k->m[0].th) : 0xFFFF);   /* (a type with a damper: the knock) */
+        c->sig = bar_vsig(); c->vel = (uint8_t)vel; c->pv = 1;
+    }
+#else
+    (void)vel;
+#endif
     RING_PUBLISH();
     c->ok = 1;
 }
+/* ISR (bar_init, a re-strike): the main loop's prediction for this strike, when the slot bar_cc_find gave holds it for
+ * these inputs (its stamp: the voicing, the velocity): the slots' lpred from it, v->pred 2 (bar_predict),
+ * the knock's reach; else as before (bar_predict computes it if the budget asks, bar_knock_reach at the key-up) */
+#if BAR_CC_PRED
+static void bar_cc_pred(bar_voice_t *v, uint32_t vel, const bar_cc_t *cc)
+{
+    uint32_t m;
+    if (cc && !(cc->pv && cc->vel == vel && cc->sig == v->sig)) cc = 0;
+#if defined(DINGHY_HOST) && !defined(DINGHY_WEB)
+    if (cc) bar_cc_phit++; else bar_cc_pmiss++;
+#endif
+    if (!cc) return;
+    for (m = 0; m < BAR_NM; m++) v->m[m].lpred = cc->lp[m];
+    v->pred = 2;
+    v->knr = cc->knr;
+}
+#endif
 static const bar_cc_t *bar_cc_find(uint32_t n, uint32_t tyi)   /* ISR: a slot stamped with this strike's inputs */
 {
     uint32_t i;
@@ -333,7 +428,7 @@ static const bar_cc_t *bar_cc_find(uint32_t n, uint32_t tyi)   /* ISR: a slot st
  * Move) as one signature, as rhodes.c rh_vsig: a re-strike with it changed fades the voice as a steal's and starts the
  * note fresh (bar_strike, issue #53); unchanged, it superposes as always. (bar_sub never changes under a live voice:
  * engine.c eng_switch) */
-static inline uint32_t bar_vsig(void)
+__attribute__((noinline)) static uint32_t bar_vsig(void)   /* (one copy: bar_init, bar_strike, bar_cc_fill) */
 {
     uint32_t h = 0x811C9DC5u;
 #define BAR_VSIG_W(x) h = (h ^ (uint32_t)(x)) * 0x01000193u
@@ -447,6 +542,9 @@ static void bar_init(bar_voice_t *v, uint32_t note, uint32_t vel)
     hqb_pulse(v, vel, 0);                           /* HQ: MARIMBA's top keys from the live contact */
 #endif
     bar_lt_pulse(v, vel);                           /* RESPONSE (B: the light touch's soft end) */
+#if BAR_CC_PRED
+    bar_cc_pred(v, vel, cc);                        /* (the slots' predicted levels, from the main loop) */
+#endif
 #ifdef DINGHY_PLUGIN
     fr_ofs_apply(&v->ppos, &v->pdly, v->prate, bar_ofs_in);   /* the plugin: from the note's own sample (engine.c) */
 #endif
@@ -541,6 +639,12 @@ static int bar_strike(uint32_t note, uint32_t vel)  /* 0: every voice already wa
             hqb_pulse(v, vel, 1);                   /* HQ: the mallet meets the ringing bar (the live contact) */
 #endif
             bar_lt_pulse(v, vel);                   /* RESPONSE (B: the light touch's soft end) */
+#if BAR_CC_PRED
+            {
+                uint32_t tyi = bar_sub < BAR_NTYPE ? bar_sub : 0u;
+                bar_cc_pred(v, vel, bar_cc_find((uint32_t)(v->k - BAR_KP[tyi]), tyi));
+            }
+#endif
 #ifdef DINGHY_PLUGIN
             fr_ofs_apply(&v->ppos, &v->pdly, v->prate, bar_ofs_in);   /* the plugin: from the note's own sample */
 #endif
@@ -619,13 +723,17 @@ static int32_t bar_pulse_at(const int16_t *t, uint32_t prate, uint32_t th, int32
     *l = (bar_log2_64((uint64_t)q) >> 1) + bar_log2_32(dq);
     return 1;
 }
-static int32_t bar_knock_reach(const bar_voice_t *v)
+static int32_t bar_knr_mk(const int16_t *pb, uint32_t pr, const int16_t *pt, uint32_t prt, uint32_t th)
 {
-    uint32_t th = (uint32_t)v->k->m[0].th;
     int32_t ls, lt, l;
-    if (!bar_pulse_at(v->pbuf, v->prate, th, &ls) || !bar_pulse_at(v->pthump, v->prate_thump, th, &lt)) return 32768;
+    if (!bar_pulse_at(pb, pr, th, &ls) || !bar_pulse_at(pt, prt, th, &lt)) return 32768;
     l = ls - lt;
     return l >= 0 ? 32768 : bar_exp2(15 * 256 + l);
+}
+static int32_t bar_knock_reach(const bar_voice_t *v)   /* (BAR_CC: the main loop's, from the strike: v->knr) */
+{
+    if (v->knr != 0xFFFFu) return v->knr;
+    return bar_knr_mk(v->pbuf, v->prate, v->pthump, v->prate_thump, (uint32_t)v->k->m[0].th);
 }
 
 static void bar_note_off(uint32_t note)
@@ -748,16 +856,22 @@ static uint32_t bar_isqrt(uint32_t x)               /* floor(sqrt(x)), 32-bit */
 #define BAR_MOT_E2 7430
 #define BAR_MOT_E3 5431
 #define BAR_MOT_E4 4288
+static int32_t bar_mot_mk_gmin = -1, bar_mot_mk_shape, bar_mot_mk_r;   /* (its last inputs and result: steady, the
+                                                     * same every sub-block, so the square root and the divides once) */
 static int32_t bar_mot_mk(int32_t gmin, int32_t shape)
 {
-    int32_t a = (shape << 15) / 127, b = 32768 - a, h = 32768 - gmin;
-    int32_t e1 = (b * BAR_MOT_E1 + a * BAR_MOT_E2) >> 15;                       /* E[op] */
-    int32_t e2 = (int32_t)(((int64_t)b * b * BAR_MOT_E2 + 2 * (int64_t)a * b * BAR_MOT_E3
-                            + (int64_t)a * a * BAR_MOT_E4) >> 30);              /* E[op^2] */
-    int32_t m2 = ((gmin * gmin) >> 15) + (int32_t)((2 * (int64_t)gmin * h * e1) >> 30)
-               + (int32_t)(((int64_t)h * h * e2) >> 30);                        /* E[g^2], Q15 */
-    uint32_t r = bar_isqrt((uint32_t)m2 << 15);                                 /* sqrt, Q15 */
-    return r ? (int32_t)((1u << 30) / r) : 32768;
+    if (gmin != bar_mot_mk_gmin || shape != bar_mot_mk_shape) {
+        int32_t a = (shape << 15) / 127, b = 32768 - a, h = 32768 - gmin;
+        int32_t e1 = (b * BAR_MOT_E1 + a * BAR_MOT_E2) >> 15;                       /* E[op] */
+        int32_t e2 = (int32_t)(((int64_t)b * b * BAR_MOT_E2 + 2 * (int64_t)a * b * BAR_MOT_E3
+                                + (int64_t)a * a * BAR_MOT_E4) >> 30);              /* E[op^2] */
+        int32_t m2 = ((gmin * gmin) >> 15) + (int32_t)((2 * (int64_t)gmin * h * e1) >> 30)
+                   + (int32_t)(((int64_t)h * h * e2) >> 30);                        /* E[g^2], Q15 */
+        uint32_t r = bar_isqrt((uint32_t)m2 << 15);                             /* sqrt, Q15 */
+        bar_mot_mk_gmin = gmin; bar_mot_mk_shape = shape;
+        bar_mot_mk_r = r ? (int32_t)((1u << 30) / r) : 32768;
+    }
+    return bar_mot_mk_r;
 }
 static void bar_motor_block(void)
 {
@@ -876,31 +990,43 @@ static bar_lv_t bar_lv[BAR_NV * BAR_NM];
 static int16_t bar_top[BAR_NBIN][2];
 static uint8_t bar_topi[BAR_NBIN][2];
 
-static uint32_t bar_budget_run(void);
+#define BAR_NB_NONE (-0x7FFFFFFF)                   /* a band with no masker in reach */
+_Static_assert(BAR_NV * BAR_NM <= 255u, "bar_budget_run: a candidate's index in 8 bits");
+__attribute__((noinline)) static void bar_heap_down(uint32_t *h, uint32_t n, uint32_t i)   /* the min-heap h[0, n): h[i] sifted down */
+{
+    uint32_t x = h[i], c;
+    while ((c = 2u * i + 1u) < n) {
+        if (c + 1u < n && h[c + 1u] < h[c]) c++;
+        if (h[c] >= x) break;
+        h[i] = h[c]; i = c;
+    }
+    h[i] = x;
+}
+static uint32_t bar_budget_run(uint32_t *pu);
 static void bar_budget(void)
 {
-    uint32_t unit, ns = bar_cost_fixed(&unit) + bar_budget_run();
-    bar_plan_us = (ns + unit * bar_upper_units() + 999u) / 1000u;
+    uint32_t pu[3], ns = bar_budget_run(pu);        /* (pu: the fixed cost, a unit, the units left after the ranking) */
+    bar_plan_us = (pu[0] + ns + pu[1] * pu[2] + 999u) / 1000u;
 }
-static uint32_t bar_budget_run(void)                /* returns the ranking's own cost (ns) */
+static uint32_t bar_budget_run(uint32_t *pu)        /* returns the ranking's own cost (ns) */
 {
     uint32_t i, m, n = 0, nc = 0, used = bar_upper_units(), unit, cap, rank = 0;
     uint32_t fixed = bar_cost_fixed(&unit);
-    int32_t lref = BAR_LZERO;
-    uint8_t cand[BAR_NV * BAR_NUP];
-    int16_t aud[BAR_NV * BAR_NUP];
+    pu[0] = fixed; pu[1] = unit;
+    int32_t lref = BAR_LZERO, nb[BAR_NBIN];
+    uint32_t key[BAR_NV * BAR_NUP];                 /* the candidates: audibility + 32768 << 8 | index into bar_lv */
     for (;;) {                                      /* the cap, in units: (gate - margin - the rest) / unit */
         uint32_t lim = BAR_NS_GATE - BAR_NS_MARGIN, cost = fixed + rank;
         cap = cost < lim ? (lim - cost) / unit : 0u;
         if (used <= cap || rank) break;
         rank = BAR_NS_RANK;                         /* over: the ranking itself costs, take it from the cap */
         for (i = 0; i < BAR_NV; i++)
-            if (bv[i].alive && !bv[i].pred && bv[i].ptab == bv[i].pbuf)
+            if (bv[i].alive && bv[i].pred != 1u && bv[i].ptab == bv[i].pbuf)
                 for (m = 0; m < BAR_NM; m++) rank += bv[i].m[m].fresh & 1u ? BAR_NS_PRED : 0u;
     }
 #ifdef DINGHY_HOST
     if (bar_h_pred)
-        for (i = 0; i < BAR_NV; i++) if (bv[i].alive && bv[i].ptab == bv[i].pbuf && !bv[i].pred) bar_predict(&bv[i]);
+        for (i = 0; i < BAR_NV; i++) if (bv[i].alive && bv[i].ptab == bv[i].pbuf && bv[i].pred != 1u) bar_predict(&bv[i]);
 #endif
     {   /* the type's own cap (BAR_TYPE.budget, upper modes; 48 = all) can only lower it */
         uint32_t tcap = (uint32_t)BAR_TYPE[bar_sub < BAR_NTYPE ? bar_sub : 0u].budget * BAR_NSUB;
@@ -917,13 +1043,14 @@ static uint32_t bar_budget_run(void)                /* returns the ranking's own
     if (bar_h_nobudget) cap = 0xFFFFu;
 #endif
     if (cap / BAR_NSUB < bar_prof_cap) bar_prof_cap = cap / BAR_NSUB;
+    pu[2] = used;
     if (used <= cap) { if ((used + 7u) / 8u > bar_prof_used) bar_prof_used = (used + 7u) / 8u; return rank; }
     /* every partial's output level, log2 Q8 in Q15 output units (gain Q16: amp gain / 2^29) */
     for (i = 0; i < BAR_NV; i++) {
         bar_voice_t *v = &bv[i];
         int32_t lg;
         if (!v->alive) continue;
-        if (v->ptab == v->pbuf && !v->pred) bar_predict(v);
+        if (v->ptab == v->pbuf && v->pred != 1u) bar_predict(v);
         lg = bar_log2_32((uint32_t)v->gain) - 29 * 256;
         for (m = 0; m < BAR_NM; m++) {
             const bar_ms_t *s = &v->m[m];
@@ -947,19 +1074,26 @@ static uint32_t bar_budget_run(void)                /* returns the ranking's own
         if (l > bar_top[b][0]) { bar_top[b][1] = bar_top[b][0]; bar_topi[b][1] = bar_topi[b][0]; bar_top[b][0] = l; bar_topi[b][0] = (uint8_t)i; }
         else if (l > bar_top[b][1]) { bar_top[b][1] = l; bar_topi[b][1] = (uint8_t)i; }
     }
+    for (i = 0; i < BAR_NBIN; i++) {                /* each band's masking from the bands around it (d != 0): the
+                                                     * loudest partial there less the spread (never the candidate
+                                                     * itself, which is in its own band); BAR_NB_NONE: none in reach */
+        int32_t d, best = BAR_NB_NONE;
+        for (d = -3; d <= 3; d++) {
+            int32_t bb = (int32_t)i + d, mk;
+            if (!d || bb < 0 || bb >= (int32_t)BAR_NBIN || bar_topi[bb][0] == 0xFF) continue;
+            mk = bar_top[bb][0] - BAR_DB(BAR_MOFF_DB) - (d < 0 ? BAR_DB(BAR_MUP_DB) * -d : BAR_DB(BAR_MDN_DB) * d);
+            if (mk > best) best = mk;
+        }
+        nb[i] = best;
+    }
     for (i = 0; i < n; i++) {                       /* the candidates' audibility: level - max(floor, masking) */
         const bar_voice_t *v = &bv[bar_lv[i].v];
-        int32_t b = v->m[bar_lv[i].m].bin, t = lref - BAR_DB(BAR_FLOOR_DB), d, a;
+        int32_t b = v->m[bar_lv[i].m].bin, t = lref - BAR_DB(BAR_FLOOR_DB), a;
         uint32_t j;
         if (bar_lv[i].m < BAR_UP0) continue;
-        for (d = -3; d <= 3; d++) {
-            int32_t bb = b + d, mk;
-            if (bb < 0 || bb >= (int32_t)BAR_NBIN) continue;
-            j = bar_topi[bb][0] == i ? 1u : 0u;     /* not masked by itself */
-            if (bar_topi[bb][j] == 0xFF) continue;
-            mk = bar_top[bb][j] - BAR_DB(BAR_MOFF_DB) - (d < 0 ? BAR_DB(BAR_MUP_DB) * -d : BAR_DB(BAR_MDN_DB) * d);
-            if (mk > t) t = mk;
-        }
+        if (nb[b] > t) t = nb[b];                   /* (BAR_NB_NONE is under every t: a level is >= -32767 - 32768) */
+        j = bar_topi[b][0] == i ? 1u : 0u;          /* its own band: not masked by itself */
+        if (bar_topi[b][j] != 0xFF && bar_top[b][j] - BAR_DB(BAR_MOFF_DB) > t) t = bar_top[b][j] - BAR_DB(BAR_MOFF_DB);
         {   /* masking only breaks near ties: its credit is capped */
             int32_t fl = lref - BAR_DB(BAR_FLOOR_DB), cr = t - fl;
             if (cr > BAR_DB(BAR_MCAP_DB)) cr = BAR_DB(BAR_MCAP_DB);
@@ -968,20 +1102,17 @@ static uint32_t bar_budget_run(void)                /* returns the ranking's own
         a -= (bar_log2_32((uint32_t)v->m[bar_lv[i].m].eps) - 16 * 256) >> 1;   /* short-lived partials count less:
                                                      * energy ~ A^2 tau, tau ~ 1 / eps (half a log2 per octave of eps) */
         if (v->fade != 32768) a -= BAR_DB(200);     /* a stolen voice's partials go first: it fades out anyway */
-        aud[nc] = (int16_t)(a < -32767 ? -32767 : a > 32767 ? 32767 : a);
-        cand[nc++] = (uint8_t)i;
+        key[nc++] = (uint32_t)((a < -32767 ? -32767 : a > 32767 ? 32767 : a) + 32768) << 8 | i;
     }
-    for (i = 1; i < nc; i++) {                      /* least audible first (insertion sort, <= 48) */
-        int16_t a = aud[i];
-        uint8_t c = cand[i];
-        uint32_t j = i;
-        while (j && aud[j - 1u] > a) { aud[j] = aud[j - 1u]; cand[j] = cand[j - 1u]; j--; }
-        aud[j] = a; cand[j] = c;
-    }
-    for (i = 0; i < nc && used > cap; i++) {
-        bar_ms_t *s = &bv[bar_lv[cand[i]].v].m[bar_lv[cand[i]].m];
+    /* least audible first, ties in candidate order (the keys are distinct: the index breaks them): a min-heap, popped
+     * only while over the cap (the insertion sort before 1.0.3 sorted every candidate; the same order) */
+    for (i = nc / 2u; i-- > 0;) bar_heap_down(key, nc, i);
+    while (nc && used > cap) {
+        bar_ms_t *s = &bv[bar_lv[key[0] & 0xFFu].v].m[bar_lv[key[0] & 0xFFu].m];
         if (s->amp) { s->live = 2; used -= BAR_NSUB - 1u; }                       /* faded over its next sub-block */
         else { s->live = 0; s->x1 = s->x2 = s->err = 0; used -= BAR_NSUB; }      /* never sounded: nothing to fade */
+        key[0] = key[--nc];
+        bar_heap_down(key, nc, 0);
     }
     if (used > cap) {                               /* still over (should not happen): every unranked upper slot goes */
         for (i = 0; i < BAR_NV; i++)
@@ -989,14 +1120,14 @@ static uint32_t bar_budget_run(void)                /* returns the ranking's own
                 if (bv[i].alive && bv[i].m[m].live == 1u) { bv[i].m[m].live = 2; used -= BAR_NSUB - 1u; }
     }
     if ((used + 7u) / 8u > bar_prof_used) bar_prof_used = (used + 7u) / 8u;
+    pu[2] = used;
     return rank;
 }
-
 /* ---- the kernels: two samples a turn (x[n] and x[n-1] swap roles), first-order error feedback. 2 multiplies a
  * sample (3 while the force runs): Q32 for the modes under ~4.9 kHz, Q30 above (bar_coefs). */
-#define BAR_LO(XN, XO, F) do { int64_t a_ = (int64_t)(uint32_t)err - (int64_t)k1 * (XN) + (int64_t)k2 * (XO) F; \
+#define BAR_LO(XN, XO, F) do { int64_t a_ = (int64_t)(uint32_t)err + (int64_t)k2 * (XO) F - (int64_t)k1 * (XN); \
         (XO) = 2 * (XN) - (XO) + (int32_t)(a_ >> 32); err = (int32_t)a_; } while (0)
-#define BAR_HI(XN, XO, F) do { int64_t a_ = (int64_t)(uint32_t)err + (int64_t)k1 * (XN) - (int64_t)k2 * (XO) F; \
+#define BAR_HI(XN, XO, F) do { int64_t a_ = (int64_t)(uint32_t)err - (int64_t)k2 * (XO) F + (int64_t)k1 * (XN); \
         (XO) = (int32_t)(a_ >> 30); err = (int32_t)a_ & BAR_EFM; } while (0)
 #define BAR_KERNEL(NAME, STEP, FRC) \
 FR_RAM __attribute__((noinline)) static void NAME(bar_ms_t *s, int32_t *p, uint32_t n) \
@@ -1025,6 +1156,28 @@ static void bar_run(bar_ms_t *s, int32_t *p, int frc, uint32_t n)   /* an upper 
     else { if (frc) FR_FAR(bar_run_hi_f)(s, p, n); else FR_FAR(bar_run_hi)(s, p, n); }
 }
 
+/* every live upper slot of a voice over p0 = BAR_XT(a), n samples (a multiple of 4), no force: one call, each slot's
+ * loop inside it (the Q32 recursion inline, a Q30 slot through bar_run_hi); the same integers as a bar_run per slot */
+FR_RAM __attribute__((noinline)) static void bar_run_up(bar_voice_t *v, int32_t *p0, uint32_t n)
+{
+    uint32_t m;
+    for (m = BAR_UP0; m < BAR_NM; m++) {
+        bar_ms_t *s = &v->m[m];
+        if (s->live != 1u) continue;
+        if (!s->lo) { FR_FAR(bar_run_hi)(s, p0, n); continue; }
+        {
+            int32_t x1 = s->x1, x2 = s->x2, err = s->err, k1 = s->k1, k2 = s->k2, *p = p0, *e = p0 + 3u * n;
+            for (; p < e; p += 12) {
+                BAR_LO(x1, x2, BAR_NOF(2)); p[0] += x2;
+                BAR_LO(x2, x1, BAR_NOF(5)); p[3] += x1;
+                BAR_LO(x1, x2, BAR_NOF(8)); p[6] += x2;
+                BAR_LO(x2, x1, BAR_NOF(11)); p[9] += x1;
+            }
+            s->x1 = x1; s->x2 = x2; s->err = err;
+        }
+    }
+}
+
 static void bar_run_fade(bar_ms_t *s, int32_t *p, int frc)   /* one sub-block, faded out, then asleep */
 {
     int32_t t[3u * BAR_SUB], j;
@@ -1041,22 +1194,22 @@ static void bar_run_fade(bar_ms_t *s, int32_t *p, int frc)   /* one sub-block, f
  * 2^33 .. 2^46 over the keys), kbte = kbt e1 >> 28. The motor does not touch the coupling (bar_motor_block): the pair,
  * and so the bar's decay, is the same with the motor on or off. */
 #define BAR_PSTEP(X0N, X0O, X1N, X1O, FRC, I) do { \
-        int64_t a_ = (int64_t)(uint32_t)e0r - (int64_t)c10 * (X0N) + (int64_t)c20 * (X0O) \
-                   + (((int64_t)ktbe * (X1N)) >> 12); \
+        int64_t a_ = (int64_t)(uint32_t)e0r + (int64_t)c20 * (X0O); \
         if (FRC) a_ += (int64_t)p[3 * (I) + 2] * be0; \
+        a_ += (((int64_t)ktbe * (X1N)) >> 12) - (int64_t)c10 * (X0N); \
         (X0O) = 2 * (X0N) - (X0O) + (int32_t)(a_ >> 32); e0r = (int32_t)a_; \
-        a_ = (int64_t)(uint32_t)e1r - (int64_t)c11 * (X1N) + (int64_t)c21 * (X1O) + (int64_t)kbte * (X0O); \
+        a_ = (int64_t)(uint32_t)e1r + (int64_t)c21 * (X1O) - (int64_t)c11 * (X1N) + (int64_t)kbte * (X0O); \
         (X1O) = 2 * (X1N) - (X1O) + (int32_t)(a_ >> 32); e1r = (int32_t)a_; \
         p[3 * (I)] = (X0O); p[3 * (I) + 1] = (X1O); \
     } while (0)
 /* the same with the tube in the Q30 form (its c1 >= 1/2: a heavily damped tube near the top, MARIMBA's key 108 only;
  * VIBES never: every VIBES tube is in Q32): x1' = (err + a1 x1 - a2 x1p + kbte x0) >> 30, kbte = kbt e1 >> 30 */
 #define BAR_PSTEP_H(X0N, X0O, X1N, X1O, FRC, I) do { \
-        int64_t a_ = (int64_t)(uint32_t)e0r - (int64_t)c10 * (X0N) + (int64_t)c20 * (X0O) \
-                   + (((int64_t)ktbe * (X1N)) >> 12); \
+        int64_t a_ = (int64_t)(uint32_t)e0r + (int64_t)c20 * (X0O); \
         if (FRC) a_ += (int64_t)p[3 * (I) + 2] * be0; \
+        a_ += (((int64_t)ktbe * (X1N)) >> 12) - (int64_t)c10 * (X0N); \
         (X0O) = 2 * (X0N) - (X0O) + (int32_t)(a_ >> 32); e0r = (int32_t)a_; \
-        a_ = (int64_t)(uint32_t)e1r + (int64_t)c11 * (X1N) - (int64_t)c21 * (X1O) + (int64_t)kbte * (X0O); \
+        a_ = (int64_t)(uint32_t)e1r - (int64_t)c21 * (X1O) + (int64_t)c11 * (X1N) + (int64_t)kbte * (X0O); \
         (X1O) = (int32_t)(a_ >> 30); e1r = (int32_t)a_ & BAR_EFM; \
         p[3 * (I)] = (X0O); p[3 * (I) + 1] = (X1O); \
     } while (0)
@@ -1084,9 +1237,9 @@ FR_RAM __attribute__((noinline)) static void bar_pair(bar_voice_t *v, uint32_t o
     bar_ms_t *s0 = &v->m[0], *s1 = v->m[1].live ? &v->m[1] : &bar_notube;
     int32_t ktbe = 0, kbte = 0, hi = 0;
     if (v->m[1].live) {
-        ktbe = FR_FAR(bar_sat31)((int64_t)v->ktb * s0->e >> 16);
+        ktbe = bar_sat31i((int64_t)v->ktb * s0->e >> 16);
         hi = !s1->lo;                               /* the tube in Q30 (MARIMBA key 108; never VIBES): its own path */
-        kbte = FR_FAR(bar_sat31)(hi ? (int64_t)v->kbt * s1->e >> 30 : (int64_t)v->kbt * s1->e >> 28);
+        kbte = bar_sat31i(hi ? (int64_t)v->kbt * s1->e >> 30 : (int64_t)v->kbt * s1->e >> 28);
     }
     for (; o < o1; o += BAR_SUB) {
         int32_t *p = BAR_XT(o);
@@ -1648,11 +1801,14 @@ FR_RAM __attribute__((noinline)) static void NAME(int32_t *mix, const int32_t *x
     int32_t *e = mix + n; \
     while (mix < e) { \
         int32_t w = *wd++, dw = *wd++, *se = mix + BAR_SUB; \
-        while (mix < se) { \
-            int32_t y = x[0] + (int32_t)(((int64_t)w * x[1]) >> 27); \
-            w += dw; x += 3; BAR_KEEP(x); \
-            *mix OP (int32_t)(((int64_t)y * gain) >> 24); \
-            mix++; BAR_KEEP(mix); \
+        while (mix < se) {                          /* two samples a turn, interleaved: w, then w + dw */ \
+            int32_t w1 = w + dw; \
+            int64_t a0 = (int64_t)w * x[1], a1 = (int64_t)w1 * x[4]; \
+            int32_t y0 = x[0] + (int32_t)(a0 >> 27), y1 = x[3] + (int32_t)(a1 >> 27); \
+            int64_t b0 = (int64_t)y0 * gain, b1 = (int64_t)y1 * gain; \
+            w = w1 + dw; x += 6; BAR_KEEP(x); \
+            mix[0] OP (int32_t)(b0 >> 24); mix[1] OP (int32_t)(b1 >> 24); \
+            mix += 2; BAR_KEEP(mix); \
         } \
     } \
 }
@@ -1699,11 +1855,10 @@ static void bar_voice_chunk(bar_voice_t *v, bar_c1v_t *c, int32_t *mix, uint32_t
             }
         }
     } else {
-        uint32_t nf4 = (nf + 3u) & ~3u, f1 = nf4 < e ? nf4 : e;
+        uint32_t nf4 = (nf + 3u) & ~3u, f1 = nf4 < e ? nf4 : e, a = f1 > o ? f1 : o;
         FR_FAR(bar_pair)(v, o, e, nf);
-        for (m = BAR_UP0; m < BAR_NM; m++) {        /* the upper modes: the whole chunk at once */
+        for (m = BAR_UP0; m < BAR_NM; m++) {        /* the upper modes: the fades and the force's part slot by slot */
             bar_ms_t *s = &v->m[m];
-            uint32_t a = o;
             if (!s->live) continue;
             if (s->live == 2u) {                    /* (live 2 only at the block's start: o is 0) */
                 bar_run_fade(s, BAR_XT(o), nf != 0);
@@ -1712,9 +1867,9 @@ static void bar_voice_chunk(bar_voice_t *v, bar_c1v_t *c, int32_t *mix, uint32_t
 #endif
                 continue;
             }
-            if (f1 > a) { bar_run(s, BAR_XT(a), 1, f1 - a); a = f1; }   /* (the force is 0 from nf on) */
-            if (a < e) bar_run(s, BAR_XT(a), 0, e - a);
+            if (f1 > o) bar_run(s, BAR_XT(o), 1, f1 - o);   /* (the force is 0 from nf on) */
         }
+        if (a < e) FR_FAR(bar_run_up)(v, BAR_XT(a), e - a);   /* the rest of the chunk: every live slot, one call */
     }
     {   /* + the tube's radiation, the gain into the mix (the steal fade's own loop; the felt noise a pass of its own) */
         int32_t wt = 0, rad = v->m[1].live && bar_mot_park, mot = v->m[1].live && !bar_mot_park, wd[2u * BAR_NSUB];
@@ -1722,8 +1877,8 @@ static void bar_voice_chunk(bar_voice_t *v, bar_c1v_t *c, int32_t *mix, uint32_t
         if (rad) wt = v->wt;
         else if (mot)
             for (sb = o / BAR_SUB, j = 0; sb < e / BAR_SUB; sb++, j += 2u) {
-                int32_t w = bar_sat31(((int64_t)v->wt * bar_mot_g[sb]) >> 16);
-                int32_t dw = (bar_sat31(((int64_t)v->wt * bar_mot_g[sb + 1u]) >> 16) - w) >> 5;
+                int32_t w = bar_sat31i(((int64_t)v->wt * bar_mot_g[sb]) >> 16);
+                int32_t dw = (bar_sat31i(((int64_t)v->wt * bar_mot_g[sb + 1u]) >> 16) - w) >> 5;
                 int32_t *xs = BAR_XT(sb * BAR_SUB);
                 uint32_t k;
                 wd[j] = w; wd[j + 1u] = dw;
@@ -1808,6 +1963,7 @@ static void bar_voice_tail(bar_voice_t *v)
 
 #define BAR_DITH0 0x6A09E667u
 static uint32_t bar_dith = BAR_DITH0;              /* the cut to Q15's TPDF dither (its own generator) */
+
 static void bar_begin(uint32_t n)
 {
     uint32_t i, sb, act = 0, r = bar_lfsr, L = (uint32_t)BAR_PLEN << 16;
@@ -1902,10 +2058,10 @@ static int bar_mid_one(uint32_t note, uint32_t vel)
 __attribute__((noinline)) static void bar_chunk(int32_t *mono_out, uint32_t o, uint32_t e)
 {
     uint32_t i, sb, j, act = bar_c1_act, ty = bar_sub < BAR_NTYPE ? bar_sub : 0u, nb = BAR_TYPE[ty].nbody, r;
-    int32_t first = 1, hi = bar_c1_hi, lo = bar_c1_lo, dm = bar_c1_dm;
+    int32_t hi = bar_c1_hi, lo = bar_c1_lo, dm = bar_c1_dm;
+    for (j = o; j < e; j++) bar_mono[j] = 0;        /* (the voices add: 0 + y is the first voice's y) */
     for (i = 0; act; i++, act >>= 1)
-        if (act & 1u) { bar_voice_chunk(&bv[i], &bar_c1v[i], bar_mono + o, o, e, first); first = 0; }
-    if (first) for (j = o; j < e; j++) bar_mono[j] = 0;
+        if (act & 1u) bar_voice_chunk(&bv[i], &bar_c1v[i], bar_mono + o, o, e, 0);
     if (bar_c1_nzon) {                              /* contact noise (bar_render's loop on [o, e)) */
         int32_t ev = bar_c1_nze, s0 = bar_nz_s[0], s1 = bar_nz_s[1], s2 = bar_nz_s[2], s3 = bar_nz_s[3];
         r = bar_c1_nzr;

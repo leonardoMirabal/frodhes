@@ -117,6 +117,8 @@ typedef struct {
 #endif
     const bar_key_t *k;
     uint8_t note, vel, alive, held, ramp, pend, pend_note, pend_vel, struck, pred;
+    uint16_t knr;                               /* (1.0.3, in the padding) the key-up knock's reach for this strike
+                                                 * (bar_knock_reach; 0xFFFF: not known yet, computed at the key-up) */
     int32_t w_tgt, fade;
     uint32_t age, life;
     int32_t gain, kbt, ktb, wt, kill1;              /* BELL-scaled coupling and radiation, discs open; kill1: 1 LSB */
@@ -171,7 +173,17 @@ static volatile int32_t bar_k_decay = 65536, bar_k_rel = 65536;   /* DECAY_K[RIN
 #endif
 #endif
 #if BAR_CC
-static void bar_cc_fill(uint32_t slot, uint32_t note);
+static void bar_cc_fill(uint32_t slot, uint32_t note, uint32_t vel);
+#endif
+/* BAR_CC_PRED (1.0.3, bars.c bar_cc_fill): the strike's pulse work at the note-on's queueing too (the predicted levels'
+ * part, the knock's reach: 24 B more a slot); off on the SMK-37, whose RAM has no room for it (the same sound: the
+ * ISR computes them as before) */
+#ifndef BAR_CC_PRED
+#if BAR_CC && !BOARD_SMK37
+#define BAR_CC_PRED 1
+#else
+#define BAR_CC_PRED 0
+#endif
 #endif
 static volatile int32_t bar_ring = 64;              /* RING raw 0..127 (BAR_RINGG: the keys with flag bit4) */
 static volatile int32_t bar_thump, bar_felt;        /* KN_KEYUP_B / KN_FELT[NOISE]: the damper's knock and felt noise */
