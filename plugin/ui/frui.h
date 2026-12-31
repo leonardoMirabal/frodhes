@@ -69,7 +69,7 @@ typedef struct frui_model_s {
     char upd_ver[16];
     int kb_oct;                    /* the keyboard's octave shift, FRUI_OCT_MIN .. FRUI_OCT_MAX (0: E1 .. E6) */
     int pressed;                   /* the widget held down (its FRUI_WID + 1; 0: none): a key, a stomp or a tab drawn
-                                    * pressed. Render-only for now: the window does not set it yet */
+                                    * pressed. The window sets it from a left press until the release (cleared while the pointer is off it) */
 } frui_model;
 #define FRUI_HAS_PRESSED 1
 

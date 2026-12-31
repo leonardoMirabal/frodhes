@@ -61,7 +61,9 @@ static int layer_check(frui_font *f, frui_font *d)
                 if (sc == 2) m.menu = FRUI_WID(FRW_MENU, FRP_TYPE);
                 if (sc == 3) m.ctx_knob = FRP_BARK;
                 if (sc == 4) { m.fx_bypass = 1; m.hover = FRUI_WID(FRW_KNOB, FRP_TONE); m.focus = FRUI_WID(FRW_KNOB, FRP_BELL); }
-                if (sc == 5) m.learning = FRP_DECAY;
+                if (sc == 5) { m.learning = FRP_DECAY; m.pressed = FRUI_WID(FRW_BUTTON, FRB_FX) + 1; }
+                if (sc == 0) m.pressed = FRUI_WID(FRW_TAB_R, m.tab_r) + 1;
+                if (sc == 7) m.pressed = FRUI_WID(FRW_BUTTON, FRB_SAVE) + 1;
                 if (sc == 6) { m.settings = 1; m.menu = FRUI_WID(FRW_MENU, FRS_SYNCDIV); }
                 if (sc == 7) m.learn_cc[FRP_TONE] = 21;
                 if (sc >= 8) {                       /* PRESETS open (two pages), SAVE's field */
@@ -172,6 +174,40 @@ int main(void)
     ev(FRG_DOUBLE, FRG_LEFT, 0, x, y, 0, 0); ev(FRG_UP, FRG_LEFT, 0, x, y, 0, 0);
     CHECK(h.v[FRP_BARK] == 64 && h.gestures_open == 0, "double-click: the default (%d), gestures closed (%d)",
           h.v[FRP_BARK], h.gestures_open);
+
+    {   /* the pressed look: a key, a stomp or a tab is drawn held down from the press to the release; off it while
+         * held: up again; back on it: down again (its action ran on the press, once) */
+        float tx, ty, sx, sy;
+        int tw = FRUI_WID(FRW_TAB_R, FRT_CHORUS) + 1, fw = FRUI_WID(FRW_BUTTON, FRB_FX) + 1, byp;
+        uint32_t s_down, s_up;
+        paint();
+        CHECK(fh_find(frp_gui_frui(ctl), FRW_TAB_R, FRT_CHORUS, &tx, &ty) >= 0, "the CHORUS tab is drawn");
+        ev(FRG_DOWN, FRG_LEFT, 0, tx, ty, 0, 0);
+        CHECK(frp_gui_model(ctl)->pressed == tw && frp_gui_model(ctl)->tab_r == FRT_CHORUS,
+              "a press on a tab: chosen and drawn pressed (%d)", frp_gui_model(ctl)->pressed);
+        ev(FRG_MOVE, 0, 0, tx, ty + 200.f, 0, 0);
+        CHECK(frp_gui_model(ctl)->pressed == 0, "held, the pointer off it: up again (%d)", frp_gui_model(ctl)->pressed);
+        ev(FRG_MOVE, 0, 0, tx + 2.f, ty, 0, 0);
+        CHECK(frp_gui_model(ctl)->pressed == tw, "back on it: pressed again (%d)", frp_gui_model(ctl)->pressed);
+        ev(FRG_UP, FRG_LEFT, 0, tx + 2.f, ty, 0, 0);
+        CHECK(frp_gui_model(ctl)->pressed == 0 && frp_gui_model(ctl)->tab_r == FRT_CHORUS, "the release: up, the tab stays");
+        paint();
+        CHECK(fh_find(frp_gui_frui(ctl), FRW_BUTTON, FRB_FX, &sx, &sy) >= 0, "the EFFECTS stomp is drawn");
+        byp = frp_gui_model(ctl)->fx_bypass;
+        ev(FRG_DOWN, FRG_LEFT, 0, sx, sy, 0, 0);
+        paint(); s_down = lamp_sum(sx, sy);
+        CHECK(frp_gui_model(ctl)->pressed == fw && frp_gui_model(ctl)->fx_bypass != byp, "EFFECTS held: switched once, pressed");
+        ev(FRG_MOVE, 0, 0, sx + 1.f, sy, 0, 0);
+        CHECK(frp_gui_model(ctl)->fx_bypass != byp, "a move while held does not switch it again");
+        ev(FRG_UP, FRG_LEFT, 0, sx + 1.f, sy, 0, 0);
+        paint(); s_up = lamp_sum(sx, sy);
+        CHECK(frp_gui_model(ctl)->pressed == 0 && s_down != s_up, "released: the window repaints it up (%u -> %u)", s_down, s_up);
+        ev(FRG_DOWN, FRG_LEFT, 0, sx, sy, 0, 0);
+        ev(FRG_FOCUS_LOST, 0, 0, 0, 0, 0, 0);
+        CHECK(frp_gui_model(ctl)->pressed == 0 && frp_gui_model(ctl)->fx_bypass == byp, "the focus lost while held: up (%d)",
+              frp_gui_model(ctl)->pressed);
+        paint();
+    }
 
     {   /* issue 72: every knob of the voice panel answers a drag (NOISE included) */
         static const int ids[] = {FRP_TONE, FRP_BARK, FRP_BELL, FRP_HAMMER, FRP_DECAY, FRP_RELEASE, FRP_NOISE};
