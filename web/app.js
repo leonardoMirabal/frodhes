@@ -220,7 +220,12 @@ function fit() {                                     // as big as the window all
   const w = narrow ? innerWidth - 32 : innerWidth - 32 - 22 - 250 * zg - 32;
   const s = Math.max(0.2, Math.min(w / 1200, narrow ? 9 : room / 700, 1.6));
   d.style.transform = `scale(${s})`;
-  d.classList.toggle("shrunk", s < 0.999);
+  // the screen: the largest whole number of device pixels per framebuffer pixel that fits its window (200 .. 264 of
+  // the device's units); none fits: smooth at 264
+  const dpr = devicePixelRatio || 1, q = s * dpr, k = Math.floor(264 * q / 240 + 1e-6), sp = 240 * k / q;
+  const whole = k >= 1 && sp >= 200;
+  d.style.setProperty("--sp", (whole ? sp : 264) + "px");
+  d.classList.toggle("shrunk", !whole);
   st.style.width = 1200 * s + "px";
   st.style.height = 700 * s + "px";
   d.style.marginLeft = "0px";

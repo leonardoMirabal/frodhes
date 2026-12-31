@@ -68,7 +68,10 @@ typedef struct frui_model_s {
     int upd_check, upd_state;
     char upd_ver[16];
     int kb_oct;                    /* the keyboard's octave shift, FRUI_OCT_MIN .. FRUI_OCT_MAX (0: E1 .. E6) */
+    int pressed;                   /* the widget held down (its FRUI_WID + 1; 0: none): a key, a stomp or a tab drawn
+                                    * pressed. Render-only for now: the window does not set it yet */
 } frui_model;
+#define FRUI_HAS_PRESSED 1
 
 /* the on-screen keyboard: 36 white keys, FRUI_KB_SPAN semitones from its lowest key, E1 (MIDI 28; MIDI 60 is C4)
  * shifted by whole octaves: E-1 .. E4 at the ends, so every key stays inside MIDI 0..127 */
