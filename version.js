@@ -1,1 +1,1 @@
-window.FRODHES_VERSION = "1.0.2";
+window.FRODHES_VERSION = "1.0.3";
