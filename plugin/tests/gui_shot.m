@@ -392,6 +392,18 @@ int main(int argc, char **argv)
         CHECK(m && m->notes[60] && m->notes[64] && m->notes[67], "the host's notes light the keys");
         CHECK(m && m->tab_r == 4, "a click on the DELAY tab opens it");
         CHECK(m && m->out_db[0] > -50.f, "the output meter moves (%.1f dB)", m ? m->out_db[0] : 0.f);
+        if (find(FRW_TAB_R, 3, &x, &y, 0)) {                 /* the CHORUS tab, held: chosen, drawn pressed; let go: up */
+            sh_mouse(FRP_MOUSE_DOWN, x, y, 0, 1);
+            pump(0.2);
+            m = snap("pressed-tab");
+            CHECK(m && m->pressed == FRUI_WID(FRW_TAB_R, 3) + 1 && m->tab_r == 3, "the CHORUS tab held: chosen, drawn pressed");
+            sh_mouse(FRP_MOUSE_UP, x, y, 0, 1);
+            pump(0.2);
+            m = snap("tab-released");
+            CHECK(m && m->pressed == 0 && m->tab_r == 3, "let go: the tab stays, nothing drawn pressed (%d)", m ? m->pressed : -1);
+        }
+        if (find(FRW_TAB_R, 4, &x, &y, 0)) click(x, y, 1);   /* (DELAY again, for what follows) */
+        pump(0.2);
 
         /* a knob dragged up 40 px: one gesture, values, the app's value */
         v0 = pval(20);                               /* TONE */
@@ -528,7 +540,14 @@ int main(int argc, char **argv)
                 click(5.f, 300.f, 1);                    /* (any click cancels a learn) */
                 pump(0.2);
                 CHECK(vt->learning(pc) < 0, "a click cancels the learn (%d)", vt->learning(pc));
-                if (find(FRW_BUTTON, FRB_FX, &x, &y, 0)) click(x, y, 1);
+                if (find(FRW_BUTTON, FRB_FX, &x, &y, 0)) {   /* held: the stomp drawn pressed (as the renderer draws it) */
+                    sh_mouse(FRP_MOUSE_DOWN, x, y, 0, 1);
+                    pump(0.2);
+                    m = snap("pressed-fx");
+                    CHECK(m && m->pressed == FRUI_WID(FRW_BUTTON, FRB_FX) + 1 && m->fx_bypass,
+                          "EFFECTS held: drawn pressed, the effects bypassed (%d)", m ? m->pressed : -1);
+                    sh_mouse(FRP_MOUSE_UP, x, y, 0, 1);
+                }
                 pump(0.2);
                 CHECK(vt->fx_bypass(pc) == 1, "FX bypasses every effect in the core");
                 if (find(FRW_BUTTON, FRB_FX, &x, &y, 0)) click(x, y, 1);

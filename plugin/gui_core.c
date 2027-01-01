@@ -20,7 +20,7 @@ static int s_refs;
 #define VO_SHEET_Y0 72.f              /* the sheets' span (frui.c: SETTINGS, PRESETS) */
 #define VO_SHEET_Y1 488.f
 
-enum { DR_NONE, DR_KNOB, DR_KEYS, DR_FADER };
+enum { DR_NONE, DR_KNOB, DR_KEYS, DR_FADER, DR_PRESS };   /* DR_PRESS: a key, a stomp or a tab held (drag_id: its pressed) */
 enum { M_DOWN, M_DRAG, M_UP, M_MOVE, M_LEAVE, M_RDOWN };
 
 struct frp_gui {
@@ -253,6 +253,7 @@ static void diff(frp_gui_t *g)
     if (a->sustain != b->sustain) dirty_wid(g, FRUI_WID(FRW_BUTTON, FRB_SUSTAIN));
     if (a->fx_bypass != b->fx_bypass) g->full = 1;
     if (a->hover != b->hover) { dirty_wid(g, a->hover); dirty_wid(g, b->hover); }
+    if (a->pressed != b->pressed) { dirty_wid(g, a->pressed - 1); dirty_wid(g, b->pressed - 1); }
     if (a->focus != b->focus) { dirty_wid(g, a->focus); dirty_wid(g, b->focus); }
     if (a->editing != b->editing || strcmp(a->edit_text, b->edit_text)) {
         if (a->editing) dirty_wid(g, FRUI_WID(FRW_KNOB, a->editing - 1));
@@ -663,6 +664,12 @@ static int edit_key(frp_gui_t *g, int key)
     return 1;                                        /* (every key goes to the field while it is open) */
 }
 
+/* a key, a stomp or a tab held down: drawn pressed while the pointer stays on it (its action ran on the press) */
+static void press(frp_gui_t *g, const frui_widget *w)
+{
+    g->m.pressed = FRUI_WID(w->kind, w->id) + 1;
+    g->drag = DR_PRESS; g->drag_id = g->m.pressed;
+}
 static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
 {
     frui_model *m = &g->m;
@@ -679,7 +686,7 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
         return;
     case M_DOWN:
         if (m->saving) {                             /* SAVE again: saved; a click in the field: keep typing; else: left */
-            if (on && w.kind == FRW_BUTTON && w.id == FRB_SAVE) { save_commit(g); return; }
+            if (on && w.kind == FRW_BUTTON && w.id == FRB_SAVE) { save_commit(g); press(g, &w); return; }
             if (on && w.kind == FRW_PRESET) { m->save_sel = 0; return; }
             save_close(g);
         }
@@ -725,8 +732,8 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
             m->focus = FRUI_WID(w.kind, w.id);
             m->menu = FRUI_WID(w.kind, w.id);
             return;
-        case FRW_TAB_L: m->tab_l = w.id; return;
-        case FRW_TAB_R: m->tab_r = w.id; return;
+        case FRW_TAB_L: m->tab_l = w.id; press(g, &w); return;
+        case FRW_TAB_R: m->tab_r = w.id; press(g, &w); return;
         case FRW_LAMP:                               /* (the page shown stays) */
             if (w.id < FRT_NR) fx_toggle(g, w.id);
             else fx_toggle_l(g, w.id - FRT_NR);
@@ -739,7 +746,7 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
         case FRW_PITEM:                              /* load it; the sheet stays open (the keys try it) */
             if (g->h.preset_load && !g->h.preset_load(g->h.ctx, w.id)) m->pl_cur = w.id;
             return;
-        case FRW_BUTTON: button(g, w.id); return;
+        case FRW_BUTTON: button(g, w.id); press(g, &w); return;
         case FRW_KEYS: {
             int k = frui_key_at(frui_kb_lo(m->kb_oct), x, y);
             if (k < 0) return;
@@ -780,12 +787,15 @@ static void mouse(frp_gui_t *g, int ev, float x, float y, int mods, int clicks)
             }
         } else if (g->drag == DR_FADER) {
             set_value(g, FRS_FIXVEL, clampi(1 + (int)((x - g->drag_x) / (float)g->drag_v * 127.f), 1, 127));
+        } else if (g->drag == DR_PRESS) {
+            m->pressed = on && FRUI_WID(w.kind, w.id) + 1 == g->drag_id ? g->drag_id : 0;
         }
         return;
     case M_UP:
         if (g->drag == DR_KNOB && g->drag_id != FRS_BPM) gesture(g, g->drag_id, 0);
         if (g->drag == DR_KEYS) note(g, g->drag_note, 0);
         g->drag = DR_NONE;
+        m->pressed = 0;
         return;
     }
 }
@@ -877,6 +887,7 @@ static void focus_lost(frp_gui_t *g)
     if (g->drag == DR_KNOB && g->drag_id != FRS_BPM) gesture(g, g->drag_id, 0);
     if (g->drag == DR_KEYS) note(g, g->drag_note, 0);
     g->drag = DR_NONE;
+    g->m.pressed = 0;
     if (g->wheel_id >= 0) { gesture(g, g->wheel_id, 0); g->wheel_id = -1; }
 }
 int frp_gui_input(frp_gui_t *g, const frg_input *e)

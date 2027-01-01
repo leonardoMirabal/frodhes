@@ -90,6 +90,15 @@ static void load(frui_model *m, const uint8_t *rec, const char *tag, const char 
     m->out_db[0] = -15.5f; m->out_db[1] = -16.8f; m->out_peak_db[0] = -7.2f; m->out_peak_db[1] = -8.1f;
     m->gr_db = m->p[FRP_CMP_SW] ? 2.4f : 0.f;
 }
+/* a widget drawn held down (frui.h's pressed, from ui-refine on; older trees draw it unpressed) */
+static void press(frui_model *m, int wid)
+{
+#ifdef FRUI_HAS_PRESSED
+    m->pressed = wid + 1;
+#else
+    (void)m; (void)wid;
+#endif
+}
 static void chord(frui_model *m, const int *n, int k) { while (k--) m->notes[n[k]] = 96; }
 
 /* ---- PNG (8-bit RGB, zlib) */
@@ -275,7 +284,7 @@ static uint32_t *render_px(const frui_model *m, int pw, int ph, int chk, const c
     frui_free(u);
     return px;
 }
-static void render(const frui_model *m, const char *name, int pw, int ph)
+static void render1(const frui_model *m, const char *name, int pw, int ph)
 {
     char path[1024];
     uint32_t *px = render_px(m, pw, ph, pw == 960 && ph == 600, name);
@@ -283,6 +292,16 @@ static void render(const frui_model *m, const char *name, int pw, int ph)
     if (write_png(path, px, pw, ph)) { fprintf(stderr, "cannot write %s\n", path); exit(1); }
     printf("%s  %dx%d\n", path, pw, ph);
     free(px);
+}
+/* FRUI_AB=1: every state drawn at the default size also at 2x (<name>@2x), for before / after comparisons */
+static void render(const frui_model *m, const char *name, int pw, int ph)
+{
+    render1(m, name, pw, ph);
+    if (getenv("FRUI_AB") && pw == 960 && ph == 600 && !strchr(name, '@')) {
+        char n2[256];
+        snprintf(n2, sizeof n2, "%s@2x", name);
+        render1(m, n2, 2 * pw, 2 * ph);
+    }
 }
 
 /* the looks side by side (A1 rail, A2 plate, A3 framed): five screens each at 1x and 2x, and contact sheets of all of
@@ -485,6 +504,26 @@ int main(int argc, char **argv)
     m.tab_l = FRT_COMP; m.tab_r = FRT_DELAY; m.gr_db = 0.f; m.fx_bypass = 1;
     render(&m, "fx-bypass", 960, 600);
     render(&m, "fx-bypass@2x", 1920, 1200);
+    load(&m, PR_F09, "F09", "70S PHASER");                   /* BYPASS on DRIVE + PHASER: the switches and SYNC dimmed */
+    m.tab_l = FRT_DRIVE; m.tab_r = FRT_PHASER; m.fx_bypass = 1;
+    render(&m, "fx-bypass-phaser", 960, 600);
+    /* pressed: a rail key (SAVE), a stomp (EFFECTS), a tab (CHORUS) */
+    load(&m, PR_F09, "F09", "70S PHASER");
+    m.tab_l = FRT_DRIVE; m.tab_r = FRT_PHASER;
+    press(&m, FRUI_WID(FRW_BUTTON, FRB_SAVE));
+    render(&m, "state-pressed-save", 960, 600);
+    press(&m, FRUI_WID(FRW_BUTTON, FRB_FX));
+    render(&m, "state-pressed-fx", 960, 600);
+    press(&m, FRUI_WID(FRW_TAB_R, FRT_CHORUS));
+    render(&m, "state-pressed-tab", 960, 600);
+    /* SETTINGS, the disabled rows: the tempo from the host (BPM's keys and box disabled), velocity MEDIUM (FIXED VEL
+     * disabled); then INTERNAL and FIXED (both live) */
+    load(&m, PR_F09, "F09", "70S PHASER");
+    m.tab_l = FRT_DRIVE; m.tab_r = FRT_PHASER; m.settings = 1; m.tempo_src = 0; m.host_bpm10 = 965; m.vel_curve = 0;
+    snprintf(m.version, sizeof m.version, "%s", "1.0.3");
+    render(&m, "settings-disabled", 960, 600);
+    m.tempo_src = 1; m.vel_curve = 3; m.fixed_vel = 96;
+    render(&m, "settings-live", 960, 600);
     /* the keyboard's octave: one up (E2 .. E7, a chord held up there, OCT + hovered), both ends of the range (E-1 at
      * the bottom: OCT - dimmed; E4 at the top: OCT + dimmed) */
     {
